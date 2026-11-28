@@ -116,8 +116,9 @@ def test_both_modes_run_the_plan_record_once_and_hold_no_credential(
         assert all(entry["env"][name] is None for name in TOKENS), entry["env"]
     [file] = session_dir(harnesses, native).glob(f"*_{native}.jsonl")
     assert json.loads(file.read_text().splitlines()[0])["id"] == native
-    landed = recorded(session, "h1", "1")
-    assert "names parent-1 as its parent" in notes(landed)
+    linked = "names parent-1 as its parent"
+    landed = recorded(session, "h1", "1", note=linked)
+    assert linked in notes(landed)
     conversation = landed["conversation"]
     [turn] = stored(binary.home, conversation)
     texts = [message.get("content") or "" for message in turn["messages"]]

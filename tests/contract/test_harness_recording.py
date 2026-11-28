@@ -62,15 +62,23 @@ def notes(answer: Any) -> str:
     return " ".join(answer["notes"])
 
 
-def recorded(session: Session, child: str, turns: str, seconds: int = 30) -> Any:
-    """The child once the parent reads `turns` of its conversation."""
+def recorded(
+    session: Session, child: str, turns: str, seconds: int = 30, note: str = ""
+) -> Any:
+    """The child once the parent reads `turns` of its conversation.
+
+    A lander writes the turn and then the session's parent line, so a wait
+    between the two reads the turn without the link. `note` names a note the
+    answer must also carry before it is returned.
+    """
     deadline = time.monotonic() + seconds
     while True:
         answer = session.harness(command="wait", child=child, seconds=0)
         found = answer["record"] and answer["record"]["turns"]
         if answer["state"] != "running" and found:
             assert found == turns, answer
-            return answer
+            if note in notes(answer):
+                return answer
         assert time.monotonic() < deadline, answer
         time.sleep(0.1)
 
@@ -146,8 +154,9 @@ def test_a_large_result_is_read_back_with_the_hooks_unable_to_file(
         # Past 128 KiB the turn waits for the lander its Stop started.
         assert "waits in the record queue" in notes(done)
         assert "Linked" not in notes(done)
-    landed = recorded(session, "h1", "1")
-    assert "names parent-1 as its parent" in notes(landed)
+    linked = "names parent-1 as its parent"
+    landed = recorded(session, "h1", "1", note=linked)
+    assert linked in notes(landed)
     recalled = session.call("recall_turn", turn=1, conversation=conversation)[1]
     assert prompt in recalled
     [turn] = stored(binary.home, conversation)
@@ -392,8 +401,9 @@ def test_a_lineage_is_claimed_only_once_read_back(
         assert "Linked" not in notes(queued)
         assert "does not exist yet" in notes(queued)
     assert land(binary)["landed"] == 1
-    landed = recorded(session, "h1", "1")
-    assert "names p-7 as its parent" in notes(landed)
+    linked = "names p-7 as its parent"
+    landed = recorded(session, "h1", "1", note=linked)
+    assert linked in notes(landed)
     # Filed under another project's scope: recorded, and never said linked.
     session.harness(command="stop", child="h1")
     session.harness(
