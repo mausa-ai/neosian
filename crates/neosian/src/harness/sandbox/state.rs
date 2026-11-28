@@ -3,8 +3,10 @@
 //! (record/investigation-2026-11-21/sandbox.md, section 1.3). Credentials,
 //! the keychain and every file that is also configuration (`~/.claude.json`,
 //! `~/.claude/plugins`, `~/.codex/auth.json`, `~/.codex/config.toml`,
-//! OpenCode's `auth.json` and configuration) are left out: a child whose
-//! sign-in needs refreshing fails and is told to sign in outside.
+//! OpenCode's `auth.json` and configuration, Pi's whole agent directory)
+//! are left out: a child whose sign-in needs refreshing fails and is told
+//! to sign in outside. Pi's state is one session directory per child
+//! (`pi.rs`).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -78,6 +80,18 @@ pub fn client(agent: Agent) -> Client {
             protect: &[],
             tmp_var: None,
         },
+        // Pi 1.7.0: nothing in its agent directory but the child's own
+        // session directory, which `pi.rs` names.
+        Agent::Pi => Client {
+            var: "PI_CODING_AGENT_DIR",
+            under_var: "",
+            default: ".pi/agent",
+            dirs: &[],
+            files: &[],
+            patterns: &[],
+            protect: &[],
+            tmp_var: None,
+        },
     }
 }
 
@@ -127,6 +141,8 @@ pub fn roots(home: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Vec<PathBuf
         .collect();
     // OpenCode keeps its configuration apart from its data.
     found.push(placed("XDG_CONFIG_HOME", "opencode", ".config/opencode"));
+    // Pi's sessions may be moved out of its agent directory.
+    found.extend(super::pi::moved(home, var));
     found.iter().filter_map(|root| resolve(root)).collect()
 }
 
@@ -144,9 +160,17 @@ pub fn rules(
     agent: Agent,
     home: &Path,
     var: &dyn Fn(&str) -> Option<OsString>,
+    session: Option<&str>,
 ) -> Result<Rules, String> {
     let client = client(agent);
     let root = root(agent, home, var)?;
+    if agent == Agent::Pi {
+        return Ok(Rules {
+            allow: super::pi::rules(home, var, session)?,
+            protect: Vec::new(),
+            tmp_var: None,
+        });
+    }
     // A name below the state directory that leads anywhere but its own
     // place (a link to the state directory itself, or elsewhere) is
     // refused, never followed: configuration and sign-in files there never

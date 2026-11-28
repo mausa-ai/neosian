@@ -43,6 +43,7 @@ fn request<'a>(
         server: None,
         codex_off: &[],
         confined: false,
+        pi: None,
     }
 }
 

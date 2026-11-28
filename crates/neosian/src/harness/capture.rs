@@ -15,12 +15,15 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::fs::File;
-use std::io::{self, BufWriter, Seek, Write};
+use std::io::{BufWriter, Write};
 
 use serde_json::{Value, json};
 
 use super::adapter::Agent;
 use super::native::{self, Said};
+
+mod spool;
+use spool::{rewound, size, unnamed};
 
 /// The longest line of native output the record reads.
 pub const LINE_BYTES: usize = 8 << 20;
@@ -51,6 +54,8 @@ pub struct Capture {
     spool: Option<BufWriter<File>>,
     spooled: u64,
     error: Option<String>,
+    /// Pi's stream is read with the turn's state (X5a).
+    pi: Option<native::pi::Reader>,
 }
 
 /// The turn as the filing receives it.
@@ -67,25 +72,6 @@ pub struct Captured {
     pub tools: Option<File>,
     /// The spool could not be written.
     pub error: Option<String>,
-}
-
-/// A private file with no name: made in the temporary directory and
-/// unlinked at once.
-fn unnamed() -> io::Result<File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let path = std::env::temp_dir().join(format!(
-        "neosian-capture-{}-{}",
-        std::process::id(),
-        uuid::Uuid::new_v4().simple()
-    ));
-    let file = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&path)?;
-    std::fs::remove_file(&path)?;
-    Ok(file)
 }
 
 impl Capture {
@@ -114,6 +100,7 @@ impl Capture {
             spool: None,
             spooled: 0,
             error: None,
+            pi: (agent == Agent::Pi).then(native::pi::Reader::default),
         }
     }
 
@@ -141,7 +128,14 @@ impl Capture {
     }
 
     fn line(&mut self, line: &str) {
-        for said in native::read(self.agent, line) {
+        let said = match self.pi.as_mut() {
+            Some(reader) => match serde_json::from_str(line) {
+                Ok(Value::Object(event)) => reader.line(&event),
+                _ => Vec::new(),
+            },
+            None => native::read(self.agent, line),
+        };
+        for said in said {
             self.take(said);
         }
     }
@@ -268,22 +262,12 @@ impl Capture {
             let line = std::mem::take(&mut self.line);
             self.line(&String::from_utf8_lossy(&line));
         }
-        let tools = match self.spool.take().map(BufWriter::into_inner) {
-            Some(Ok(mut file)) => match file.rewind() {
-                Ok(()) => Some(file),
-                Err(error) => {
-                    self.error = Some(error.to_string());
-                    None
-                }
-            },
-            Some(Err(error)) => {
-                self.error = Some(error.error().to_string());
-                None
-            }
-            None => None,
-        };
+        let tools = rewound(self.spool.take()).unwrap_or_else(|error| {
+            self.error = Some(error);
+            None
+        });
         let answer = match (self.agent, self.answer) {
-            (Agent::ClaudeCode, Some(answer)) => answer,
+            (Agent::ClaudeCode | Agent::Pi, Some(answer)) => answer,
             _ => self.texts.join("\n"),
         };
         Captured {
@@ -295,11 +279,6 @@ impl Capture {
             error: self.error,
         }
     }
-}
-
-/// What one held call takes: its id, its name and its input as JSON text.
-fn size(id: &str, name: &str, input: &Value) -> u64 {
-    (id.len() + name.len() + input.to_string().len()) as u64
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ summary: Start, follow, continue and stop a session in another installed harness
 # Cross-harness sessions
 
 The `harness` MCP tool lets an agent in one harness start a session in
-another installed harness (Claude Code, Codex or OpenCode), read its output,
+another installed harness (Claude Code, Codex, OpenCode or Pi), read its output,
 send it a follow-up and stop it. Each turn is one run of that harness's own
 headless command, under its own login, model and permissions. The session
 lives in the child harness's own store and is continued with its own resume
@@ -68,7 +68,7 @@ a guard against accidents, not a sandbox.
 
 | command | takes | does |
 |---|---|---|
-| `start` | `agent` (`opencode`, `codex`, `claude-code`), `prompt`, `mode` (`read-only`, the default, or `write`), optional `model`, `directory`, `session` | starts the child's first turn and returns its `child` ID at once |
+| `start` | `agent` (`opencode`, `codex`, `claude-code`, `pi`), `prompt`, `mode` (`read-only`, the default, or `write`), optional `model`, `directory`, `session` | starts the child's first turn and returns its `child` ID at once |
 | `wait` | `child`, optional `seconds` (0 to 30, default 10) | waits until the turn ends or `seconds` pass, then returns what is new and, once the turn has ended, the answer |
 | `send` | `child`, `prompt` | starts the next turn of the same harness session; refused while a turn runs |
 | `stop` | `child` | ends a running turn and the child; its harness session stays in that harness |
@@ -76,8 +76,8 @@ a guard against accidents, not a sandbox.
 
 `session` is your own conversation ID from the session banner (the same ID
 the `messages` tool takes); with it the child is linked to you. `model` is
-passed to the child harness in its own form (for example `opus`, or
-`opencode/deepseek-v4.1-flash-free`); it must be 1 to 128 letters, digits and
+passed to the child harness in its own form (for example `opus`,
+`opencode/deepseek-v4.1-flash-free`, or Pi's `provider/id:thinking`); it must be 1 to 128 letters, digits and
 `. _ : / @ # + -`, starting with a letter or digit. The MCP server answers one
 request at a time, so while `wait` waits, other neosian tools answer after it.
 
@@ -117,13 +117,18 @@ prints is stored, and it starts no sign-in.
 | Claude Code | `claude auth status` | it answers JSON with `"loggedIn": false` and exits non-zero |
 | Codex | `codex login status` | it prints the line `Not logged in` and exits non-zero |
 | OpenCode | none | (no check: `opencode auth list` lists stored credentials, but a free model needs none and an environment variable counts, so it cannot say that a run is signed out) |
+| Pi | `pi --agent-dir <agent directory> auth check --json --model <model>`, only when `model` is given | it answers JSON with `"status": "not_ready"` and the reason `credentials_not_configured`, and exits 1 |
 
 A signed-out harness gets no child: `start` or `send` refuses with one
 instruction, for example "Codex is not signed in, or its sign-in needs
 renewing, and a child cannot sign in for itself ... Sign in outside the
 child, in a terminal of your own, with codex login, then start or send
 again." Claude Code's names `claude auth login`, OpenCode's `opencode auth
-login`.
+login`, Pi's `pi auth login` with the model's provider. Pi's check needs a
+model: without `model` it is not run, and the turn starts with the unknown
+note below. When Pi answers `"status": "invalid"` with exit 2, the model is
+not one Pi knows, and `start` or `send` refuses with a sentence that says
+so; `"status": "ready"` with exit 0 is signed in.
 
 Any other answer is unknown, not signed out: a timeout, a status command
 that cannot run or is missing (an older client), an error (a network
@@ -140,14 +145,18 @@ When the harness reports in its own structured error that its sign-in failed
 during a turn, the turn fails and its `error` is the same instruction, not
 the raw error: Claude Code's `authentication_failed` or a result that says
 "Please run /login" or "Sign in again", Codex's failure that says "sign in
-again" (a refresh that failed), and OpenCode's `provider.auth` error. An
+again" (a refresh that failed), OpenCode's `provider.auth` error, and Pi's
+line `No API key found for the selected model.` on standard error with exit
+1 (Pi prints no structured error for it). An
 external API key that a provider refuses is not a sign-in and is shown as it
 is. No file and no keychain item is allowed to a child to renew a sign-in.
 
 The answers and errors above were read from the clients' own code (Claude
 Code 2.1.332, codex-cli 0.172.0, OpenCode 2.3.2) and one earlier Claude Code
-capture. No live signed-out run, expired sign-in or refreshed sign-in has
-been checked yet.
+capture. Pi 1.7.0's signed-out `auth check` answer and its missing-key
+failure were captured on a machine with no Pi provider; its `ready` and
+`invalid` answers are from its help text. No live signed-out run, expired
+sign-in or refreshed sign-in has been checked yet.
 
 Nothing is relayed back to you for approval. When the child's harness prints
 a denial, it appears in `events`: a Claude Code `denied` entry, an OpenCode
@@ -172,9 +181,10 @@ records the turn. Writes are refused unless the policy allows them:
 | path | `read-only` | `write` |
 |---|---|---|
 | the turn's private temporary directory (`TMPDIR`; `CLAUDE_CODE_TMPDIR` for Claude Code) | write | write |
-| the harness's own session state: Claude Code `~/.claude/projects`; Codex's databases, `sessions`, `cache`, `tmp` and the like in `~/.codex`; OpenCode's database, `log`, `snapshot` and `shell` in `~/.local/share/opencode` | write | write |
+| the harness's own session state: Claude Code `~/.claude/projects`; Codex's databases, `sessions`, `cache`, `tmp` and the like in `~/.codex`; OpenCode's database, `log`, `snapshot` and `shell` in `~/.local/share/opencode`; Pi only the child's own session directory, `sessions/neosian-harness/<session>` in Pi's agent directory (or below `PI_CODING_AGENT_SESSION_DIR`) | write | write |
 | the child's directory | read | write |
-| in the directory: `.git/hooks`, `.git/config`, `.claude`, `.codex`, `.opencode`, `.agents`, `.mcp.json`, `opencode.json`, `opencode.jsonc` | read | read |
+| in the directory: `.git/hooks`, `.git/config`, `.claude`, `.codex`, `.opencode`, `.agents`, `.pi`, `.mcp.json`, `opencode.json`, `opencode.jsonc` | read | read |
+| the rest of Pi's agent directory (`PI_CODING_AGENT_DIR` or `~/.pi/agent`): `auth.json`, `models-store.json`, `models.json`, `settings.json`, `trust.json`, `mcp.json`, `mcp-auth.json`, `mcp.log`, extensions, packages, the install and every other session | read | read |
 | neosian's home and store, except data writes to the store's lock file (an existing regular file with one link), which its readers open for writing | read | read |
 | neosian's login state (`login` in neosian's home) | no read | no read |
 | `~/.claude/projects/*/memory`, the child marker file | read | read |
@@ -185,13 +195,17 @@ state name that leads anywhere but its own place (a link to the state
 directory itself, for example) refuses the child, so configuration and
 sign-in files there never become writable through an alias. Each client's
 own directory (`CLAUDE_CONFIG_DIR` or `~/.claude`, `CODEX_HOME` or
-`~/.codex`, OpenCode's data and configuration directories) stays
+`~/.codex`, OpenCode's data and configuration directories, Pi's agent
+directory and a moved Pi session directory) stays
 unwritable beyond those state entries even when it was moved inside the
 child's directory. Every
 path is resolved to its real location before the policy is written, so a
 symbolic link leads only where a write was allowed; a state directory that
-`CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `XDG_DATA_HOME` moves must stay below
-your home directory. The policy also closes preference writes through
+`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_DATA_HOME`, `PI_CODING_AGENT_DIR` or
+`PI_CODING_AGENT_SESSION_DIR` moves must stay below your home directory.
+The watcher makes a Pi child's session directory itself before the child
+starts, new and empty, mode 0700, and refuses one that already exists or
+that a link on the way leads elsewhere. The policy also closes preference writes through
 `cfprefsd`. A refused write reaches the child as "Operation not permitted",
 and appears in `events` when the harness reports the failed tool.
 
@@ -215,7 +229,9 @@ a credential (`--url`, Postgres, a profile with an HTTP or Postgres source,
 or a signed-in neosian cloud profile) therefore has no neosian memory of its
 own: its own neosian tools fail at once, and its answers say so. It still
 starts in either mode, and its watcher, outside the policy, records its
-turn in this server's store, where you read it. No child writes neosian's
+turn in this server's store, where you read it. A Pi child has no MCP tools
+at all, so it has no neosian memory of its own on any store; its answers
+say so. No child writes neosian's
 store: on a local file store a child's own neosian tools can read memory
 but not change it. A registration in the child client's own configuration
 that carries a credential for the store (a literal header, a `.netrc`, a
@@ -260,7 +276,11 @@ What the policy does not protect:
 
 Elsewhere, Linux included, neosian applies no common policy in this version:
 each harness keeps its own preset below, and every child's answer carries a
-note that says so. Windows has no `harness` tool.
+note that says so. A Pi child there still loses the store credential
+variables above, and so does its sign-in check; and when the server's store
+is reached with a managed neosian login, whose state no policy keeps the
+child from reading there, a Pi child is not started. Windows has no
+`harness` tool.
 
 ## Modes, per harness
 
@@ -278,6 +298,7 @@ OpenCode's presets are unchanged.
 | Claude Code | `--setting-sources user`: no project or local settings, so no hooks or allow rules from the directory; `--strict-mcp-config` with one server, this neosian, started with every mount read-only, whose tools it may use; built-in tools Read, Grep and Glob only (`dontAsk`) | the person's normal configuration with `--permission-mode acceptEdits --permission-prompts none`: edits inside the directory are accepted, and so are Claude's own filesystem commands there; anything that would ask is denied, including paths outside the directory |
 | Codex | `-s read-only -c approval_policy="never"`: the operating system sandbox refuses every write by a command the model runs; every other configured MCP server is switched off for the run (one listed without a usable name, or with a name an override cannot address, makes `read-only` refuse to start), and so are Codex's apps (`--disable apps`); neosian's own stdio entry (`neosian-memory` or `neosian`) runs this neosian executable (never a wrapper the entry names) with every mount read-only; an entry over HTTP and the hosted `neosian-cloud` entry are switched off | `-s workspace-write -c approval_policy="never"`, with `/tmp` and `TMPDIR` excluded: commands may write inside the directory only |
 | OpenCode | `OPENCODE_DISABLE_PROJECT_CONFIG=1`: the `opencode.json` (agents, MCP commands) and `.opencode` plugins of the directory and its ancestors are not loaded; an agent that denies everything except read, glob, grep and list (`.env` files denied) | `OPENCODE_DISABLE_PROJECT_CONFIG=1` too, so nothing the child writes is loaded in its own session; the same agent plus edits, except to `opencode.json`, `opencode.jsonc` and anything under `.opencode`; `external_directory` denied |
+| Pi | `pi -p --mode json --offline --agent-dir <agent directory> --session-dir <the child's session directory> --no-approve --no-extensions --no-mcp --no-skills --no-prompt-templates --no-themes --no-context-files --tools read,grep,find,ls`: no project files, extensions, skills, prompt templates, themes or context files, no MCP server at all (neosian's included), and Pi's built-in read, grep, find and ls only; a new session is named with `--session-id`, and `send` opens the session's exact file with `--session` | the same with `--tools read,bash,edit,write` |
 
 Under a portable profile the profile fixes the mounts, so a read-only child's
 neosian cannot be started with them read-only; Claude Code then allows only
@@ -295,6 +316,8 @@ What each does not guarantee:
 | Codex `read-only` | Codex's own built-in tools stay: web search, image generation and spawning Codex's own sub-agents were among a read-only child's tools in our test. neosian does not switch them off and has not checked what each can reach. |
 | Codex `write` | Your configured MCP servers and apps stay on. The child is not given `--skip-git-repo-check`, so Codex refuses a directory that is not a Git repository (read-only skips that check). |
 | OpenCode, either mode | OpenCode has no sandbox for shell commands, so neither mode allows the shell, and no MCP tool runs: an OpenCode child has no neosian tools at all. Your own OpenCode configuration and plugins load, and OpenCode still starts the MCP servers your configuration registers (observed: your own neosian server, on your store with its usual access), although the preset denies all their tools. OpenCode also lists its own `skill` tool to the child: OpenCode appends its browser rule for `skill` after every agent's rules, so no agent can hide that tool, but the preset refuses every call of it (read from OpenCode 2.3.2's agent listing and code, not observed in a run). |
+| Pi, either mode | Pi has no sandbox of its own and asks for no approval. `read` reaches any file you can read, outside the directory too. Pi's own session file is written in either mode. Your Pi sign-in, model and provider settings in its agent directory apply. Off macOS nothing else bounds the child: `read-only` is Pi's built-in tool list, not a filesystem boundary. |
+| Pi `write` | `bash` runs any command, outside the directory too; off macOS no filesystem policy bounds it. |
 | OpenCode `write` | OpenCode's permission rules match letter case exactly and macOS file systems do not, so a child refused `.opencode/plugin/x.js` can write `.OPENCODE/plugin/x.js`; it is not loaded in the child's own session, but a later OpenCode session in that directory may load it. A child can also write through a symbolic link inside the directory that points outside it: OpenCode checks the path, not where it leads. |
 
 Your client's approval of the `harness` tool is the gate. A child can do what
@@ -319,7 +342,14 @@ returns to you: Claude Code's prompt, each tool call that succeeded with its
 structured result, and its final answer; Codex's prompt, each completed
 command, file change, MCP call and web search, and its last message;
 OpenCode's prompt, each completed or refused tool call, and the text of its
-last step. Only a turn the harness reports completed is recorded: a turn
+last step; Pi's prompt, each tool call with its result, an error result
+included (as Pi's own recording extension keeps it), and the text of its
+last assistant message. A Pi turn is complete only when Pi settles it
+(`agent_settled`, not aborted) after every retry it began has ended, with
+exit 0 and a last assistant message that stopped with `stop`: a message cut
+at the model's output limit (`length`) leaves the turn incomplete, and a
+stream that never settles is not recorded. Only a turn the harness reports
+completed is recorded: a turn
 that failed, was stopped, timed out or passed its limit is not recorded, and
 a note says so. A turn is recorded whole or not at all: one line of the
 harness's output past 8 MiB, or one turn's tool calls and answer past
@@ -399,12 +429,14 @@ harnesses support is used:
   directory, and the common policy refuses removing the marker.
 - OpenCode: both preset agents deny `neosian-memory_harness` and
   `neosian_harness`.
+- Pi: `--no-mcp` and `--no-extensions`, so a Pi child has no MCP tool at
+  all and runs no neosian hook.
 
 ## Bounds and ending
 
 `start` and `send` return after starting the turn, waiting at most 3 seconds
-for a new session's ID. Before a Claude Code or Codex turn, the sign-in
-check takes 5 seconds at most. Before a Codex turn, neosian checks Codex's
+for a new session's ID. Before a Claude Code or Codex turn, and a Pi turn
+given a `model`, the sign-in check takes 5 seconds at most. Before a Codex turn, neosian checks Codex's
 configuration with three `codex mcp get` calls and `codex mcp list` (and one
 more `get` for each other stdio entry that runs neosian), 5 seconds each at
 most, and the turn's watcher repeats them before it starts Codex. The same
@@ -459,7 +491,10 @@ short list of variables, so children of a Codex session see only those (no
 `CODEX_HOME` and no API keys from your shell).
 
 Observed on 2026-11-21 with Claude Code 2.1.330, codex-cli 0.169.0 and
-OpenCode 2.3.2. OpenCode's default model may bill credits you do not have;
+OpenCode 2.3.2. Pi's form is from Pi 1.7.0's installed documentation and
+source and its run without a provider (2026-11-28); Pi is not yet verified
+with a real provider: no successful Pi turn, continuation or sign-in has run
+as a child. OpenCode's default model may bill credits you do not have;
 pass `model` (a free model OpenCode lists works). Other versions may print
 other events or refuse an option; the turn then fails and the error is
 reported.
@@ -468,5 +503,6 @@ What this release's child handling was checked with: the filesystem policy
 against the real macOS kernel (macOS 27.2.1, and GitHub's macOS 15 runner in
 CI), the watcher's record, the parent link, the sign-in check and the Codex
 transports with stand-in harnesses that print what the versions above
-printed. The real Claude Code, Codex and OpenCode have not run as children of
-this release yet, in either mode.
+printed, and Pi with a stand-in that prints the streams Pi 1.7.0's
+documentation describes. The real Claude Code, Codex, OpenCode and Pi have
+not run as children of this release yet, in either mode.

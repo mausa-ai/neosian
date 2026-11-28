@@ -59,6 +59,7 @@ fn the_probe_writes_outside_every_allowance_wherever_temp_lies() {
         home: &fixture.path("home"),
         stores: &fixture.stores(),
         var: &unset,
+        session: None,
     })
     .unwrap();
     let target = macos::target(&policy, &private, &fixture.path("home")).unwrap();
@@ -179,7 +180,7 @@ fn a_client_where_the_child_may_write_is_writable_and_one_elsewhere_is_not() {
         "where it leads"
     );
     assert!(
-        !Launch::Presets.writable(&inside),
+        !Launch::Presets { unset: Vec::new() }.writable(&inside),
         "no policy, no judgement"
     );
 }

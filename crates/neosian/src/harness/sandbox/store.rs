@@ -48,6 +48,8 @@ pub struct Stores {
     pub unset: Vec<String>,
     /// The store is reached with a credential, which the child never gets.
     pub credential: bool,
+    /// The store is reached with a managed login (X5a).
+    pub login: bool,
 }
 
 impl Stores {
@@ -131,7 +133,8 @@ pub fn check(selection: &[String], directory: &Path) -> Result<Stores, String> {
                     }
                 }
             }
-            stores.credential |= profile.login.is_some();
+            stores.login = profile.login.is_some();
+            stores.credential |= stores.login;
         }
         Selection::Remote { .. } | Selection::Postgres { .. } => stores.credential = true,
     }

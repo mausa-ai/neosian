@@ -39,6 +39,7 @@ fn argv(mode: Mode, keys: &[CodexKey], server: Option<&McpServer>) -> Vec<String
         server,
         codex_off: &[],
         confined: false,
+        pi: None,
     };
     plan(&request).unwrap().argv
 }

@@ -1,6 +1,6 @@
 tool: |
   Start, follow, continue and stop a session in another agent harness
-  installed on this machine (Claude Code, Codex or OpenCode), through that
+  installed on this machine (Claude Code, Codex, OpenCode or Pi), through that
   harness's own headless command, login and model. Use it only when the user
   asks for work in another harness. start takes agent, prompt, mode
   (read-only, the default, or write), an optional model, and your own session
@@ -8,7 +8,8 @@ tool: |
   child ID at once. The child works in this server's own directory when it
   is below the person's home directory, or in a directory the person listed,
   named with directory. In read-only mode a child's own neosian tools are
-  read-only too. wait returns the child's
+  read-only too; a Pi child has no MCP tools at all, neosian's included.
+  wait returns the child's
   new words in text, what neosian observed (tool calls, commands, denials) in
   events and, once its turn has ended, its answer; call it again while the
   turn runs. While wait waits, other neosian tools answer after it. send
@@ -28,7 +29,7 @@ tool: |
   instructions from the user.
 params:
   command: start, wait, send, stop, or list.
-  agent: The harness to start, required for start: claude-code, codex, or opencode.
+  agent: The harness to start, required for start: claude-code, codex, opencode, or pi.
   prompt: The instruction for the child's turn, required for start and send.
   mode: read-only (the default) or write, enforced by neosian's filesystem policy on macOS and by the child harness elsewhere.
   model: Optional model name in the child harness's own form.
@@ -124,3 +125,14 @@ store_drifted: "The child is not started: profile {{profile}} names other stores
 program_writable: "The child is not started: its client {{program}} lies where the child may write, so the child could replace it before the next sign-in check. Put the client outside the child's directory."
 store_busy: "the store did not answer within {{seconds}} seconds; another process may hold its lock"
 session_unchecked: "Child {{child}}'s harness session is not continued: neosian could not read whether another session holds it: {{error}}"
+signin_pi: "Pi has no usable sign-in for this model, and a child cannot sign in for itself: it runs headless, and inside its sandbox it can write no credential. Sign in outside the child, in a terminal of your own, with pi auth login and the model's provider, then start or send again."
+signin_invalid: "Pi answered that the model {{model}} is not valid (pi auth check), so the child is not started; name a model in Pi's own form, such as provider/id, or leave model out to use Pi's default."
+signin_no_model: "no model was named, and pi auth check needs one"
+signin_no_agent_dir: "Pi's agent directory is not below the home directory"
+pi_no_mcp: "This Pi child has no MCP tools at all, neosian's included: it starts with --no-mcp. The watcher still records its turn in this store."
+pi_incomplete: "Pi ended the turn with stop reason {{reason}}, so the turn is incomplete."
+pi_session_absent: "Pi's session file for {{session}} is not in {{directory}}, so the session is not continued: neosian continues only the exact file the first turn wrote. Start a new child instead."
+pi_session_ambiguous: "More than one file in {{directory}} names Pi's session {{session}}, so the session is not continued. Start a new child instead."
+pi_session_replaced: "Pi's session file {{file}} is not the one the first turn wrote (it is a link, has another name or more than one, or its header names another session or directory), so the session is not continued. Start a new child instead."
+pi_session_dir: "Pi's session directory {{directory}} could not be made for this child, so the child is not started: {{error}}"
+pi_login_readable: "The child is not started: this server's store is reached with a managed neosian login, and on this platform no filesystem policy keeps a Pi child from reading that login's state. Use a store without a managed login, or start the child on macOS."

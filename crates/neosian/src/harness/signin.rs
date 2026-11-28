@@ -29,6 +29,10 @@ pub fn command(agent: Agent) -> Option<&'static [&'static str]> {
         // codex-cli 0.172.0: one line on stderr, exit 1 when not logged in.
         Agent::Codex => Some(&["login", "status"]),
         Agent::OpenCode => None,
+        // Pi 1.7.0: JSON with `status`, exit 0, 1 or 2 (ready, not_ready,
+        // invalid); it needs a model or provider, so `status.rs` adds the
+        // model, and with none the check is not run (X5a).
+        Agent::Pi => Some(&["auth", "check", "--json"]),
     }
 }
 
@@ -46,6 +50,8 @@ pub fn typed(agent: Agent) -> String {
 pub enum Status {
     SignedIn,
     SignedOut,
+    /// The client said the model it was asked about is not valid (Pi).
+    Invalid,
     /// Not known; why, in a sentence safe to show.
     Unknown(String),
 }
@@ -81,6 +87,19 @@ pub fn classify(agent: Agent, code: Option<i32>, stdout: &str, stderr: &str) -> 
             }
         }
         Agent::OpenCode => unrecognized(code, stdout, stderr),
+        Agent::Pi => {
+            let answer = serde_json::from_str::<Value>(stdout.trim()).unwrap_or_default();
+            let field = |name: &str| answer.get(name).and_then(Value::as_str);
+            match (code, field("status"), field("reason")) {
+                (Some(0), Some("ready"), _) => Status::SignedIn,
+                // Captured signed out (record/investigation-2026-11-28).
+                (Some(1), Some("not_ready"), Some("credentials_not_configured")) => {
+                    Status::SignedOut
+                }
+                (Some(2), Some("invalid"), _) => Status::Invalid,
+                _ => unrecognized(code, stdout, stderr),
+            }
+        }
     }
 }
 
@@ -130,8 +149,20 @@ pub fn instruction(agent: Agent) -> String {
         Agent::ClaudeCode => "signin_claude_code",
         Agent::Codex => "signin_codex",
         Agent::OpenCode => "signin_opencode",
+        Agent::Pi => "signin_pi",
     };
     say(key, &[])
+}
+
+/// Pi's line on stderr when it has no key for the model, with exit 1 and
+/// only the session header on stdout (Pi 1.7.0, captured in
+/// record/investigation-2026-11-28/streams/pi-no-model.stderr.txt).
+pub const PI_NO_KEY: &str = "No API key found for the selected model.";
+
+/// Whether a turn that exited 1 said on stderr that its sign-in failed:
+/// only Pi says so there, and only with that exact line.
+pub fn stderr_said(agent: Agent, code: i32, stderr: &str) -> bool {
+    agent == Agent::Pi && code == 1 && stderr.lines().any(|line| line.trim() == PI_NO_KEY)
 }
 
 /// The turn failed because the client's sign-in failed.

@@ -31,6 +31,7 @@ fn request<'a>(agent: Agent, mode: Mode, keys: &'a [CodexKey]) -> Request<'a> {
         server: None,
         codex_off: &[],
         confined: false,
+        pi: None,
     }
 }
 

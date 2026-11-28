@@ -12,18 +12,22 @@ use serde_json::{Map, Value, json};
 
 use super::adapter::Agent;
 
+pub mod pi;
+
 /// One thing a line of native output said about the conversation.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Said {
     /// The harness's own session ID.
     Session(String),
-    /// Claude Code: a tool call whose result arrives on a later line.
+    /// Claude Code and Pi: a tool call whose result arrives on a later line.
     Call {
         id: String,
         name: String,
         input: Value,
     },
-    /// Claude Code: the result of call `id`; `ok` is false for an error.
+    /// Claude Code and Pi: the result of call `id`; `ok` is false for a
+    /// result the child's own hook would not have recorded (Claude Code's
+    /// errors; Pi's own recording keeps them).
     Result {
         id: String,
         response: Value,
@@ -40,7 +44,8 @@ pub enum Said {
     Text(String),
     /// OpenCode: a new step begins; the answer is the newest step's text.
     Step,
-    /// Claude Code: the turn's own final text.
+    /// Claude Code: the turn's own final text; Pi: the newest assistant
+    /// message's text.
     Answer(String),
     /// The provider completed the turn.
     Completed,
@@ -61,6 +66,8 @@ pub fn read(agent: Agent, line: &str) -> Vec<Said> {
         Agent::ClaudeCode => claude(&event),
         Agent::Codex => codex(&event),
         Agent::OpenCode => opencode(&event),
+        // One line alone; a turn reads Pi's stream with its state (`pi`).
+        Agent::Pi => pi::Reader::default().line(&event),
     }
 }
 

@@ -9,13 +9,18 @@
 //! when the policy cannot be built or applied, the child is not started.
 //! The server prepares the same policy before any client command runs, and
 //! runs the client's metadata commands under it (X4e P4). Other platforms
-//! keep each harness's own preset and say so.
+//! keep each harness's own preset and say so; a Pi child there still loses
+//! the store's credential variables, and is refused when the store is
+//! reached with a managed login whose state it could read (X5a).
 
 #[cfg(test)]
 mod hardening_tests;
 #[cfg(test)]
 mod launch_tests;
 mod macos;
+pub mod pi;
+#[cfg(test)]
+mod pi_tests;
 mod policy;
 mod private;
 mod state;
@@ -79,10 +84,11 @@ pub fn admit(
     mode: Mode,
     selection: &[String],
     directory: &Path,
+    session: Option<&str>,
 ) -> Result<Admitted, String> {
     if platform() == Platform::Presets {
         return Ok(Admitted {
-            launch: Launch::Presets,
+            launch: presets(agent, selection, directory)?,
             notes: Vec::new(),
             _private: None,
         });
@@ -95,11 +101,14 @@ pub fn admit(
         directory,
         private: private.path(),
         selection,
+        session,
     };
     let (launch, credential) = confine(&turn, Path::new(macos::FACILITY))?;
+    // A Pi child has no MCP at all, so it never had the store to lose.
+    let lost = credential && agent != Agent::Pi;
     Ok(Admitted {
         launch,
-        notes: credential
+        notes: lost
             .then(|| say("sandbox_no_store", &[]))
             .into_iter()
             .collect(),
@@ -117,6 +126,8 @@ pub struct Turn<'a> {
     pub private: &'a Path,
     /// The parent's store selection flags.
     pub selection: &'a [String],
+    /// The session the turn starts or continues, which names Pi's state.
+    pub session: Option<&'a str>,
 }
 
 /// How one turn's harness is started.
@@ -127,8 +138,8 @@ pub enum Launch {
         profile: String,
         policy: Box<Policy>,
     },
-    /// With the harness's own preset only.
-    Presets,
+    /// With the harness's own preset only, less the variables named.
+    Presets { unset: Vec<String> },
 }
 
 /// The turn's launch: on macOS the policy built, applied to a probe write
@@ -136,9 +147,26 @@ pub enum Launch {
 /// turn with a sentence, and nothing is started.
 pub fn prepare(turn: &Turn) -> Result<Launch, String> {
     match platform() {
-        Platform::Presets => Ok(Launch::Presets),
+        Platform::Presets => presets(turn.agent, turn.selection, turn.directory),
         Platform::Common => confine(turn, Path::new(macos::FACILITY)).map(|(launch, _)| launch),
     }
+}
+
+/// A launch with the harness's own preset: unchanged for Claude Code,
+/// Codex and OpenCode; a Pi child loses the store's credential variables,
+/// and is refused when the store is reached with a managed login, whose
+/// state no policy keeps it from reading here.
+fn presets(agent: Agent, selection: &[String], directory: &Path) -> Result<Launch, String> {
+    if agent != Agent::Pi {
+        return Ok(Launch::Presets { unset: Vec::new() });
+    }
+    let stores = store::check(selection, directory)?;
+    if stores.login {
+        return Err(say("pi_login_readable", &[]));
+    }
+    Ok(Launch::Presets {
+        unset: stores.unset,
+    })
 }
 
 /// The confined launch, and whether the parent's store is reached with a
@@ -156,6 +184,7 @@ fn confine(turn: &Turn, facility: &Path) -> Result<(Launch, bool), String> {
         home: &home,
         stores: &stores,
         var: &var,
+        session: turn.session,
     })?;
     let profile = policy.profile();
     let target = macos::target(&policy, turn.private, &home)
@@ -179,7 +208,7 @@ impl Launch {
         env: &[(String, String)],
     ) -> Command {
         let mut command = match self {
-            Self::Presets => Command::new(program),
+            Self::Presets { .. } => Command::new(program),
             Self::Confined { profile, .. } => {
                 macos::command(Path::new(macos::FACILITY), profile, program)
             }
@@ -213,10 +242,12 @@ impl Launch {
     /// The child's environment restrictions on a command that runs outside
     /// the policy, such as the client's sign-in status (X4e P4).
     pub fn strip(&self, command: &mut Command) {
-        if let Self::Confined { policy, .. } = self {
-            for name in &policy.unset {
-                command.env_remove(name);
-            }
+        let unset = match self {
+            Self::Confined { policy, .. } => &policy.unset,
+            Self::Presets { unset } => unset,
+        };
+        for name in unset {
+            command.env_remove(name);
         }
     }
 }

@@ -11,16 +11,19 @@ use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::adapter::{self, Agent};
-use super::events::{Event, Log, Tail, Text};
+use super::adapter::Agent;
+use super::signin;
 use super::tree::{self, SIGKILL};
 use super::watch::{EXIT_LINE, GRACE};
+
+mod shared;
+pub use shared::{Announce, End, Shared, lock};
 
 /// The longest line of harness output read; the rest of a longer one is skipped.
 const LINE_BYTES: usize = 8 * 1024 * 1024;
@@ -30,91 +33,6 @@ const DRAIN: Duration = Duration::from_secs(1);
 const FALLBACK: Duration = Duration::from_secs(3);
 /// How long a stopped turn whose filing has begun may take to finish it.
 const FILING: Duration = Duration::from_secs(300);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum End {
-    Exited(i32),
-    Stopped,
-    TimedOut,
-    /// The watcher died by a signal it did not send itself.
-    Lost,
-}
-
-/// Whether an announced session already existed in this store.
-pub type Announce = Box<dyn Fn(&str) -> bool + Send>;
-
-/// What the threads learned, read by the registry.
-#[derive(Default)]
-pub struct Shared {
-    pub text: Text,
-    pub log: Log,
-    pub last_text: Option<String>,
-    pub answer: Option<String>,
-    pub failure: Option<String>,
-    /// The failure is the client's sign-in, which a later error never
-    /// replaces (X4c).
-    signin: bool,
-    pub stderr: Tail,
-    pub session: Option<String>,
-    /// The announced session already existed when it was announced.
-    pub existed: bool,
-    /// What the watcher's filing of the turn said (X4a).
-    pub filed: Option<Value>,
-    /// The watcher said filing began: a stop no longer cuts the turn (X4e).
-    pub filing: bool,
-    pub end: Option<End>,
-    ended_at: Option<Instant>,
-    eof: bool,
-}
-
-impl Shared {
-    fn apply(&mut self, event: Event, announce: &mut Option<Announce>) {
-        match event {
-            Event::Session(session) => {
-                if self.session.is_none() && adapter::session_ok(&session) {
-                    if let Some(check) = announce.take() {
-                        self.existed = check(&session);
-                    }
-                    self.session = Some(session);
-                }
-            }
-            Event::Text(text) => {
-                if self.text.total() > 0 {
-                    self.text.push("\n");
-                }
-                self.text.push(&text);
-                self.last_text = Some(text);
-            }
-            Event::Answer(answer) => self.answer = Some(answer),
-            Event::Observed(entry) => self.log.push(entry),
-            Event::Failure(failure) if !self.signin => {
-                self.log.push(serde_json::json!({"kind": "failure"}));
-                self.failure = Some(failure);
-            }
-            Event::Failure(_) => {}
-            Event::SignIn(instruction) => {
-                if !self.signin && self.failure.is_none() {
-                    self.log.push(serde_json::json!({"kind": "failure"}));
-                }
-                self.signin = true;
-                self.failure = Some(instruction);
-            }
-        }
-    }
-
-    /// The turn is over and its output read (or the drain time has passed).
-    pub fn ended(&self) -> bool {
-        self.end.is_some() && (self.eof || self.ended_at.is_some_and(|at| at.elapsed() >= DRAIN))
-    }
-
-    pub fn final_answer(&self) -> Option<&str> {
-        self.answer.as_deref().or(self.last_text.as_deref())
-    }
-}
-
-pub fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
-    shared.lock().unwrap_or_else(PoisonError::into_inner)
-}
 
 pub struct Turn {
     pub shared: Arc<Mutex<Shared>>,
@@ -214,7 +132,7 @@ impl Turn {
                 // Filing progress as it arrives, not at the end (X4f Q4).
                 began(&mut shared, &nonce);
             }
-            exit_line(&mut lock(&err), &nonce);
+            exit_line(&mut lock(&err), &nonce, agent);
         });
         let stop = Arc::new(AtomicBool::new(false));
         let asked = Arc::clone(&stop);
@@ -311,8 +229,9 @@ fn supervise(
 
 /// The watcher's own last line on stderr, `EXIT_LINE <nonce> <status>`,
 /// which ends the turn before the watcher has finished cleaning up (#431).
-/// Only the turn's nonce counts, so a harness cannot write it.
-fn exit_line(shared: &mut Shared, nonce: &str) {
+/// Only the turn's nonce counts, so a harness cannot write it. A sign-in
+/// failure the harness reported only on stderr is read here (Pi, X5a).
+fn exit_line(shared: &mut Shared, nonce: &str, agent: Agent) {
     began(shared, nonce);
     let text = shared.stderr.text().to_string();
     let marker = format!("{EXIT_LINE} {nonce} ");
@@ -323,6 +242,9 @@ fn exit_line(shared: &mut Shared, nonce: &str) {
         return;
     };
     let (kept, filed) = super::filing::taken(&text[..at], nonce);
+    if signin::stderr_said(agent, code, &kept) {
+        shared.apply(signin::failed(agent), &mut None);
+    }
     shared.filed = filed;
     shared.stderr.replace(kept.trim_end());
     if shared.end.is_none() {

@@ -1,7 +1,7 @@
 //! Cross-harness sessions (DESIGN §40.50, ledger #429): on an agent's
 //! explicit call, and only when this machine's configuration enables it,
 //! the stdio MCP server starts one headless run of another installed
-//! harness (Claude Code, Codex, OpenCode) per turn, follows its output and
+//! harness (Claude Code, Codex, OpenCode, Pi) per turn, follows its output and
 //! records the link between the two sessions. Neosian holds no model key,
 //! chooses no provider and runs no loop: the child harness does all of it
 //! with its own login, model and permissions.
@@ -25,6 +25,7 @@ mod link;
 #[cfg(unix)]
 mod native;
 mod opencode;
+mod pi;
 mod signin;
 pub mod text;
 mod transport;

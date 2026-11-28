@@ -52,6 +52,8 @@ pub struct Inputs<'a> {
     pub stores: &'a Stores,
     /// The watcher's environment, for a harness's state directory override.
     pub var: &'a dyn Fn(&str) -> Option<OsString>,
+    /// The session the turn starts or continues, which names Pi's state.
+    pub session: Option<&'a str>,
 }
 
 /// The devices every process writes in normal use (the investigation's
@@ -68,7 +70,14 @@ const DEVICE_PATTERNS: [&str; 2] = ["^/dev/fd/[0-9]+$", "^/dev/ttys[0-9]+$"];
 /// Places in the child's directory that configure a harness or Git, so a
 /// `write` child cannot plant code that a later session runs. Listed in
 /// both modes; in `read-only` the directory is not writable anyway.
-const PROJECT_DIRS: [&str; 5] = [".git/hooks", ".claude", ".codex", ".opencode", ".agents"];
+const PROJECT_DIRS: [&str; 6] = [
+    ".git/hooks",
+    ".claude",
+    ".codex",
+    ".opencode",
+    ".agents",
+    ".pi",
+];
 const PROJECT_FILES: [&str; 4] = [
     ".git/config",
     ".mcp.json",
@@ -148,7 +157,7 @@ pub fn build(inputs: &Inputs) -> Result<Policy, String> {
         .chain(DEVICE_PATTERNS.iter().map(|p| Rule::Pattern(p.to_string())))
         .collect();
     allow.push(Rule::Subpath(text(&private)?));
-    let own = state::rules(inputs.agent, &home, inputs.var)?;
+    let own = state::rules(inputs.agent, &home, inputs.var, inputs.session)?;
     allow.extend(own.allow.iter().cloned());
     let mut roots = Vec::new();
     for root in state::roots(&home, inputs.var) {

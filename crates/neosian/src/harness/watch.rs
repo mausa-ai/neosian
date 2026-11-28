@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use clap::Args;
 
-use super::adapter::{self, Agent, McpServer, Request};
+use super::adapter::{self, Agent, McpServer, Request, Unplanned};
 use super::capture::Capture;
 use super::ending::{self, ignore_sigterm};
 use super::filing;
@@ -154,6 +154,12 @@ pub fn run(_args: &Watch, err: &mut impl Write) -> io::Result<u8> {
     if let Err(sentence) = drift {
         return refuse(err, &sentence);
     }
+    let session = plan.resume.as_deref().unwrap_or(&plan.new_session);
+    let resume = plan.resume.is_some();
+    let pi = match sandbox::pi::turn(plan.agent, session, resume, &plan.directory) {
+        Ok(paths) => paths,
+        Err(sentence) => return refuse(err, &sentence),
+    };
     let private = Private::make()?;
     // On macOS the common policy is built and proved on a probe write before
     // any client command runs; a failure refuses the turn (X4b, X4e P4).
@@ -163,6 +169,7 @@ pub fn run(_args: &Watch, err: &mut impl Write) -> io::Result<u8> {
         directory: &plan.directory,
         private: private.path(),
         selection: &plan.selection,
+        session: Some(session),
     };
     let launch = match sandbox::prepare(&turn) {
         Ok(launch) => launch,
@@ -196,10 +203,12 @@ pub fn run(_args: &Watch, err: &mut impl Write) -> io::Result<u8> {
         server: Some(&server),
         codex_off: &codex_off,
         confined: launch.confined(),
+        pi: pi.as_ref(),
     };
     match adapter::plan(&request) {
         Ok(built) => drive(&plan, &launch, &program, &built.argv, &built.env, prompt),
-        Err(_) => refuse(err, &say("bad_opencode_config", &[])),
+        Err(Unplanned::OpenCodeConfig) => refuse(err, &say("bad_opencode_config", &[])),
+        Err(Unplanned::PiState) => refuse(err, &say("watch_bad_field", &[("field", "pi")])),
     }
 }
 

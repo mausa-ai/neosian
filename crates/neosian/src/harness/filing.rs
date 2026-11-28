@@ -48,7 +48,8 @@ fn failed(error: &str) -> Value {
 
 /// The native session a completed turn is filed under: the one the
 /// harness announced, when it is the session the watcher continued, or for
-/// a new Claude Code session the ID neosian gave it. `Err` names why not.
+/// a new Claude Code or Pi session the ID neosian gave it. `Err` names why
+/// not.
 pub fn identity(
     agent: Agent,
     resume: Option<&str>,
@@ -58,10 +59,9 @@ pub fn identity(
     let Some(announced) = announced.filter(|session| adapter::session_ok(session)) else {
         return Err("session");
     };
-    let expected = match (resume, agent) {
-        (Some(session), _) => Some(session),
-        (None, Agent::ClaudeCode) => Some(new_session),
-        (None, _) => None,
+    let expected = match resume {
+        Some(session) => Some(session),
+        None => agent.names_session().then_some(new_session),
     };
     if expected.is_some_and(|session| session != announced) {
         return Err("session");

@@ -39,6 +39,7 @@ impl Fixture {
             home: &self.scratch.path().join("home"),
             stores: &self.stores(),
             var,
+            session: Some(SESSION),
         })
     }
 
@@ -53,9 +54,13 @@ impl Fixture {
             protected: vec![home],
             unset,
             credential: false,
+            login: false,
         }
     }
 }
+
+/// The session a fixture's Pi child continues.
+pub(super) const SESSION: &str = "0a1b2c3d-4e5f-4789-abcd-ef0123456789";
 
 pub(super) fn unset(_: &str) -> Option<OsString> {
     None
@@ -267,6 +272,7 @@ fn a_link_is_followed_to_where_it_leads_or_refused_when_it_escapes() {
         home: &fixture.path("home"),
         stores: &store::Stores::default(),
         var: &unset,
+        session: None,
     })
     .unwrap();
     assert!(

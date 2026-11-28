@@ -392,7 +392,7 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   What a stop answers comes from the watcher's receipt and the store, so a
   turn with capture off is never said to be recorded, and no answer waits
   more than 3 seconds for a store whose lock another process holds.
-- **One filesystem policy on macOS.** Every child, of each of the three
+- **One filesystem policy on macOS.** Every child, of each of the four
   harnesses and in either mode, runs under neosian's policy, applied with
   `/usr/bin/sandbox-exec` (deprecated by Apple and still shipped): it may
   write its private temporary directory and its own harness's session state,
@@ -445,10 +445,32 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   only neosian entry is over HTTP has no neosian tools; another transport
   refuses the child by name. In 2.20.0 no Codex child started while neosian
   was registered over HTTP.
+- **Pi as a child.** `agent="pi"` starts Pi (measured 1.7.0) in either mode
+  with `pi -p --mode json --offline`, an explicit agent directory, a session
+  directory of the child's own, project files, extensions, skills, prompt
+  templates, themes and context files off, and `--no-mcp`: a Pi child has
+  no MCP tool at all, neosian's included. `read-only` is Pi's built-in
+  `read,grep,find,ls`, `write` is `read,bash,edit,write`. The prompt goes on
+  standard input only. `send` continues the session by its exact file, which
+  must be the only one naming the session, a regular file with one link and
+  a header naming the session and the child's directory; an absent,
+  ambiguous or replaced file refuses. On macOS the child may write only that
+  session directory of Pi's state; Pi's agent directory (sign-in, models,
+  settings, trust, MCP files, extensions, packages, the install, other
+  sessions) stays read-only, and the project's `.pi` stays read-only for
+  every child. The sign-in check runs `pi auth check --json --model M`
+  outside the child when a model is given; Pi's missing-key line on stderr
+  during a turn gives the same instruction. The watcher records a turn only
+  once Pi settles it with a last message that stopped with `stop`, retries
+  balanced first, and keeps an error result of a tool. Off macOS a Pi child
+  loses the store credential variables and is refused when the store is
+  reached with a managed login. Not yet verified with a real provider: the
+  successful streams are from Pi's documentation.
 - **Linux keeps its presets.** Elsewhere than macOS neosian applies no common
   policy: each harness's own preset is the child's boundary, as in 2.20.0,
-  the child inherits the server's environment, credentials included, and
-  every answer carries a note that says so. Windows has no `harness` tool.
+  the child inherits the server's environment, credentials included (a Pi
+  child excepted), and every answer carries a note that says so. Windows
+  has no `harness` tool.
 - **Costs.** Each Claude Code or Codex turn starts the client once more for
   its sign-in check (at most 5 seconds); on macOS the policy probe runs
   before `start` and `send`. CI's new `harness-macos` job runs the policy

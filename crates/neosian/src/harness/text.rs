@@ -114,6 +114,17 @@ mod tests {
             "sandbox_path",
             "sandbox_home",
             "sandbox_state",
+            "signin_pi",
+            "signin_invalid",
+            "signin_no_model",
+            "signin_no_agent_dir",
+            "pi_no_mcp",
+            "pi_incomplete",
+            "pi_session_absent",
+            "pi_session_ambiguous",
+            "pi_session_replaced",
+            "pi_session_dir",
+            "pi_login_readable",
         ] {
             let sentence = say(key, &[]);
             assert!(

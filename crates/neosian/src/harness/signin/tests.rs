@@ -184,3 +184,41 @@ fn a_sign_in_failure_in_a_turn_is_the_same_instruction() {
     assert!(super::instruction(Agent::ClaudeCode).contains("claude auth login"));
     assert!(super::instruction(Agent::OpenCode).contains("opencode auth login"));
 }
+
+/// Pi 1.7.0's stderr without a key, as captured with no provider
+/// (record/investigation-2026-11-28/streams/pi-no-model.stderr.txt).
+const PI_NO_KEY_STDERR: &str =
+    "Warning: No models available. Use /login to log into a provider via OAuth or API key. See:
+  ~/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent/docs/providers.md
+No API key found for the selected model.
+
+Use /login to log into a provider via OAuth or API key. See:
+";
+
+#[test]
+fn pi_is_signed_out_only_on_its_captured_answer() {
+    assert_eq!(typed(Agent::Pi), "pi auth check --json");
+    // Captured signed out; the ready and invalid shapes are its help's.
+    let out =
+        r#"{"status":"not_ready","provider":"anthropic","reason":"credentials_not_configured"}"#;
+    assert_eq!(classify(Agent::Pi, Some(1), out, ""), Status::SignedOut);
+    let ready = r#"{"status":"ready","provider":"anthropic"}"#;
+    assert_eq!(classify(Agent::Pi, Some(0), ready, ""), Status::SignedIn);
+    let invalid = r#"{"status":"invalid","provider":"nobody"}"#;
+    assert_eq!(classify(Agent::Pi, Some(2), invalid, ""), Status::Invalid);
+    let expired = r#"{"status":"not_ready","reason":"expired"}"#;
+    for (code, said) in [
+        (Some(1), "not_ready"),
+        (Some(1), expired),
+        (Some(0), out),
+        (Some(2), ready),
+        (None, out),
+    ] {
+        assert!(!unknown(classify(Agent::Pi, code, said, "")).contains("anthropic"));
+    }
+    assert!(stderr_said(Agent::Pi, 1, PI_NO_KEY_STDERR));
+    assert!(!stderr_said(Agent::Pi, 0, PI_NO_KEY_STDERR));
+    assert!(!stderr_said(Agent::ClaudeCode, 1, PI_NO_KEY_STDERR));
+    assert!(!stderr_said(Agent::Pi, 1, "Warning: No models available."));
+    assert!(instruction(Agent::Pi).contains("pi auth login"));
+}

@@ -67,6 +67,17 @@ fn store(registry: &Registry, memory: &Memory) -> Vec<String> {
     flags
 }
 
+/// The file of the Pi session the child continues, found as the watcher
+/// will find it.
+fn pi_file(session: &str, directory: &std::path::Path) -> Result<(), String> {
+    use super::sandbox::pi;
+    let home = adapter::home().and_then(|home| home.canonicalize().ok());
+    let home = home.ok_or_else(|| say("sandbox_home", &[]))?;
+    let var = |name: &str| std::env::var_os(name);
+    let dir = pi::session_dir(&home, &var, session)?;
+    pi::session_file(&dir, session, directory).map(drop)
+}
+
 /// One headless run of the child's harness with `prompt` on its stdin.
 pub fn turn(
     registry: &Registry,
@@ -96,11 +107,19 @@ pub fn turn(
     )
     .map_err(Outcome::fail)?;
     let store = store(registry, memory);
+    let new_session = uuid::Uuid::new_v4().to_string();
+    let session = child.session.clone().unwrap_or_else(|| new_session.clone());
     // Admission before any client command runs: on macOS the turn's policy
     // is prepared here, and the client's metadata commands run under it with
     // the child's environment (X4e P4); the watcher prepares its own again.
-    let admitted = super::sandbox::admit(child.agent, child.mode, &store, &child.directory)
-        .map_err(Outcome::fail)?;
+    let admitted = super::sandbox::admit(
+        child.agent,
+        child.mode,
+        &store,
+        &child.directory,
+        Some(&session),
+    )
+    .map_err(Outcome::fail)?;
     // One client executable for the status, the metadata and the turn, and
     // none the child could replace (X4f Q5).
     if admitted.launch.writable(&program) {
@@ -115,10 +134,29 @@ pub fn turn(
     // The status command runs outside the policy, which would refuse the
     // sign-in it may need to write, but without the child's credentials.
     let mut notes = admitted.notes.clone();
-    match status::check(child.agent, &program, &child.directory, &admitted.launch) {
+    let model = child.model.as_deref();
+    match status::check(
+        child.agent,
+        &program,
+        &child.directory,
+        &admitted.launch,
+        model,
+    ) {
         Some(Status::SignedOut) => return Err(Outcome::fail(signin::instruction(child.agent))),
+        Some(Status::Invalid) => {
+            let said = say("signin_invalid", &[("model", model.unwrap_or_default())]);
+            return Err(Outcome::fail(said));
+        }
         Some(Status::Unknown(reason)) => notes.push(signin::unknown(child.agent, &reason)),
         Some(Status::SignedIn) | None => {}
+    }
+    if child.agent == Agent::Pi {
+        // A continued Pi session is its exact file; checked here so `send`
+        // refuses, and by the watcher again (X5a).
+        if child.session.is_some() {
+            pi_file(&session, &child.directory).map_err(Outcome::fail)?;
+        }
+        notes.push(say("pi_no_mcp", &[]));
     }
     if child.agent == Agent::Codex {
         // Checked here so `start` refuses; the watcher checks again.
@@ -131,7 +169,6 @@ pub fn turn(
             .map_err(|_| Outcome::fail(say("bad_opencode_config", &[])))?;
     }
     drop(admitted);
-    let new_session = uuid::Uuid::new_v4().to_string();
     let nonce = uuid::Uuid::new_v4().simple().to_string();
     let wire = WirePlan {
         agent: child.agent.name().to_string(),
@@ -175,13 +212,13 @@ pub fn turn(
     .map_err(|error| spawn_failed(child.agent, &error.to_string()))?;
     turn.before = before;
     turn.notes = notes;
-    if child.session.is_none() && child.agent == Agent::ClaudeCode {
+    if child.session.is_none() && child.agent.names_session() {
         child.session = Some(new_session);
     }
     child.turns = number;
     child.current = Some(turn);
     let deadline = Instant::now() + SESSION_WAIT;
-    while child.agent != Agent::ClaudeCode
+    while !child.agent.names_session()
         && child.session.is_none()
         && Instant::now() < deadline
         && child.running()
