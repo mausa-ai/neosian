@@ -70,6 +70,7 @@ def test_the_tool_is_absent_unless_enabled(
         "codex",
         "claude-code",
         "pi",
+        "cursor",
     ]
     assert properties["mode"]["default"] == "read-only"
     assert tool["inputSchema"]["required"] == ["command"]
@@ -170,7 +171,7 @@ def test_start_wait_send_stop_and_list(
     assert [child["child"] for child in listed["children"]] == ["h1"]
     assert listed["children"][0]["state"] == "finished"
     assert listed["available"] == ["opencode", "codex", "claude-code"]
-    assert listed["missing"] == ["pi"]
+    assert listed["missing"] == ["pi", "cursor"]
     stopped = session.harness(command="stop", child="h1")
     assert stopped["state"] == "stopped"
     refused = session.call("harness", command="send", child="h1", prompt="third")
@@ -288,7 +289,7 @@ def test_a_missing_harness_names_the_available_ones(binary: Binary) -> None:
     )
     listed = session.harness(command="list")
     assert listed["available"] == ["opencode", "claude-code"]
-    assert listed["missing"] == ["codex", "pi"]
+    assert listed["missing"] == ["codex", "pi", "cursor"]
     session.close()
 
 
@@ -299,7 +300,7 @@ def test_invalid_inputs_are_refused_before_anything_starts(
     session = Session(binary, harnesses.env())
     cases: list[tuple[dict[str, Any], str]] = [
         (
-            {"command": "start", "agent": "cursor", "prompt": "x"},
+            {"command": "start", "agent": "aider", "prompt": "x"},
             "Invalid arguments for tool 'harness'",
         ),
         ({"command": "start", "prompt": "x"}, "agent is required for start."),

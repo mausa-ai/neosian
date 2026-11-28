@@ -70,13 +70,14 @@ const DEVICE_PATTERNS: [&str; 2] = ["^/dev/fd/[0-9]+$", "^/dev/ttys[0-9]+$"];
 /// Places in the child's directory that configure a harness or Git, so a
 /// `write` child cannot plant code that a later session runs. Listed in
 /// both modes; in `read-only` the directory is not writable anyway.
-const PROJECT_DIRS: [&str; 6] = [
+const PROJECT_DIRS: [&str; 7] = [
     ".git/hooks",
     ".claude",
     ".codex",
     ".opencode",
     ".agents",
     ".pi",
+    ".cursor",
 ];
 const PROJECT_FILES: [&str; 4] = [
     ".git/config",
@@ -157,7 +158,7 @@ pub fn build(inputs: &Inputs) -> Result<Policy, String> {
         .chain(DEVICE_PATTERNS.iter().map(|p| Rule::Pattern(p.to_string())))
         .collect();
     allow.push(Rule::Subpath(text(&private)?));
-    let own = state::rules(inputs.agent, &home, inputs.var, inputs.session)?;
+    let own = state::rules(inputs.agent, &home, inputs.var, inputs.session, &directory)?;
     allow.extend(own.allow.iter().cloned());
     let mut roots = Vec::new();
     for root in state::roots(&home, inputs.var) {
@@ -186,7 +187,7 @@ pub fn build(inputs: &Inputs) -> Result<Policy, String> {
             locks.push(text(&lock)?);
         }
     }
-    let mut hidden = Vec::new();
+    let mut hidden = own.hidden;
     for place in &inputs.stores.hidden {
         if let Some(place) = resolve(place) {
             hidden.push(text(&place)?);

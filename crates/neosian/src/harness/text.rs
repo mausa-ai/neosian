@@ -125,6 +125,11 @@ mod tests {
             "pi_session_replaced",
             "pi_session_dir",
             "pi_login_readable",
+            "signin_cursor",
+            "cursor_macos_only",
+            "cursor_untrusted",
+            "cursor_unclaimed",
+            "cursor_unverified",
         ] {
             let sentence = say(key, &[]);
             assert!(

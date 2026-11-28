@@ -78,6 +78,23 @@ fn pi_file(session: &str, directory: &std::path::Path) -> Result<(), String> {
     pi::session_file(&dir, session, directory).map(drop)
 }
 
+/// A Cursor child continues only a chat its own filed turn claimed, and
+/// starts only in a workspace Cursor already trusts: the policy keeps
+/// Cursor's trust marker unwritable, so `--trust` could not record it (X5b).
+fn cursor_ready(child: &Child) -> Result<(), String> {
+    if child.session.is_some() && !child.claimed {
+        return Err(say("cursor_unclaimed", &[("child", &child.id)]));
+    }
+    let home = adapter::home().and_then(|home| home.canonicalize().ok());
+    let home = home.ok_or_else(|| say("sandbox_home", &[]))?;
+    let var = |name: &str| std::env::var_os(name);
+    if !super::sandbox::cursor::trusted(&home, &var, &child.directory) {
+        let shown = child.directory.display().to_string();
+        return Err(say("cursor_untrusted", &[("directory", &shown)]));
+    }
+    Ok(())
+}
+
 /// One headless run of the child's harness with `prompt` on its stdin.
 pub fn turn(
     registry: &Registry,
@@ -112,12 +129,14 @@ pub fn turn(
     // Admission before any client command runs: on macOS the turn's policy
     // is prepared here, and the client's metadata commands run under it with
     // the child's environment (X4e P4); the watcher prepares its own again.
+    // A Cursor chat is known only once Cursor announced it (X5b).
+    let known = child.agent != Agent::Cursor || child.session.is_some();
     let admitted = super::sandbox::admit(
         child.agent,
         child.mode,
         &store,
         &child.directory,
-        Some(&session),
+        known.then_some(session.as_str()),
     )
     .map_err(Outcome::fail)?;
     // One client executable for the status, the metadata and the turn, and
@@ -157,6 +176,10 @@ pub fn turn(
             pi_file(&session, &child.directory).map_err(Outcome::fail)?;
         }
         notes.push(say("pi_no_mcp", &[]));
+    }
+    if child.agent == Agent::Cursor {
+        cursor_ready(child).map_err(Outcome::fail)?;
+        notes.push(say("cursor_unverified", &[]));
     }
     if child.agent == Agent::Codex {
         // Checked here so `start` refuses; the watcher checks again.

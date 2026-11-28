@@ -11,8 +11,13 @@
 //! runs the client's metadata commands under it (X4e P4). Other platforms
 //! keep each harness's own preset and say so; a Pi child there still loses
 //! the store's credential variables, and is refused when the store is
-//! reached with a managed login whose state it could read (X5a).
+//! reached with a managed login whose state it could read (X5a); a Cursor
+//! child is refused there, since nothing but this policy keeps its
+//! integrations from loading (X5b).
 
+pub mod cursor;
+#[cfg(test)]
+mod cursor_tests;
 #[cfg(test)]
 mod hardening_tests;
 #[cfg(test)]
@@ -153,10 +158,17 @@ pub fn prepare(turn: &Turn) -> Result<Launch, String> {
 }
 
 /// A launch with the harness's own preset: unchanged for Claude Code,
-/// Codex and OpenCode; a Pi child loses the store's credential variables,
+/// Codex and OpenCode; a Cursor child is refused; a Pi child loses the store's credential variables,
 /// and is refused when the store is reached with a managed login, whose
 /// state no policy keeps it from reading here.
-fn presets(agent: Agent, selection: &[String], directory: &Path) -> Result<Launch, String> {
+pub(super) fn presets(
+    agent: Agent,
+    selection: &[String],
+    directory: &Path,
+) -> Result<Launch, String> {
+    if agent == Agent::Cursor {
+        return Err(say("cursor_macos_only", &[]));
+    }
     if agent != Agent::Pi {
         return Ok(Launch::Presets { unset: Vec::new() });
     }

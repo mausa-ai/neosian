@@ -28,7 +28,7 @@ use super::plan::Checked;
 use super::recorder::{Failure, call};
 use super::text::say;
 use crate::memory::mounts::Mount;
-use crate::record::payload::{PROMPT_EVENT, STOP_EVENT, TOOL_EVENT};
+use crate::record::payload::{PROMPT_EVENT, RESPONSE_EVENT, STOP_EVENT, TOOL_EVENT};
 use crate::remote::selection::Selection;
 
 /// The line that carries what the filing did.
@@ -104,12 +104,30 @@ fn existed(plan: &Checked, native: &str) -> Result<bool, String> {
     Ok(link::existed(&store, &scopes, &conversation))
 }
 
-/// The payload for `event`, with the session and the turn's identity.
+/// The payload for `event`, with the session and the turn's identity. The
+/// record verb reads a Cursor turn in Cursor's own hook vocabulary, so a
+/// Cursor child's payloads are shaped as its hooks would send them (X5b).
 fn payload(plan: &Checked, native: &str, event: &str, mut fields: Value) -> Value {
     fields["session_id"] = json!(native);
     fields["hook_event_name"] = json!(event);
     // The watcher's turn is one generation, as a plugin names its turns.
     fields["generation_id"] = json!(plan.nonce);
+    if plan.agent == Agent::Cursor {
+        let named = match event {
+            PROMPT_EVENT => "beforeSubmitPrompt",
+            TOOL_EVENT => "postToolUse",
+            RESPONSE_EVENT => "afterAgentResponse",
+            _ => "stop",
+        };
+        fields["hook_event_name"] = json!(named);
+        fields["conversation_id"] = json!(native);
+        if let Some(response) = fields
+            .as_object_mut()
+            .and_then(|f| f.remove("tool_response"))
+        {
+            fields["tool_output"] = response;
+        }
+    }
     fields
 }
 
@@ -179,7 +197,16 @@ pub fn file(plan: &Checked, prompt: &[u8], captured: Option<Captured>, code: u8)
             return failed(&error);
         }
     }
-    let answer = json!({"last_assistant_message": captured.answer});
+    let mut answer = json!({"last_assistant_message": captured.answer});
+    if plan.agent == Agent::Cursor {
+        // Cursor's stop carries no text: its answer is a response event.
+        let said = json!({"text": captured.answer});
+        let response = payload(plan, &native, RESPONSE_EVENT, said);
+        if let Err(Failure::Slow(error)) = call(plan, &native, &response) {
+            return failed(&error);
+        }
+        answer = json!({"status": "completed"});
+    }
     let stopped = payload(plan, &native, STOP_EVENT, answer);
     match call(plan, &native, &stopped) {
         Ok(envelope) => json!({

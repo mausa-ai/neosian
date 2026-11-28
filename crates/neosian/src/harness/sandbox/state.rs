@@ -6,7 +6,7 @@
 //! OpenCode's `auth.json` and configuration, Pi's whole agent directory)
 //! are left out: a child whose sign-in needs refreshing fails and is told
 //! to sign in outside. Pi's state is one session directory per child
-//! (`pi.rs`).
+//! (`pi.rs`); Cursor's is its chats and project entry (`cursor.rs`).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -80,6 +80,18 @@ pub fn client(agent: Agent) -> Client {
             protect: &[],
             tmp_var: None,
         },
+        // Cursor 2026.09.10-fd3934a: its chats and project entry, which
+        // `cursor.rs` names.
+        Agent::Cursor => Client {
+            var: "CURSOR_CONFIG_DIR",
+            under_var: "",
+            default: ".cursor",
+            dirs: &[],
+            files: &[],
+            patterns: &[],
+            protect: &[],
+            tmp_var: None,
+        },
         // Pi 1.7.0: nothing in its agent directory but the child's own
         // session directory, which `pi.rs` names.
         Agent::Pi => Client {
@@ -99,6 +111,8 @@ pub fn client(agent: Agent) -> Client {
 pub struct Rules {
     pub allow: Vec<Rule>,
     pub protect: Vec<Rule>,
+    /// Places the child may not read: Cursor's integration files.
+    pub hidden: Vec<String>,
     pub tmp_var: Option<&'static str>,
 }
 
@@ -141,8 +155,10 @@ pub fn roots(home: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Vec<PathBuf
         .collect();
     // OpenCode keeps its configuration apart from its data.
     found.push(placed("XDG_CONFIG_HOME", "opencode", ".config/opencode"));
-    // Pi's sessions may be moved out of its agent directory.
+    // Pi's sessions may be moved out of its agent directory, and Cursor
+    // keeps configuration and data apart.
     found.extend(super::pi::moved(home, var));
+    found.extend(super::cursor::roots(home, var));
     found.iter().filter_map(|root| resolve(root)).collect()
 }
 
@@ -161,13 +177,23 @@ pub fn rules(
     home: &Path,
     var: &dyn Fn(&str) -> Option<OsString>,
     session: Option<&str>,
+    directory: &Path,
 ) -> Result<Rules, String> {
     let client = client(agent);
     let root = root(agent, home, var)?;
-    if agent == Agent::Pi {
+    let (allow, hidden) = match agent {
+        Agent::Pi => (super::pi::rules(home, var, session)?, Vec::new()),
+        Agent::Cursor => {
+            let own = super::cursor::rules(home, var, directory, session)?;
+            (own.allow, own.hidden)
+        }
+        _ => (Vec::new(), Vec::new()),
+    };
+    if !allow.is_empty() {
         return Ok(Rules {
-            allow: super::pi::rules(home, var, session)?,
+            allow,
             protect: Vec::new(),
+            hidden,
             tmp_var: None,
         });
     }
@@ -201,6 +227,7 @@ pub fn rules(
     Ok(Rules {
         allow,
         protect,
+        hidden: Vec::new(),
         tmp_var: client.tmp_var,
     })
 }

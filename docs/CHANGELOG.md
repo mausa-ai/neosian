@@ -392,7 +392,7 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   What a stop answers comes from the watcher's receipt and the store, so a
   turn with capture off is never said to be recorded, and no answer waits
   more than 3 seconds for a store whose lock another process holds.
-- **One filesystem policy on macOS.** Every child, of each of the four
+- **One filesystem policy on macOS.** Every child, of each of the five
   harnesses and in either mode, runs under neosian's policy, applied with
   `/usr/bin/sandbox-exec` (deprecated by Apple and still shipped): it may
   write its private temporary directory and its own harness's session state,
@@ -466,6 +466,28 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   loses the store credential variables and is refused when the store is
   reached with a managed login. Not yet verified with a real provider: the
   successful streams are from Pi's documentation.
+- **Cursor as a child, on macOS.** `agent="cursor"` starts Cursor CLI
+  (measured 2026.09.10-fd3934a) with `cursor-agent -p --output-format
+  stream-json --trust --workspace <directory> --sandbox disabled` and
+  `--mode ask` in `read-only` or `--force` in `write`, the prompt on
+  standard input only. The first turn takes the chat Cursor announces;
+  `send` adds `--resume <chat>` only for a chat whose turn the child's own
+  watcher filed. Under the policy the child may write only its chat (its
+  `meta.json` and SQLite `store.db` with `-wal` and `-shm`; on a first turn
+  any chat of that directory) and create its directory's project folder;
+  Cursor's configuration and data directories stay unwritable, and it may
+  read none of the MCP, hook and plugin files Cursor loads (`~/.cursor`
+  and a moved configuration directory, the enterprise hooks file, Claude
+  Code's settings and plugins, and each ancestor's `.cursor` and `.claude`
+  files), so it loads no integration and has no MCP tool. The project's
+  `.cursor` stays read-only for every child. The workspace must already be
+  trusted by Cursor, since the trust marker stays unwritable. Sign-in is
+  checked with `cursor-agent models`, never `status`, which calls a stale
+  sign-in signed in; Cursor's in-turn authentication line gives the same
+  instruction. The watcher files a turn only on a successful `result`
+  under the chat the stream began with. Off macOS a Cursor child is
+  refused. Not yet verified with a signed-in Cursor: the streams and paths
+  are from Cursor's code, and the answers say so.
 - **Linux keeps its presets.** Elsewhere than macOS neosian applies no common
   policy: each harness's own preset is the child's boundary, as in 2.20.0,
   the child inherits the server's environment, credentials included (a Pi

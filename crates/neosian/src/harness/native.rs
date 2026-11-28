@@ -12,7 +12,9 @@ use serde_json::{Map, Value, json};
 
 use super::adapter::Agent;
 
+pub mod cursor;
 pub mod pi;
+pub mod state;
 
 /// One thing a line of native output said about the conversation.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,7 +35,8 @@ pub enum Said {
         response: Value,
         ok: bool,
     },
-    /// A completed tool call with its result, on one line.
+    /// A completed tool call with its result, on one line (Codex, OpenCode,
+    /// Cursor).
     Tool {
         id: Option<String>,
         name: String,
@@ -66,8 +69,9 @@ pub fn read(agent: Agent, line: &str) -> Vec<Said> {
         Agent::ClaudeCode => claude(&event),
         Agent::Codex => codex(&event),
         Agent::OpenCode => opencode(&event),
-        // One line alone; a turn reads Pi's stream with its state (`pi`).
+        // One line alone; a turn reads these streams with state (`state`).
         Agent::Pi => pi::Reader::default().line(&event),
+        Agent::Cursor => cursor::Reader::default().line(&event),
     }
 }
 

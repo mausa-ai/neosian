@@ -1188,11 +1188,12 @@ two project directories, each session in its own `proj:` scope.
 ## Sessions in another harness
 
 An agent in one client can start, follow, continue and stop a session in
-another installed one (Claude Code, Codex, OpenCode or Pi) through the
-`harness` MCP tool, once `[harness] enabled = true` stands in neosian's
-`config.toml`. Each turn is one run of that client's own headless command
-(`claude -p`, `codex exec`, `opencode run --standalone`, `pi -p --mode
-json`) under its own login and model, in
+another installed one (Claude Code, Codex, OpenCode, Pi or, on macOS,
+Cursor) through the `harness` MCP tool, once `[harness] enabled = true`
+stands in neosian's `config.toml`. Each turn is one run of that client's
+own headless command (`claude -p`, `codex exec`, `opencode run
+--standalone`, `pi -p --mode json`, `cursor-agent -p --output-format
+stream-json`) under its own login and model, in
 `read-only` or `write` mode, in the server's own directory or one listed in
 `[harness] directories`. On macOS neosian confines every child to one
 filesystem policy and keeps the store's credential from it; elsewhere the
@@ -1202,7 +1203,10 @@ a hook's turn, in the server's store, with a `- parent:` line naming the
 session that started it; the child's own hooks spool nothing for that
 session. Children never get the tool. A Pi child starts with no MCP at all
 (`--no-mcp`), so it has no neosian memory of its own; it is not yet
-verified with a real Pi provider. Read `neosian docs harness` for the
+verified with a real Pi provider. A Cursor child starts only on macOS, in
+a directory Cursor already trusts, with none of Cursor's MCP, hook or
+plugin files readable; it is not yet verified with a signed-in Cursor. Read
+`neosian docs harness` for the
 commands, the policy, the per-client modes and what each does not guarantee.
 The tool is absent on Windows.
 

@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use super::events::Event;
-use super::{claude, codex, opencode, pi};
+use super::{claude, codex, cursor, opencode, pi};
 
 mod check;
 pub(super) use check::executable;
@@ -20,11 +20,18 @@ pub enum Agent {
     Codex,
     ClaudeCode,
     Pi,
+    Cursor,
 }
 
 impl Agent {
-    pub const ALL: [Self; 4] = [Self::OpenCode, Self::Codex, Self::ClaudeCode, Self::Pi];
-    pub const NAMES: [&'static str; 4] = ["opencode", "codex", "claude-code", "pi"];
+    pub const ALL: [Self; 5] = [
+        Self::OpenCode,
+        Self::Codex,
+        Self::ClaudeCode,
+        Self::Pi,
+        Self::Cursor,
+    ];
+    pub const NAMES: [&'static str; 5] = ["opencode", "codex", "claude-code", "pi", "cursor"];
 
     pub fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|agent| agent.name() == name)
@@ -37,6 +44,7 @@ impl Agent {
             Self::Codex => "codex",
             Self::ClaudeCode => "claude-code",
             Self::Pi => "pi",
+            Self::Cursor => "cursor",
         }
     }
 
@@ -54,6 +62,7 @@ impl Agent {
             Self::Codex => "codex",
             Self::ClaudeCode => "claude",
             Self::Pi => "pi",
+            Self::Cursor => "cursor-agent",
         }
     }
 
@@ -67,6 +76,7 @@ impl Agent {
             Self::Codex => codex::read(&event),
             Self::ClaudeCode => claude::read(&event),
             Self::Pi => pi::read(&event),
+            Self::Cursor => cursor::read(&event),
         }
     }
 }
@@ -180,6 +190,20 @@ pub enum Unplanned {
     OpenCodeConfig,
     /// Pi's directories, or the file of the session to continue, are missing.
     PiState,
+    /// A directory Cursor is given is not UTF-8.
+    CursorPath,
+}
+
+impl Unplanned {
+    /// The watcher's refusal.
+    pub fn sentence(&self) -> String {
+        let say = super::text::say;
+        match self {
+            Self::OpenCodeConfig => say("bad_opencode_config", &[]),
+            Self::PiState => say("watch_bad_field", &[("field", "pi")]),
+            Self::CursorPath => say("watch_bad_field", &[("field", "directory")]),
+        }
+    }
 }
 
 /// The variables the child's record hook reads (§40.50 amended, #430).
@@ -192,6 +216,7 @@ pub fn plan(request: &Request) -> Result<Plan, Unplanned> {
         Agent::Codex => codex::plan(request),
         Agent::OpenCode => opencode::plan(request)?,
         Agent::Pi => pi::plan(request)?,
+        Agent::Cursor => cursor::plan(request)?,
     };
     let directory = request.directory.display().to_string();
     plan.env

@@ -33,6 +33,9 @@ pub fn command(agent: Agent) -> Option<&'static [&'static str]> {
         // invalid); it needs a model or provider, so `status.rs` adds the
         // model, and with none the check is not run (X5a).
         Agent::Pi => Some(&["auth", "check", "--json"]),
+        // Cursor 2026.09.10-fd3934a: its model listing, which needs a usable
+        // sign-in; its `status` says signed in with stale tokens (X5b).
+        Agent::Cursor => Some(&["models"]),
     }
 }
 
@@ -100,8 +103,36 @@ pub fn classify(agent: Agent, code: Option<i32>, stdout: &str, stderr: &str) -> 
                 _ => unrecognized(code, stdout, stderr),
             }
         }
+        Agent::Cursor => {
+            let listed = stdout.lines().map(str::trim).find(|l| !l.is_empty());
+            if code == Some(0) && listed == Some("Available models") {
+                Status::SignedIn
+            } else if failed && stdout.trim().is_empty() && cursor_signed_out(stderr) {
+                Status::SignedOut
+            } else {
+                unrecognized(code, stdout, stderr)
+            }
+        }
     }
 }
+
+/// Cursor's `models` without a usable sign-in: no credential at all
+/// (captured on a stale sign-in, record/x5b-2026-11-28/captures), or one
+/// refused as invalid or expired (its source). The command name in quotes
+/// is the one Cursor was invoked as.
+fn cursor_signed_out(stderr: &str) -> bool {
+    let said = stderr.trim();
+    let missing = said
+        .strip_prefix("Error: Authentication required. Run '")
+        .is_some_and(|rest| {
+            rest.ends_with(
+                " login', pass --api-key/--auth-token, or set CURSOR_API_KEY/CURSOR_AUTH_TOKEN.",
+            ) && !rest.contains('\n')
+        });
+    missing || said == CURSOR_EXPIRED
+}
+
+const CURSOR_EXPIRED: &str = "Authentication failed: your Cursor credentials or API key are invalid or expired.\nIf you set CURSOR_API_KEY, check that it is correct, or run `cursor-agent login` to re-authenticate.";
 
 /// An answer neosian does not recognise: a fixed sentence with its exit
 /// status, never any of what it printed, which may hold a secret.
@@ -150,6 +181,7 @@ pub fn instruction(agent: Agent) -> String {
         Agent::Codex => "signin_codex",
         Agent::OpenCode => "signin_opencode",
         Agent::Pi => "signin_pi",
+        Agent::Cursor => "signin_cursor",
     };
     say(key, &[])
 }
@@ -160,9 +192,25 @@ pub fn instruction(agent: Agent) -> String {
 pub const PI_NO_KEY: &str = "No API key found for the selected model.";
 
 /// Whether a turn that exited 1 said on stderr that its sign-in failed:
-/// only Pi says so there, and only with that exact line.
+/// Pi and Cursor say so only there, each with one exact line.
 pub fn stderr_said(agent: Agent, code: i32, stderr: &str) -> bool {
-    agent == Agent::Pi && code == 1 && stderr.lines().any(|line| line.trim() == PI_NO_KEY)
+    let said = |line: &str| match agent {
+        Agent::Pi => line == PI_NO_KEY,
+        Agent::Cursor => cursor_turn_signed_out(line),
+        _ => false,
+    };
+    code == 1 && stderr.lines().map(str::trim).any(said)
+}
+
+/// Cursor's print mode without a usable sign-in: empty stdout, exit 1 and
+/// this line on stderr (captured, record/investigation-2026-11-28/streams/
+/// cursor-agent-auth-error.txt), with the command name it was invoked as.
+fn cursor_turn_signed_out(line: &str) -> bool {
+    line.strip_prefix("Error: Authentication required. Please run '")
+        .and_then(|rest| {
+            rest.strip_suffix(" login' first, or set CURSOR_API_KEY environment variable.")
+        })
+        .is_some_and(|name| !name.is_empty() && !name.contains(char::is_whitespace))
 }
 
 /// The turn failed because the client's sign-in failed.

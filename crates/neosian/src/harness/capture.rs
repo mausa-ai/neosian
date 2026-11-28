@@ -54,8 +54,8 @@ pub struct Capture {
     spool: Option<BufWriter<File>>,
     spooled: u64,
     error: Option<String>,
-    /// Pi's stream is read with the turn's state (X5a).
-    pi: Option<native::pi::Reader>,
+    /// Pi's and Cursor's streams are read with the turn's state (X5a, X5b).
+    reader: Option<native::state::Reader>,
 }
 
 /// The turn as the filing receives it.
@@ -100,7 +100,7 @@ impl Capture {
             spool: None,
             spooled: 0,
             error: None,
-            pi: (agent == Agent::Pi).then(native::pi::Reader::default),
+            reader: native::state::Reader::of(agent),
         }
     }
 
@@ -128,7 +128,7 @@ impl Capture {
     }
 
     fn line(&mut self, line: &str) {
-        let said = match self.pi.as_mut() {
+        let said = match self.reader.as_mut() {
             Some(reader) => match serde_json::from_str(line) {
                 Ok(Value::Object(event)) => reader.line(&event),
                 _ => Vec::new(),
@@ -267,7 +267,7 @@ impl Capture {
             None
         });
         let answer = match (self.agent, self.answer) {
-            (Agent::ClaudeCode | Agent::Pi, Some(answer)) => answer,
+            (Agent::ClaudeCode | Agent::Pi | Agent::Cursor, Some(answer)) => answer,
             _ => self.texts.join("\n"),
         };
         Captured {

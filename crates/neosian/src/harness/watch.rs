@@ -23,7 +23,7 @@ use std::time::{Duration, Instant};
 
 use clap::Args;
 
-use super::adapter::{self, Agent, McpServer, Request, Unplanned};
+use super::adapter::{self, Agent, McpServer, Request};
 use super::capture::Capture;
 use super::ending::{self, ignore_sigterm};
 use super::filing;
@@ -169,7 +169,8 @@ pub fn run(_args: &Watch, err: &mut impl Write) -> io::Result<u8> {
         directory: &plan.directory,
         private: private.path(),
         selection: &plan.selection,
-        session: Some(session),
+        // A Cursor chat is known only once Cursor announced it (X5b).
+        session: (plan.agent != Agent::Cursor || resume).then_some(session),
     };
     let launch = match sandbox::prepare(&turn) {
         Ok(launch) => launch,
@@ -207,8 +208,7 @@ pub fn run(_args: &Watch, err: &mut impl Write) -> io::Result<u8> {
     };
     match adapter::plan(&request) {
         Ok(built) => drive(&plan, &launch, &program, &built.argv, &built.env, prompt),
-        Err(Unplanned::OpenCodeConfig) => refuse(err, &say("bad_opencode_config", &[])),
-        Err(Unplanned::PiState) => refuse(err, &say("watch_bad_field", &[("field", "pi")])),
+        Err(unplanned) => refuse(err, &unplanned.sentence()),
     }
 }
 

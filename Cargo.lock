@@ -876,6 +876,7 @@ dependencies = [
  "console",
  "fancy-regex",
  "futures-util",
+ "md-5",
  "rustls",
  "serde",
  "serde_json",

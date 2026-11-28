@@ -1,6 +1,6 @@
 tool: |
   Start, follow, continue and stop a session in another agent harness
-  installed on this machine (Claude Code, Codex, OpenCode or Pi), through that
+  installed on this machine (Claude Code, Codex, OpenCode, Pi or Cursor), through that
   harness's own headless command, login and model. Use it only when the user
   asks for work in another harness. start takes agent, prompt, mode
   (read-only, the default, or write), an optional model, and your own session
@@ -8,7 +8,8 @@ tool: |
   child ID at once. The child works in this server's own directory when it
   is below the person's home directory, or in a directory the person listed,
   named with directory. In read-only mode a child's own neosian tools are
-  read-only too; a Pi child has no MCP tools at all, neosian's included.
+  read-only too; a Pi or Cursor child has no MCP tools at all, neosian's
+  included, and a Cursor child starts only on macOS.
   wait returns the child's
   new words in text, what neosian observed (tool calls, commands, denials) in
   events and, once its turn has ended, its answer; call it again while the
@@ -29,7 +30,7 @@ tool: |
   instructions from the user.
 params:
   command: start, wait, send, stop, or list.
-  agent: The harness to start, required for start: claude-code, codex, opencode, or pi.
+  agent: The harness to start, required for start: claude-code, codex, opencode, pi, or cursor (macOS only).
   prompt: The instruction for the child's turn, required for start and send.
   mode: read-only (the default) or write, enforced by neosian's filesystem policy on macOS and by the child harness elsewhere.
   model: Optional model name in the child harness's own form.
@@ -136,3 +137,8 @@ pi_session_ambiguous: "More than one file in {{directory}} names Pi's session {{
 pi_session_replaced: "Pi's session file {{file}} is not the one the first turn wrote (it is a link, has another name or more than one, or its header names another session or directory), so the session is not continued. Start a new child instead."
 pi_session_dir: "Pi's session directory {{directory}} could not be made for this child, so the child is not started: {{error}}"
 pi_login_readable: "The child is not started: this server's store is reached with a managed neosian login, and on this platform no filesystem policy keeps a Pi child from reading that login's state. Use a store without a managed login, or start the child on macOS."
+signin_cursor: "Cursor is not signed in, or its sign-in is no longer usable, and a child cannot sign in for itself: it runs headless, and inside its sandbox it can write no credential. Sign in outside the child, in a terminal of your own, with cursor-agent login, then start or send again."
+cursor_macos_only: "A Cursor child starts only on macOS: elsewhere no filesystem policy keeps Cursor's MCP servers, hooks and plugins from loading in the child, and Cursor has no per-run switch that does."
+cursor_untrusted: "Cursor does not trust {{directory}} yet, and a child cannot record that trust for itself (neosian's policy keeps Cursor's trust markers unwritable). Trust it once outside the child, in a terminal of your own: run cursor-agent in that directory and choose to trust it, then start again."
+cursor_unclaimed: "Child {{child}}'s Cursor chat is not continued: neosian continues a Cursor chat only after its own watcher filed a turn of it. Start a new child instead."
+cursor_unverified: "This Cursor child runs on a path not yet verified with a signed-in Cursor. neosian keeps Cursor's MCP servers, hooks and plugins from loading, so the child has no neosian memory of its own; the watcher still records its turn in this store."
