@@ -2574,7 +2574,7 @@
           "upgrade": "<UPGRADE>",
           "update_mode": "off",
           "path_executables": [
-            "/Users/burakcivitcioglu/.local/bin/neosian"
+            "/Users/user/.local/bin/neosian"
           ],
           "shadowing": []
         }
