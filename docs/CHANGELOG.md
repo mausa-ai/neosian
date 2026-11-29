@@ -506,42 +506,51 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   claim lock in `/tmp/cursor-agent-persist-<uid>`, whose directories the
   watcher makes first. The stream reader takes a tool call's kind beside
   the other members 2026.11.22 prints.
-- **Mistral Vibe and Antigravity as children.** `agent="vibe"` (macOS and
-  Linux) runs `vibe -p --output streaming --workdir <directory>` with the
-  prompt on standard input, `--approval-policy ask --enabled-tools
-  read_file` in `read-only` and `--auto-approve` in `write`, a private Vibe
-  home the server makes for the child (mode 0700 in the temporary
-  directory under a random name, removed when the child is forgotten, and
-  emptied before every launch but what Vibe needs to resume the session:
-  its directory and the plugin store it pins, never an unpacked plugin)
-  and `VIBE_ENABLE_MCP=false`;
-  `send` adds `--resume`. `agent="agy"` (macOS only) runs `agy
-  --input-format stream-json --output-format stream-json` with the prompt as
-  one `user` line, agy's deny rules in `read-only` and
-  `--dangerously-skip-permissions` in `write`; `send` adds `--conversation`.
-  Under the policy a Vibe child writes only its private home's `logs`
-  (never its hooks, configuration or plugins) and an Antigravity child only
-  its continued conversation's file and journal names, or on a first turn a
-  new conversation file (agy names it; a conversation another agy process
-  creates meanwhile stays writable to the child), and may read none of
-  agy's hook, MCP or plugin files. A Vibe turn is filed when its stream ends
-  cleanly (its output at its end, every line JSON) with a committed answer
-  of its session, an Antigravity turn on a `SUCCESS` result; a session
-  continues only after the child's own watcher filed a turn. Antigravity's
-  sign-in is checked with `agy models`; Vibe's missing key shows in the turn
-  and gives the same kind of instruction. The watcher files every child's
-  turn through an entry of its own, the hidden `neosian harness-file`, which
-  checks its plan again and takes the session and project from it; what
-  reaches `neosian record --agent agy|vibe` always goes through the hook
-  readers. Both ran live as children on macOS
-  (Vibe 3.1.5, Antigravity 1.5.20): recorded, linked, continued, read-only
-  refused, write wrote only in the directory, planted hooks and servers did
-  not run.
+- **Mistral Vibe as a child.** `agent="vibe"` (macOS and Linux) runs
+  `vibe -p --output streaming --workdir <directory>` with the prompt on
+  standard input, `--approval-policy ask --enabled-tools read_file` in
+  `read-only` and `--auto-approve` in `write`, a private Vibe home the
+  server makes for the child (mode 0700 in the temporary directory under a
+  random name, removed when the child is forgotten, and emptied before
+  every launch but what Vibe needs to resume the session: its directory and
+  the plugin store it pins, never an unpacked plugin); `send` adds
+  `--resume`. Under the policy a Vibe child writes only its private home's
+  `logs` (never its hooks, configuration or plugins). A Vibe turn is filed
+  when its stream ends cleanly (its output at its end, every line JSON)
+  with a committed answer of its session; a session continues only after
+  the child's own watcher filed a turn. Vibe's missing key shows in the
+  turn and gives the same kind of instruction as a sign-in check. The
+  watcher files every child's turn through an entry of its own, the hidden
+  `neosian harness-file`, which checks its plan again and takes the
+  session and project from it; what reaches `neosian record --agent
+  agy|vibe` always goes through the hook readers. Ran live as a child on
+  macOS (Vibe 3.1.5): recorded, linked, continued, read-only refused, write
+  wrote only in the directory, planted hooks and servers did not run.
+- **Antigravity is not a child.** Google's terms for Antigravity's consumer
+  plans do not allow another agent to drive `agy`, so `agent="agy"` was
+  removed from the harness before release: `start` refuses it as any
+  unknown agent, and no neosian process runs `agy` with a prompt.
+  Antigravity stays an ordinary client (its MCP registration and hooks),
+  and its configuration and CLI state stay unwritable to every child.
+- **A Vibe child's own neosian memory.** A Vibe child's private home
+  registers exactly one MCP server, this neosian executable with the
+  server's store selection, every mount read-only in `read-only`, and the
+  child marker in its environment, so it never offers `harness`; nothing
+  is registered when the store is reached with a credential, and Vibe's
+  MCP then stays off. A read-only Vibe child may call only neosian's tools
+  that change nothing (and `memory` over read-only mounts). On macOS the
+  child's server runs inside the child's policy, so a child reads memory
+  and cannot change it: a write fails with "Operation not permitted" (seen
+  live). Muse Code children have no MCP (Muse withholds every server in a
+  workspace it does not trust, and a child's workspace is never trusted),
+  Pi keeps `--no-mcp` (it reads MCP servers only from your own agent
+  directory's `mcp.json`), and Cursor has none (its MCP files are
+  unreadable to the child and it has no per-run MCP file).
 - **Muse Code as a child.** `agent="muse"` (macOS and Linux) runs `muse exec
   --json --prompt-file /dev/stdin --session-id <session>` with the prompt as
   an anonymous file on standard input (Muse reads no pipe; the file has no
   name anywhere), hooks off (`-c hooks={}`), a private configuration home
-  without MCP servers (the person's settings less everything but the model,
+  with none of the person's MCP servers (their settings less everything but the model,
   and their sign-in record's metadata only, rebuilt from an allow-list, when
   it keeps the credential in the Keychain; built afresh before every sign-in
   check and launch), an untrusted workspace, and the approval judge and reminder
@@ -556,8 +565,8 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   (Muse prints no arguments). Sign-in is checked with `muse
   usage --json`. Ran live on macOS (Muse Code 1.4.25): recorded, linked,
   continued, read-only refused, write wrote with the file tool and the
-  shell, planted hooks and server inactive. Claude Desktop is now the one
-  supported client that cannot be a child.
+  shell, planted hooks and server inactive. Claude Desktop and Antigravity
+  are the two supported clients that cannot be children.
 - **Linux keeps its presets.** Elsewhere than macOS neosian applies no common
   policy: each harness's own preset is the child's boundary, as in 2.20.0,
   the child inherits the server's environment, credentials included (a Pi

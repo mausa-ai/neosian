@@ -126,8 +126,8 @@ pub fn run(_args: &Watch, err: &mut impl Write) -> io::Result<u8> {
         directory: &plan.directory,
         private: private.path(),
         selection: &plan.selection,
-        // A Cursor chat or agy conversation is known once announced (X5b).
-        session: (!matches!(plan.agent, Agent::Cursor | Agent::Agy) || resume).then_some(session),
+        // A Cursor chat is known once announced (X5b).
+        session: (plan.agent != Agent::Cursor || resume).then_some(session),
         child_home: plan.child_home.as_deref(),
         session_dir: plan.session_dir.as_deref(),
     };
@@ -147,6 +147,15 @@ pub fn run(_args: &Watch, err: &mut impl Write) -> io::Result<u8> {
     } else {
         (Vec::new(), Vec::new())
     };
+    // A Vibe or Muse child's own neosian server, written into the private
+    // home made fresh above (X7b).
+    let memory = super::memory::server(&plan, private.path())?;
+    let registered = plan.child_home.as_deref().map_or(Ok(()), |home| {
+        super::memory::register(plan.agent, home, memory.as_ref())
+    });
+    if let Err(sentence) = registered {
+        return refuse(err, &sentence);
+    }
     let server = own_server(&plan)?;
     let opencode_config = std::env::var(super::opencode::CONFIG_ENV).ok();
     let request = Request {
@@ -165,6 +174,7 @@ pub fn run(_args: &Watch, err: &mut impl Write) -> io::Result<u8> {
         confined: launch.confined(),
         pi: pi.as_ref(),
         child_home: plan.child_home.as_deref(),
+        memory: memory.as_ref(),
     };
     match adapter::plan(&request) {
         Ok(built) => {

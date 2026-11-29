@@ -23,6 +23,7 @@ fn request<'a>(mode: Mode, resume: Option<&'a str>, home: Option<&'a Path>) -> R
         confined: true,
         pi: None,
         child_home: home,
+        memory: None,
     }
 }
 

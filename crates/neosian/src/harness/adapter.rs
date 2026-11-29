@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use super::events::Event;
-use super::{agy, claude, codex, cursor, muse, opencode, pi, vibe};
+use super::{claude, codex, cursor, muse, opencode, pi, vibe};
 
 mod check;
 pub(super) use check::executable;
@@ -22,29 +22,26 @@ pub enum Agent {
     Pi,
     Cursor,
     Vibe,
-    Agy,
     Muse,
 }
 
 impl Agent {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 7] = [
         Self::OpenCode,
         Self::Codex,
         Self::ClaudeCode,
         Self::Pi,
         Self::Cursor,
         Self::Vibe,
-        Self::Agy,
         Self::Muse,
     ];
-    pub const NAMES: [&'static str; 8] = [
+    pub const NAMES: [&'static str; 7] = [
         "opencode",
         "codex",
         "claude-code",
         "pi",
         "cursor",
         "vibe",
-        "agy",
         "muse",
     ];
 
@@ -61,7 +58,6 @@ impl Agent {
             Self::Pi => "pi",
             Self::Cursor => "cursor",
             Self::Vibe => "vibe",
-            Self::Agy => "agy",
             Self::Muse => "muse",
         }
     }
@@ -73,15 +69,6 @@ impl Agent {
         match self {
             Self::Muse => "muse-code",
             other => other.name(),
-        }
-    }
-
-    /// The bytes the harness reads on stdin for `prompt`: the prompt itself,
-    /// or for Antigravity one stream-json `user` line (X6a).
-    pub fn stdin(self, prompt: &[u8]) -> Vec<u8> {
-        match self {
-            Self::Agy => agy::stdin(prompt),
-            _ => prompt.to_vec(),
         }
     }
 
@@ -101,7 +88,6 @@ impl Agent {
             Self::Pi => "pi",
             Self::Cursor => "cursor-agent",
             Self::Vibe => "vibe",
-            Self::Agy => "agy",
             Self::Muse => "muse",
         }
     }
@@ -118,7 +104,6 @@ impl Agent {
             Self::Pi => pi::read(&event),
             Self::Cursor => cursor::read(&event),
             Self::Vibe => vibe::read(&event),
-            Self::Agy => agy::read(&event),
             Self::Muse => muse::read(&event),
         }
     }
@@ -220,6 +205,8 @@ pub struct Request<'a> {
     pub pi: Option<&'a pi::Paths>,
     /// Vibe and Muse Code: the child's private home (X6a, X6b).
     pub child_home: Option<&'a Path>,
+    /// A Vibe or Muse child's one MCP server, neosian's own (X7b).
+    pub memory: Option<&'a super::memory::ChildServer>,
 }
 
 /// One turn's command: argv[0] is the program, resolved by the caller.
@@ -266,7 +253,6 @@ pub fn plan(request: &Request) -> Result<Plan, Unplanned> {
         Agent::Pi => pi::plan(request)?,
         Agent::Cursor => cursor::plan(request)?,
         Agent::Vibe => vibe::plan(request)?,
-        Agent::Agy => agy::plan(request)?,
         Agent::Muse => muse::plan(request)?,
     };
     let directory = request.directory.display().to_string();

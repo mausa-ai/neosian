@@ -16,7 +16,6 @@
 //! integrations from loading (X5b).
 
 mod admission;
-pub mod agy;
 #[cfg(test)]
 mod children_tests;
 pub mod cursor;
@@ -88,6 +87,12 @@ pub fn note(platform: Platform, agent: Agent, mode: Mode) -> Option<String> {
     })
 }
 
+/// Whether the parent's store is reached without a credential or a managed
+/// login, so a child's own neosian server could reach it (X7b).
+pub fn local_store(selection: &[String], directory: &Path) -> bool {
+    store::check(selection, directory).is_ok_and(|stores| !stores.credential && !stores.login)
+}
+
 /// The server's admission, before any client command runs (X4e P4): on
 /// macOS the turn's policy prepared and proved in a private directory of
 /// its own, which lives as long as the admission, so the client's metadata
@@ -127,7 +132,7 @@ pub fn admit(
     };
     let (launch, credential) = confine(&turn, Path::new(macos::FACILITY))?;
     // A child of these kinds has no MCP at all: it never had the store to lose.
-    let lost = credential && !matches!(agent, Agent::Pi | Agent::Cursor | Agent::Vibe | Agent::Agy);
+    let lost = credential && !matches!(agent, Agent::Pi | Agent::Cursor | Agent::Muse);
     Ok(Admitted {
         launch,
         notes: lost

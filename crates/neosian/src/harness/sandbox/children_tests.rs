@@ -1,4 +1,4 @@
-//! Vibe's and Antigravity's state and integration paths (X6a), inside a
+//! Vibe's and Muse Code's state paths (X6a, X6b), inside a
 //! scratch directory only.
 
 use std::path::Path;
@@ -45,135 +45,9 @@ fn a_vibe_child_writes_only_its_homes_logs() {
     assert!(vibe::validate("vibe", Some(&home), &fixture.path("private")).is_err());
 }
 
-fn agy(fixture: &Fixture, session: Option<&str>) -> Result<Policy, String> {
-    policy::build(&Inputs {
-        agent: Agent::Agy,
-        mode: Mode::ReadOnly,
-        directory: &fixture.path("home/work"),
-        private: &fixture.path("private"),
-        home: &fixture.path("home"),
-        stores: &fixture.stores(),
-        var: &unset,
-        session,
-        child_home: None,
-        session_dir: None,
-    })
-}
-
 #[test]
-fn an_agy_child_writes_new_conversations_and_reads_no_integration() {
-    let fixture = Fixture::new("agy-state");
-    let conversations = fixture.path("home/.gemini/antigravity-cli/conversations");
-    std::fs::remove_dir_all(&conversations).unwrap();
-    let missing = first(&fixture, Agent::Agy, None).unwrap();
-    let dir = Rule::Literal(text(&conversations).unwrap());
-    assert!(missing.state.contains(&dir), "agy may make the directory");
-    std::fs::create_dir_all(&conversations).unwrap();
-    let mine = "0a1b2c3d-4e5f-4789-abcd-ef0123456789";
-    std::fs::write(conversations.join("older.db"), "").unwrap();
-    std::fs::write(conversations.join(format!("{mine}.db")), "").unwrap();
-    let older = Rule::Subpath(text(&conversations.join("older.db")).unwrap());
-    let own = Rule::Subpath(text(&conversations.join(format!("{mine}.db"))).unwrap());
-    let policy = first(&fixture, Agent::Agy, None).unwrap();
-    assert!(policy.protect.contains(&older) && policy.protect.contains(&own));
-    assert!(!policy.state.contains(&dir), "nor the directory itself");
-    let patterns: Vec<&str> = policy
-        .state
-        .iter()
-        .filter_map(|r| {
-            if let Rule::Pattern(p) = r {
-                Some(p.as_str())
-            } else {
-                None
-            }
-        })
-        .collect();
-    assert_eq!(patterns.len(), 4, "{patterns:?}");
-    let named = |name: &str| {
-        let path = conversations.join(name).display().to_string();
-        patterns
-            .iter()
-            .any(|p| fancy_regex::Regex::new(p).unwrap().is_match(&path).unwrap())
-    };
-    assert!(named(&format!("{mine}.db")) && named("1a1b2c3d-4e5f-4789-abcd-ef0123456789.db-wal"));
-    assert!(!named("older.db") && !named("notes.txt") && !named(&format!("{mine}.dbx")));
-    let root = text(&fixture.path("home/.gemini/antigravity-cli")).unwrap();
-    assert!(policy.roots.contains(&root));
-    for hidden in [
-        "home/.gemini/config/hooks.json",
-        "home/.gemini/config/mcp_config.json",
-        "home/.gemini/config/plugins",
-        "home/work/.agents/hooks.json",
-        "home/work/.agents/mcp_config.json",
-        "home/.agents/plugins",
-    ] {
-        let place = text(&fixture.path(hidden)).unwrap();
-        assert!(policy.hidden.contains(&place), "{hidden}");
-    }
-    // X6c U4: continuing writes its own file and journal names alone.
-    let continued = agy(&fixture, Some(mine)).unwrap();
-    let file = |suffix: &str| {
-        Rule::Literal(text(&conversations.join(format!("{mine}.db{suffix}"))).unwrap())
-    };
-    assert_eq!(
-        continued.state,
-        ["", "-journal", "-wal", "-shm"].map(file).to_vec()
-    );
-    assert!(
-        continued
-            .protect
-            .iter()
-            .all(|r| !matches!(r, Rule::Subpath(p) if p.contains("conversations")))
-    );
-    for refused in [
-        "older",
-        "0A1B2C3D-4E5F-4789-ABCD-EF0123456789",
-        "1a1b2c3d-4e5f-4789-abcd-ef0123456789",
-    ] {
-        assert!(agy(&fixture, Some(refused)).is_err(), "{refused}");
-    }
-    std::fs::hard_link(
-        conversations.join(format!("{mine}.db")),
-        fixture.path("private/twin"),
-    )
-    .unwrap();
-    let twice = agy(&fixture, Some(mine)).unwrap_err();
-    assert!(twice.contains("not a single regular file"), "{twice}");
-    std::fs::remove_file(fixture.path("private/twin")).unwrap();
-    std::os::unix::fs::symlink(
-        conversations.join("older.db"),
-        conversations.join(format!("{mine}.db-wal")),
-    )
-    .unwrap();
-    assert!(
-        agy(&fixture, Some(mine)).is_err(),
-        "a journal name that is a link"
-    );
-    std::fs::remove_file(conversations.join(format!("{mine}.db-wal"))).unwrap();
-    // A listing that fails refuses a first turn.
-    use std::os::unix::fs::PermissionsExt;
-    let closed = std::fs::Permissions::from_mode(0o300);
-    std::fs::set_permissions(&conversations, closed).unwrap();
-    let unlisted = first(&fixture, Agent::Agy, None);
-    std::fs::set_permissions(&conversations, std::fs::Permissions::from_mode(0o700)).unwrap();
-    assert!(unlisted.unwrap_err().contains("could not list"));
-    for n in 0..agy::CONVERSATIONS_NAMED {
-        std::fs::write(conversations.join(format!("c{n}.db")), "").unwrap();
-    }
-    let refused = first(&fixture, Agent::Agy, None).unwrap_err();
-    assert!(
-        refused.contains("more than 2048 conversation files"),
-        "{refused}"
-    );
-    let codex = fixture.build(Agent::Codex, Mode::ReadOnly, &unset).unwrap();
-    assert!(!codex.hidden.iter().any(|p| p.contains("mcp_config.json")));
-}
-
-#[test]
-fn off_macos_agy_is_refused_and_vibe_loses_the_store_credential() {
+fn off_macos_vibe_loses_the_store_credential() {
     let work = Path::new("/");
-    let refused = presets(Agent::Agy, &[], work).unwrap_err();
-    assert!(refused.contains("only on macOS"), "{refused}");
     let root = vec!["--root".to_string(), "/nonexistent/store".to_string()];
     let Ok(Launch::Presets { unset }) = presets(Agent::Vibe, &root, work) else {
         panic!("a Vibe child off macOS")

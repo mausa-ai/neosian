@@ -41,6 +41,7 @@ fn argv(mode: Mode, keys: &[CodexKey], server: Option<&McpServer>) -> Vec<String
         confined: false,
         pi: None,
         child_home: None,
+        memory: None,
     };
     plan(&request).unwrap().argv
 }

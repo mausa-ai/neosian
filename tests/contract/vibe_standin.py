@@ -14,7 +14,10 @@ on the tool call), `changed-session` (the answer names another session),
 `unknown-model` and `no-key` (Vibe's captured failures, exit 1),
 `garbled` (a plain-text line after the answer, exit 0), `hold` (a process
 of its own session holds its output open past the answer for 2 seconds).
-It logs what its home held when it started. Like Vibe, it pins its
+It logs what its home held when it started and the MCP servers its
+configuration registers; `probe` (or `probe-write`, which also tries a
+memory write) starts the registered server as Vibe would and lists its
+tools. Like Vibe, it pins its
 plugins in its home's plugin store (a manifest, a blob, the session's
 plugin data), refuses to resume a session whose pins are gone ("pinned
 plugin environment could not be rebuilt", exit 2, seen live), and leaves a
@@ -29,8 +32,10 @@ import errno
 import json
 import os
 import socket
+import subprocess
 import sys
 import time
+import tomllib
 import uuid
 from pathlib import Path
 from typing import Any
@@ -81,6 +86,63 @@ def writes(home: str) -> dict[str, str]:
     return results
 
 
+MINIMAL_ENV = ("HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER")
+
+
+def serve(entry: dict[str, Any], cwd: str, write: bool) -> dict[str, Any]:
+    """Start the registered server as the client would, with the client's
+    minimal environment and the entry's own, list its tools, and with
+    `write` try to create a memory document: the tool names and the write's
+    answer."""
+    env = {k: os.environ[k] for k in MINIMAL_ENV if k in os.environ}
+    env |= entry.get("env", {})
+    calls = (
+        [
+            {
+                "name": "memory",
+                "arguments": {
+                    "command": "create",
+                    "path": "/user/from-child.md",
+                    "file_text": "from a child\n",
+                },
+            }
+        ]
+        if write
+        else []
+    )
+    lines = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+    ] + [
+        {"jsonrpc": "2.0", "id": 3 + n, "method": "tools/call", "params": call}
+        for n, call in enumerate(calls)
+    ]
+    command = entry["command"]
+    argv = [command] if isinstance(command, str) else list(command)
+    done = subprocess.run(
+        [*argv, *entry.get("args", [])],
+        input="".join(json.dumps(line) + "\n" for line in lines),
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=cwd,
+        timeout=30,
+        check=False,
+    )
+    answers = {a.get("id"): a for a in map(json.loads, done.stdout.splitlines())}
+    tools = sorted(
+        t["name"] for t in answers.get(2, {}).get("result", {}).get("tools", [])
+    )
+    found: dict[str, Any] = {"tools": tools}
+    if write:
+        result = answers.get(3, {}).get("result", {})
+        found["write"] = {
+            "isError": result.get("isError"),
+            "text": (result.get("content") or [{}])[0].get("text", ""),
+        }
+    return found
+
+
 def fixture(name: str) -> list[dict[str, Any]]:
     path = Path(os.environ["STANDIN_FIXTURES"]) / name
     return [json.loads(line) for line in path.read_text().splitlines()]
@@ -120,6 +182,18 @@ def main() -> int:
     entry["home"] = sorted(
         str(p.relative_to(home)) for p in Path(home).rglob("*") if not p.is_dir()
     )
+    config = Path(home) / "config.toml"
+    servers = (
+        tomllib.loads(config.read_text()).get("mcp_servers", [])
+        if config.is_file()
+        else []
+    )
+    entry["mcp"] = servers
+    entry["tool_permissions"] = (
+        tomllib.loads(config.read_text()).get("tools", {}) if config.is_file() else {}
+    )
+    if servers and ("probe" in words or "probe-write" in words):
+        entry["served"] = serve(servers[0], os.getcwd(), "probe-write" in words)
     session = flag(argv, "--resume") or str(uuid.uuid4())
     journal = Path(home) / "logs" / "session" / "unified" / session
     if "--resume" in argv and not journal.is_dir():

@@ -52,6 +52,9 @@ fn cursors_worker_directory_is_named_as_cursor_names_it() {
     );
 }
 
+// A Cursor child exists on macOS alone, and the fixture's home is long only
+// there (the temporary directory is short on Linux).
+#[cfg(target_os = "macos")]
 #[test]
 fn a_cursor_child_writes_its_worker_socket_and_a_resumed_chat_its_claim_lock() {
     let fixture = Fixture::new("cursor-live");

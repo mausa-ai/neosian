@@ -28,6 +28,7 @@ fn request<'a>(mode: Mode, resume: Option<&'a str>, confined: bool) -> Request<'
         confined,
         pi: None,
         child_home: Some(Path::new("/t/neosian-harness-1-muse-h1")),
+        memory: None,
     }
 }
 
@@ -70,7 +71,6 @@ fn both_modes_run_the_planned_argv_with_a_chosen_session_and_no_hooks() {
         assert!(set("MUSE_NO_AUTO_UPDATE", "1") && set("NEOSIAN_HARNESS_SESSION", SESSION));
     }
     assert_eq!(Agent::Muse.kind(), "muse-code");
-    assert_eq!(Agent::Muse.stdin(b"x"), b"x");
 }
 
 #[cfg(unix)]

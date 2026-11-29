@@ -101,7 +101,7 @@ def test_both_modes_run_the_plan_with_an_anonymous_prompt_and_record_once(
     done = start(session, prompt, mode=mode, model="muse-spark-1.2")
     assert done["state"] == "finished", done
     assert done["answer"] == f"echo: {prompt}"
-    assert any("no MCP tools at all" in note for note in done["notes"])
+    assert any("no MCP tools at all" in n for n in done["notes"])
     native = done["session"]
     [run] = turns(harnesses)
     head = ["exec", "--json", "--prompt-file", "/dev/stdin", "--session-id", native]
@@ -112,17 +112,15 @@ def test_both_modes_run_the_plan_with_an_anonymous_prompt_and_record_once(
     assert not list(Path(tempfile.gettempdir()).glob("neosian-prompt-*"))
     home = Path(run["env"]["XDG_CONFIG_HOME"])
     assert re.fullmatch(r"neosian-harness-\d+-muse-[0-9a-f]{32}", home.name)
-    assert run["config"] == {
-        "settings": ["model", "schema_version"],
-        "auth": ["storage"],
-    }
+    fresh = {"settings": ["model", "schema_version"], "auth": ["storage"], "mcp": {}}
+    assert run["config"] == fresh, "no MCP server at all (X7b)"
     assert run["env"]["MUSE_NO_AUTO_UPDATE"] == "1"
     assert all(run["env"][name] is None for name in TOKENS), run["env"]
     [probe] = probes(harnesses)
     assert probe["probe"] == ["usage", "--json"] and probe["env"][
         "XDG_CONFIG_HOME"
     ] == str(home)
-    assert probe["config"] == run["config"]
+    assert probe["config"] == fresh
     landed = recorded(session, "h1", "1")
     assert "names parent-1 as its parent" in notes(landed)
     conversation = landed["conversation"]
@@ -247,8 +245,8 @@ def test_every_probe_and_launch_reads_a_configuration_built_afresh(
     recorded(session, "h1", "2")
     session.close()
     fresh = {"settings": ["model", "schema_version"], "auth": ["storage"]}
-    assert probes(harnesses)[-1]["config"] == fresh
-    assert turns(harnesses)[-1]["config"] == fresh
+    assert probes(harnesses)[-1]["config"] == fresh | {"mcp": {}}
+    assert turns(harnesses)[-1]["config"] == fresh | {"mcp": {}}
 
 
 @macos
@@ -313,3 +311,18 @@ def test_no_child_writes_a_private_home_or_a_projects_muse_wherever_tmpdir_lies(
         "project": "EPERM",
         "work": "written",
     }
+
+
+@pytest.mark.parametrize("mode", ["read-only", "write"])
+def test_no_mcp_server_is_registered(
+    binary: Binary, harnesses: Harnesses, mode: str
+) -> None:
+    """X7b: Muse withholds every MCP server in a workspace it does not
+    trust, and a child's workspace is never trusted, so nothing is
+    registered; the answer says so."""
+    session = Session(binary, env(harnesses))
+    done = start(session, "probe", mode=mode)
+    session.close()
+    [run] = turns(harnesses)
+    assert run["config"]["mcp"] == {} and "served" not in run
+    assert any("withholds every MCP server" in n for n in done["notes"]), done

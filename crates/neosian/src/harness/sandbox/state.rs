@@ -92,9 +92,7 @@ pub fn client(agent: Agent) -> Client {
             protect: &[],
             tmp_var: None,
         },
-        // Vibe 3.1.5 and Antigravity 1.5.20: a Vibe child's state is its
-        // private home (`vibe.rs`); Antigravity has no relocation, and its
-        // conversations are named in `agy.rs`.
+        // Vibe 3.1.5: a Vibe child's state is its private home (`vibe.rs`).
         Agent::Vibe => Client {
             var: "VIBE_HOME",
             under_var: "",
@@ -111,17 +109,6 @@ pub fn client(agent: Agent) -> Client {
             var: "XDG_DATA_HOME",
             under_var: "muse",
             default: ".local/share/muse",
-            dirs: &[],
-            files: &[],
-            patterns: &[],
-            protect: &[],
-            tmp_var: None,
-        },
-        Agent::Agy => Client {
-            // No variable moves it: an empty name is never set.
-            var: "",
-            under_var: "",
-            default: ".gemini/antigravity-cli",
             dirs: &[],
             files: &[],
             patterns: &[],
@@ -195,9 +182,11 @@ pub fn roots(home: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Vec<PathBuf
     // keeps configuration and data apart.
     found.extend(super::pi::moved(home, var));
     found.extend(super::cursor::roots(home, var));
-    // Antigravity's configuration, whose hooks run outside any sandbox
-    // (X5d); Vibe's home is its client's own root.
+    // Antigravity, an ordinary client and never a child (X7b): its
+    // configuration, whose hooks run outside any sandbox (X5d), and its CLI
+    // state. Vibe's home is its client's own root.
     found.push(home.join(".gemini/config"));
+    found.push(home.join(".gemini/antigravity-cli"));
     // Muse Code keeps its configuration apart from its data.
     found.extend(super::muse::roots(home, var));
     found.iter().filter_map(|root| resolve(root)).collect()
@@ -230,10 +219,6 @@ pub fn rules(
         Agent::Vibe => {
             let (allow, protect) = super::vibe::rules(child_home)?;
             (allow, protect, vec![])
-        }
-        Agent::Agy => {
-            let own = super::agy::rules(home, var, directory, session)?;
-            (own.allow, own.protect, own.hidden)
         }
         Agent::Muse => (super::muse::rules(session_dir)?, vec![], vec![]),
         _ => (vec![], vec![], vec![]),

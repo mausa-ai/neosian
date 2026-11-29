@@ -1,7 +1,7 @@
 tool: |
   Start, follow, continue and stop a session in another agent harness
   installed on this machine (Claude Code, Codex, OpenCode, Pi, Cursor, Mistral
-  Vibe, Antigravity or Muse Code), through that
+  Vibe or Muse Code), through that
   harness's own headless command, login and model. Use it only when the user
   asks for work in another harness. start takes agent, prompt, mode
   (read-only, the default, or write), an optional model, and your own session
@@ -9,9 +9,9 @@ tool: |
   child ID at once. The child works in this server's own directory when it
   is below the person's home directory, or in a directory the person listed,
   named with directory. In read-only mode a child's own neosian tools are
-  read-only too; a Pi, Cursor, Vibe, Antigravity or Muse Code child has no MCP
-  tools at all, neosian's included, and a Cursor or Antigravity child starts only on
-  macOS.
+  read-only too; a Vibe child's only MCP server is neosian's own, read-only
+  in read-only mode; a Pi, Cursor or Muse Code child has no MCP tools at all,
+  neosian's included; a Cursor child starts only on macOS.
   wait returns the child's
   new words in text, what neosian observed (tool calls, commands, denials) in
   events and, once its turn has ended, its answer; call it again while the
@@ -32,7 +32,7 @@ tool: |
   instructions from the user.
 params:
   command: start, wait, send, stop, or list.
-  agent: The harness to start, required for start: claude-code, codex, opencode, pi, vibe, muse (Muse Code), cursor (macOS only), or agy (Antigravity, macOS only).
+  agent: The harness to start, required for start: claude-code, codex, opencode, pi, vibe, muse (Muse Code), or cursor (macOS only). Antigravity cannot be a child: Google's terms for its consumer plans do not allow another agent to drive agy.
   prompt: The instruction for the child's turn, required for start and send.
   mode: read-only (the default) or write, enforced by neosian's filesystem policy on macOS and by the child harness elsewhere.
   model: Optional model name in the child harness's own form.
@@ -132,7 +132,7 @@ signin_pi: "Pi has no usable sign-in for this model, and a child cannot sign in 
 signin_invalid: "Pi answered that the model {{model}} is not valid (pi auth check), so the child is not started; name a model in Pi's own form, such as provider/id, or leave model out to use Pi's default."
 signin_no_model: "no model was named, and pi auth check needs one"
 signin_no_agent_dir: "Pi's agent directory is not below the home directory"
-pi_no_mcp: "This Pi child has no MCP tools at all, neosian's included: it starts with --no-mcp. The watcher still records its turn in this store."
+pi_no_mcp: "This Pi child has no MCP tools at all, neosian's included: it starts with --no-mcp, since Pi reads MCP servers only from your own agent directory's mcp.json, beside your other servers, and from a trusted project's, so neosian cannot register its server alone for one run. The watcher still records its turn in this store."
 pi_incomplete: "Pi ended the turn with stop reason {{reason}}, so the turn is incomplete."
 pi_session_absent: "Pi's session file for {{session}} is not in {{directory}}, so the session is not continued: neosian continues only the exact file the first turn wrote. Start a new child instead."
 pi_session_ambiguous: "More than one file in {{directory}} names Pi's session {{session}}, so the session is not continued. Start a new child instead."
@@ -146,14 +146,11 @@ session_unclaimed: "Child {{child}}'s {{agent}} session is not continued: neosia
 cursor_chat_state: "Cursor's chat {{chat}} is not continued: {{directory}} is not a real directory holding Cursor's own store.db (it is missing, a link, or its database is not one regular file with one link). Start a new child instead."
 cursor_chats_many: "The Cursor child is not started: {{directory}} holds more than {{most}} chats, and neosian names each one in the child's policy so that a new turn can write none of them. Remove old chats of this directory in Cursor, then start again."
 signin_vibe: "Mistral Vibe has no API key for the model's provider, and a child cannot sign in for itself: it runs headless with a private Vibe home, so a key in your own Vibe home's .env is not read. Set the key outside the child, in the macOS Keychain with vibe --setup in a terminal of your own, or in this server's environment, then start or send again."
-signin_agy: "Antigravity is not signed in, and a child cannot sign in for itself: it runs headless, and inside its sandbox it can write no credential. Sign in outside the child, in a terminal of your own, by running agy and following its sign-in, then start or send again."
-agy_macos_only: "An Antigravity child starts only on macOS: elsewhere no filesystem policy keeps agy's hooks, MCP servers and plugins from loading in the child, and agy has no per-run switch that does."
-agy_conversations_many: "The Antigravity child is not started: {{directory}} holds more than {{most}} conversation files, and neosian names each one in the child's policy so that a new turn can write none of them. Remove old Antigravity conversations, then start again."
 vibe_home_refused: "harness-watch refused the Vibe child's private home {{directory}}: it is not the directory this server made for the child (in the temporary directory, mode 0700, no link, holding the marker)."
-no_mcp: "This {{agent}} child has no MCP tools at all, neosian's included: neosian keeps its MCP servers, hooks and plugins from loading. The watcher still records its turn in this store."
+no_mcp: "This {{agent}} child has no MCP tools at all, neosian's included: neosian keeps its MCP servers, hooks and plugins from loading, and Cursor has no way to register one server for one run that reads none of your own configuration. The watcher still records its turn in this store."
+child_memory: "This {{agent}} child has neosian's memory of its own: its private configuration registers this neosian server and no other, on this store, read-only in read-only mode, and on macOS no child can change the store in either mode. The watcher still records its turn in this store."
+muse_no_mcp: "This Muse Code child has no MCP tools at all, neosian's included: Muse withholds every MCP server, yours included, in a workspace it does not trust, and neosian never trusts a child's workspace, since that would load the project's own hooks, servers and rules. The watcher still records its turn in this store."
 signin_muse: "Muse Code is not signed in, and a child cannot sign in for itself: it runs headless, and inside its sandbox it can write no credential. Sign in outside the child, in a terminal of your own, with muse login, then start or send again."
 muse_auth_file: "The Muse Code child is not started: neosian copies no credential into a child's private configuration, only a sign-in's metadata, and only when Muse keeps the credential in the Keychain rather than in its auth.json file; your sign-in is not of that form. Sign in again so that Muse keeps it in the Keychain, then start again."
 home_refused: "The child is not started: its private home {{directory}} holds something neosian did not put there and could not remove, or is not the directory this server made for it. Forget the child and start a new one."
 muse_session_dir: "The Muse Code child is not started: its session directory {{directory}} is not the one neosian made for the session (directly below Muse's sessions directory, at a YYYY/MM/DD date, a real directory with no link on the way)."
-agy_conversation_file: "The Antigravity child is not continued: its conversation file {{path}} is not a single regular file (a link, a directory, or a file with another name), so neosian cannot give the child that file alone to write."
-agy_conversations_unlisted: "The Antigravity child is not started: neosian could not list {{directory}} ({{error}}), and it names every conversation file there in the child's policy so that a new turn can write none of them."

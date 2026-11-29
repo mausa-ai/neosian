@@ -132,17 +132,14 @@ mod tests {
             "cursor_chat_state",
             "cursor_chats_many",
             "signin_vibe",
-            "signin_agy",
-            "agy_macos_only",
-            "agy_conversations_many",
             "vibe_home_refused",
             "no_mcp",
+            "child_memory",
+            "muse_no_mcp",
             "signin_muse",
             "muse_auth_file",
             "home_refused",
             "muse_session_dir",
-            "agy_conversation_file",
-            "agy_conversations_unlisted",
         ] {
             let sentence = say(key, &[]);
             assert!(

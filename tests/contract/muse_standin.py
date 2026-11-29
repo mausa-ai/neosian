@@ -15,7 +15,9 @@ Words in the prompt choose a behavior: the read turn is the default;
 `no-terminal`, `changed-session`
 (the terminal names another session), `no-key` (the captured missing
 credentials, exit 1), `sleep:N`, `writes` (benign writes to $STANDIN_WRITES,
-`$SESSION_DIR` expanded). $STANDIN_AUTH chooses the `usage` answer: `in` or
+`$SESSION_DIR` expanded), `probe` (or `probe-write`, which also tries a
+memory write: start the registered MCP server as Muse would and list its
+tools). $STANDIN_AUTH chooses the `usage` answer: `in` or
 `out`.
 """
 
@@ -26,6 +28,7 @@ import json
 import os
 import socket
 import stat
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -64,7 +67,64 @@ def config() -> dict[str, Any]:
     if (base / "auth.json").is_file():
         providers = json.loads((base / "auth.json").read_text())["providers"]
         auth = sorted({field for provider in providers.values() for field in provider})
-    return {"settings": sorted(found), "auth": auth}
+    return {"settings": sorted(found), "auth": auth, "mcp": found.get("mcpServers", {})}
+
+
+MINIMAL_ENV = ("HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER")
+
+
+def serve(entry: dict[str, Any], cwd: str, write: bool) -> dict[str, Any]:
+    """Start the registered server as the client would, with the client's
+    minimal environment and the entry's own, list its tools, and with
+    `write` try to create a memory document: the tool names and the write's
+    answer."""
+    env = {k: os.environ[k] for k in MINIMAL_ENV if k in os.environ}
+    env |= entry.get("env", {})
+    calls = (
+        [
+            {
+                "name": "memory",
+                "arguments": {
+                    "command": "create",
+                    "path": "/user/from-child.md",
+                    "file_text": "from a child\n",
+                },
+            }
+        ]
+        if write
+        else []
+    )
+    lines = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+    ] + [
+        {"jsonrpc": "2.0", "id": 3 + n, "method": "tools/call", "params": call}
+        for n, call in enumerate(calls)
+    ]
+    command = entry["command"]
+    argv = [command] if isinstance(command, str) else list(command)
+    done = subprocess.run(
+        [*argv, *entry.get("args", [])],
+        input="".join(json.dumps(line) + "\n" for line in lines),
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=cwd,
+        timeout=30,
+        check=False,
+    )
+    answers = {a.get("id"): a for a in map(json.loads, done.stdout.splitlines())}
+    tools = sorted(
+        t["name"] for t in answers.get(2, {}).get("result", {}).get("tools", [])
+    )
+    found: dict[str, Any] = {"tools": tools}
+    if write:
+        result = answers.get(3, {}).get("result", {})
+        found["write"] = {
+            "isError": result.get("isError"),
+            "text": (result.get("content") or [{}])[0].get("text", ""),
+        }
+    return found
 
 
 def writes(session_dir: Path) -> dict[str, str]:
@@ -133,6 +193,9 @@ def main() -> int:
         handle.write(json.dumps({"prompt": prompt}) + "\n")
     if "writes" in words:
         entry["writes"] = writes(session_dir)
+    servers = list(entry["config"]["mcp"].values())
+    if servers and ("probe" in words or "probe-write" in words):
+        entry["served"] = serve(servers[0], os.getcwd(), "probe-write" in words)
     log(entry | {"session": session})
     for word in words:
         if word.startswith("sleep:"):

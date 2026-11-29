@@ -8,7 +8,7 @@ use super::super::text::say;
 use super::{Launch, cursor, muse, pi, store, vibe};
 
 /// A launch with the harness's own preset: unchanged for Claude Code,
-/// Codex and OpenCode; a Cursor or Antigravity child is refused; a Pi or
+/// Codex and OpenCode; a Cursor child is refused; a Pi or
 /// Vibe child loses the store's credential variables,
 /// and is refused when the store is reached with a managed login, whose
 /// state no policy keeps it from reading here.
@@ -17,10 +17,8 @@ pub(super) fn presets(
     selection: &[String],
     directory: &Path,
 ) -> Result<Launch, String> {
-    match agent {
-        Agent::Cursor => return Err(say("cursor_macos_only", &[])),
-        Agent::Agy => return Err(say("agy_macos_only", &[])),
-        _ => {}
+    if agent == Agent::Cursor {
+        return Err(say("cursor_macos_only", &[]));
     }
     if !matches!(agent, Agent::Pi | Agent::Vibe | Agent::Muse) {
         return Ok(Launch::Presets { unset: Vec::new() });

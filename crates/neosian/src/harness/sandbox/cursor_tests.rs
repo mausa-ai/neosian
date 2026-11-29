@@ -265,7 +265,11 @@ fn vibe_and_antigravity_configuration_stays_unwritable_inside_a_workspace() {
         let policy = fixture.build(agent, Mode::Write, &var).unwrap();
         let project = Rule::Subpath(text(&fixture.path("home/work/.vibe")).unwrap());
         assert!(policy.protect.contains(&project), "{agent:?}");
-        for root in ["home/work/vibe-home", "home/.gemini/config"] {
+        for root in [
+            "home/work/vibe-home",
+            "home/.gemini/config",
+            "home/.gemini/antigravity-cli",
+        ] {
             let root = text(&fixture.path(root)).unwrap();
             assert!(policy.roots.contains(&root), "{agent:?} {root}");
         }

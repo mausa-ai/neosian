@@ -21,13 +21,34 @@ from typing import Any
 import pytest
 
 from tests.contract.harness_support import CONFINED, Harnesses, Session, eventually
-from tests.contract.support import Binary
-from tests.contract.test_harness_recording import finished, notes, recorded, stored
+from tests.contract.support import ADMIN, Binary
+from tests.contract.test_harness_recording import (
+    finished,
+    notes,
+    recorded,
+    served,
+    stored,
+)
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the tool is absent on Windows")
 macos = pytest.mark.skipif(not CONFINED, reason="the common policy is macOS only")
 STANDIN = Path(__file__).with_name("vibe_standin.py")
 FIXTURES = Path(__file__).with_name("fixtures") / "harness"
+# neosian's tools a read-only child may call: those that change nothing, and
+# `memory` over read-only mounts (X7b).
+READ_TOOLS = [
+    "list_skills",
+    "load_skill",
+    "recall_turn",
+    "search_history",
+    "docs",
+    "memory_history",
+    "search_memory",
+    "upkeep_review",
+    "knowledge",
+    "changes",
+    "memory",
+]
 TOKENS = {"NEOSIAN_CLIENT_TOKEN": "t0ken", "NEOSIAN_SERVE_TOKEN": "client:x=t0ken"}
 MODES = {
     "read-only": ["--approval-policy", "ask", "--enabled-tools", "read_file"],
@@ -73,11 +94,14 @@ def test_both_modes_run_the_plan_with_a_private_home_and_record_once(
     done = start(session, prompt, mode=mode, model="mistral-large-4-0")
     assert done["state"] == "finished", done
     assert done["answer"] == f"echo: {prompt}"
-    assert any("no MCP tools at all" in note for note in done["notes"])
+    assert any("has neosian's memory of its own" in n for n in done["notes"])
     [run] = turns(harnesses)
     work = str(harnesses.work.resolve())
     head = ["-p", "--output", "streaming", "--workdir", work]
-    assert run["argv"] == [*head, *MODES[mode], "--model", "mistral-large-4-0"]
+    allowed = [f"neosian_{tool}" for tool in READ_TOOLS] if mode == "read-only" else []
+    enabled = [word for tool in allowed for word in ("--enabled-tools", tool)]
+    model = ["--model", "mistral-large-4-0"]
+    assert run["argv"] == [*head, *MODES[mode], *enabled, *model]
     assert run["stdin"] == prompt and all(prompt not in word for word in run["argv"])
     home = Path(run["env"]["VIBE_HOME"])
     temp = Path(tempfile.gettempdir()).resolve()
@@ -85,7 +109,18 @@ def test_both_modes_run_the_plan_with_a_private_home_and_record_once(
         r"neosian-harness-\d+-vibe-[0-9a-f]{32}", home.name
     )
     assert home.stat().st_mode & 0o777 == 0o700
-    assert run["env"]["VIBE_ENABLE_MCP"] == "false"
+    assert run["env"]["VIBE_ENABLE_MCP"] is None, "neosian's one server is on"
+    [server] = run["mcp"]
+    assert server["name"] == "neosian" and server["transport"] == "stdio"
+    assert server["command"] == str(binary.executable.resolve())
+    assert server["args"][0] == "mcp" and server["args"][-2:] == ["--actor", "mcp:vibe"]
+    mounts = [
+        server["args"][i + 1] for i, a in enumerate(server["args"]) if a == "--mount"
+    ]
+    assert mounts and all(m.endswith(",ro") == (mode == "read-only") for m in mounts)
+    assert server["env"]["NEOSIAN_HARNESS_CHILD"] == "1"
+    approved = sorted(run["tool_permissions"])
+    assert approved == (sorted(allowed) if mode == "read-only" else [])
     assert run["env"]["VIBE_ENABLE_AUTO_UPDATE"] == "false"
     assert all(run["env"][name] is None for name in TOKENS), run["env"]
     landed = recorded(session, "h1", "1")
@@ -227,9 +262,47 @@ def test_each_launch_starts_from_a_fresh_home_keeping_only_its_session(
     second = turns(harnesses)[-1]
     kept = [
         ".neosian-harness-child",
+        "config.toml",
         "logs/session/plugins/blobs/e4",
         f"logs/session/plugins/data/{native}/vibe/state.json",
         "logs/session/plugins/manifests/e4.json",
         f"logs/session/unified/{native}/turns.jsonl",
     ]
     assert second["home"] == kept, second["home"]
+
+
+def test_the_child_has_neosian_alone_and_cannot_change_memory(
+    binary: Binary, harnesses: Harnesses
+) -> None:
+    """W3 (X7b): the one registered server is this neosian, which offers no
+    `harness` tool; on macOS a write through it fails readably."""
+    session = Session(binary, env(harnesses))
+    read = start(session, "probe", mode="read-only")
+    write = start(session, "probe-write", mode="write")
+    session.close()
+    assert read["state"] == write["state"] == "finished"
+    [reading, writing] = turns(harnesses)
+    assert "harness" not in reading["served"]["tools"]
+    assert "search_memory" in reading["served"]["tools"]
+    if CONFINED:
+        answer = writing["served"]["write"]
+        assert answer["isError"] and "not permitted" in answer["text"].lower(), answer
+
+
+def test_a_store_reached_with_a_credential_registers_nothing(
+    binary: Binary, harnesses: Harnesses
+) -> None:
+    """W3 (X7b): no child holds the store's credential, so nothing is
+    registered and MCP stays off."""
+    variables = env(
+        harnesses,
+        NEOSIAN_CLIENT_TOKEN=ADMIN,
+        NEOSIAN_SERVE_TOKEN=f"client:contract={ADMIN}",
+    )
+    with served(binary) as server:
+        session = Session(binary, variables, args=("--url", server.url))
+        done = start(session, "first question")
+        session.close()
+    [run] = turns(harnesses)
+    assert run["mcp"] == [] and run["env"]["VIBE_ENABLE_MCP"] == "false"
+    assert any("has no neosian memory of its own" in n for n in done["notes"]), done

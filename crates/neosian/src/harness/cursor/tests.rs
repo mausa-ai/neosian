@@ -28,6 +28,7 @@ fn request<'a>(mode: Mode, resume: Option<&'a str>, model: Option<&'a str>) -> R
         confined: true,
         pi: None,
         child_home: None,
+        memory: None,
     }
 }
 

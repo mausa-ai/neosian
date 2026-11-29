@@ -45,6 +45,7 @@ fn request<'a>(
         confined: false,
         pi: None,
         child_home: None,
+        memory: None,
     }
 }
 

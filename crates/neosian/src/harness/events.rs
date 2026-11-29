@@ -16,8 +16,8 @@ pub enum Event {
     /// Text the child agent wrote; the last one is the answer unless an
     /// `Answer` follows.
     Text(String),
-    /// Text that continues the child's words with no break (Antigravity's
-    /// deltas, X6a).
+    /// Text that continues the child's words with no break (Muse Code's
+    /// deltas, X6b).
     Delta(String),
     /// The harness's own final answer for the turn.
     Answer(String),

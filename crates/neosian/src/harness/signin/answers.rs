@@ -1,12 +1,5 @@
 //! The exact sign-in answers of the clients whose failures are plain text:
-//! Cursor's, Vibe's, Antigravity's and Muse Code's (X5b, X6a, X6b).
-
-/// `agy models` signed out (captured, record/investigation-2026-11-28/help/
-/// agy-models.txt).
-pub(super) const AGY_SIGNED_OUT: [&str; 2] = [
-    "Fetching available models...",
-    "Error: Please sign in to view available models. Launch the CLI without arguments to sign in.",
-];
+//! Cursor's, Vibe's and Muse Code's (X5b, X6a, X6b).
 
 /// `muse usage --json` signed out (captured, record/investigation-2026-11-29/
 /// streams/muse-usage-signed-out.stderr.txt).

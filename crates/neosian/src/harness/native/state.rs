@@ -1,17 +1,16 @@
 //! The native streams a turn reads with state: Pi's, Cursor's, Vibe's and
-//! Antigravity's, whose completion depends on what came before (X5a, X5b,
+//! Muse Code's, whose completion depends on what came before (X5a, X5b,
 //! X6a).
 
 use serde_json::{Map, Value};
 
-use super::{Said, agy, cursor, muse, pi, vibe};
+use super::{Said, cursor, muse, pi, vibe};
 use crate::harness::adapter::Agent;
 
 pub enum Reader {
     Pi(pi::Reader),
     Cursor(cursor::Reader),
     Vibe(vibe::Reader),
-    Agy(agy::Reader),
     Muse(muse::Reader),
 }
 
@@ -22,7 +21,6 @@ impl Reader {
             Agent::Pi => Some(Self::Pi(pi::Reader::default())),
             Agent::Cursor => Some(Self::Cursor(cursor::Reader::default())),
             Agent::Vibe => Some(Self::Vibe(vibe::Reader::default())),
-            Agent::Agy => Some(Self::Agy(agy::Reader::default())),
             Agent::Muse => Some(Self::Muse(muse::Reader::default())),
             _ => None,
         }
@@ -34,7 +32,6 @@ impl Reader {
             Self::Pi(reader) => reader.held(),
             Self::Cursor(reader) => reader.held(),
             Self::Vibe(reader) => reader.held(),
-            Self::Agy(reader) => reader.held(),
             Self::Muse(reader) => reader.held(),
         }
     }
@@ -44,7 +41,6 @@ impl Reader {
             Self::Pi(reader) => reader.line(event),
             Self::Cursor(reader) => reader.line(event),
             Self::Vibe(reader) => reader.line(event),
-            Self::Agy(reader) => reader.line(event),
             Self::Muse(reader) => reader.line(event),
         }
     }

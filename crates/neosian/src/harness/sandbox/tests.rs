@@ -14,11 +14,9 @@ pub(super) struct Fixture {
 impl Fixture {
     pub(super) fn new(name: &str) -> Self {
         let scratch = Scratch::new(name);
-        let agy = "home/.gemini/antigravity-cli/conversations";
-        for dir in ["home/work", "private", "home/.neosian", agy] {
+        for dir in ["home/work", "private", "home/.neosian"] {
             std::fs::create_dir_all(scratch.path().join(dir)).unwrap();
         }
-        std::fs::write(scratch.path().join(agy).join(format!("{SESSION}.db")), "").unwrap();
         std::fs::write(scratch.path().join("home/.neosian/.store.lock"), "\0").unwrap();
         Self { scratch }
     }

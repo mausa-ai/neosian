@@ -66,6 +66,7 @@ fn a_preset_changes_only_on_a_confined_launch_and_only_for_codex() {
         confined,
         pi: None,
         child_home: None,
+        memory: None,
     };
     for mode in [Mode::ReadOnly, Mode::Write] {
         for agent in [Agent::ClaudeCode, Agent::OpenCode] {
