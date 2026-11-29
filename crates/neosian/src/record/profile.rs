@@ -317,7 +317,7 @@ fn process(
         return Ok(envelope);
     }
     // A client reader sees every call; it filters what it files.
-    let reader = super::readers::reads(&args.agent);
+    let reader = super::readers::reads(&args.agent, &payload);
     if record.is_none() && !reader {
         envelope.disposition = "excluded";
         return Ok(envelope);

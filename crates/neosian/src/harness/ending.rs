@@ -139,3 +139,13 @@ pub fn leftovers(own: i32, closed: &mpsc::Receiver<()>) {
         end(own, rows, left, None, Duration::from_secs(1), &mut || true);
     }
 }
+
+/// The harness's exit status as one byte: its code, or 128 and the signal.
+pub fn code(status: std::process::ExitStatus) -> u8 {
+    use std::os::unix::process::ExitStatusExt;
+    match (status.code(), status.signal()) {
+        (Some(code), _) => u8::try_from(code).unwrap_or(1),
+        (None, Some(signal)) => u8::try_from(128 + signal).unwrap_or(1),
+        _ => 1,
+    }
+}

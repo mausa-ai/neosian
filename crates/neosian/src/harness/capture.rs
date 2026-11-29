@@ -270,12 +270,15 @@ impl Capture {
             let line = std::mem::take(&mut self.line);
             self.line(&String::from_utf8_lossy(&line));
         }
+        for said in self.reader.as_mut().map(|r| r.finish()).unwrap_or_default() {
+            self.take(said);
+        }
         let tools = rewound(self.spool.take()).unwrap_or_else(|error| {
             self.error = Some(error);
             None
         });
         let answer = match (self.agent, self.answer) {
-            (Agent::ClaudeCode | Agent::Pi | Agent::Cursor, Some(answer)) => answer,
+            (_, Some(answer)) if self.reader.is_some() || self.agent == Agent::ClaudeCode => answer,
             _ => self.texts.join("\n"),
         };
         Captured {

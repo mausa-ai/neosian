@@ -36,6 +36,9 @@ pub fn check(
     let words = signin::command(agent)?;
     let mut command = Command::new(program);
     launch.strip(&mut command);
+    if agent == Agent::Agy {
+        command.env(super::agy::UPDATE_OFF, "1");
+    }
     if agent == Agent::Pi {
         let Some(model) = model else {
             return Some(Status::Unknown(say("signin_no_model", &[])));

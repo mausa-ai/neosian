@@ -15,6 +15,10 @@
 //! child is refused there, since nothing but this policy keeps its
 //! integrations from loading (X5b).
 
+mod admission;
+pub mod agy;
+#[cfg(test)]
+mod children_tests;
 pub mod cursor;
 #[cfg(test)]
 mod cursor_tests;
@@ -32,6 +36,7 @@ mod state;
 mod store;
 #[cfg(test)]
 mod tests;
+pub mod vibe;
 
 use std::ffi::OsStr;
 use std::path::Path;
@@ -39,6 +44,8 @@ use std::process::Command;
 
 use super::adapter::{Agent, Mode};
 use super::text::say;
+use admission::presets;
+pub use admission::ready;
 pub use policy::{Inputs, Policy};
 pub use private::Private;
 
@@ -90,6 +97,7 @@ pub fn admit(
     selection: &[String],
     directory: &Path,
     session: Option<&str>,
+    child_home: Option<&Path>,
 ) -> Result<Admitted, String> {
     if platform() == Platform::Presets {
         return Ok(Admitted {
@@ -107,10 +115,11 @@ pub fn admit(
         private: private.path(),
         selection,
         session,
+        child_home,
     };
     let (launch, credential) = confine(&turn, Path::new(macos::FACILITY))?;
-    // A Pi child has no MCP at all, so it never had the store to lose.
-    let lost = credential && agent != Agent::Pi;
+    // A child of these kinds has no MCP at all: it never had the store to lose.
+    let lost = credential && !matches!(agent, Agent::Pi | Agent::Cursor | Agent::Vibe | Agent::Agy);
     Ok(Admitted {
         launch,
         notes: lost
@@ -133,6 +142,8 @@ pub struct Turn<'a> {
     pub selection: &'a [String],
     /// The session the turn starts or continues, which names Pi's state.
     pub session: Option<&'a str>,
+    /// A Vibe child's private home, its only state (X6a).
+    pub child_home: Option<&'a Path>,
 }
 
 /// How one turn's harness is started.
@@ -157,52 +168,6 @@ pub fn prepare(turn: &Turn) -> Result<Launch, String> {
     }
 }
 
-/// A launch with the harness's own preset: unchanged for Claude Code,
-/// Codex and OpenCode; a Cursor child is refused; a Pi child loses the store's credential variables,
-/// and is refused when the store is reached with a managed login, whose
-/// state no policy keeps it from reading here.
-pub(super) fn presets(
-    agent: Agent,
-    selection: &[String],
-    directory: &Path,
-) -> Result<Launch, String> {
-    if agent == Agent::Cursor {
-        return Err(say("cursor_macos_only", &[]));
-    }
-    if agent != Agent::Pi {
-        return Ok(Launch::Presets { unset: Vec::new() });
-    }
-    let stores = store::check(selection, directory)?;
-    if stores.login {
-        return Err(say("pi_login_readable", &[]));
-    }
-    Ok(Launch::Presets {
-        unset: stores.unset,
-    })
-}
-
-/// A turn's native state made ready by the watcher, from its own
-/// environment: Pi's directories (`pi.rs`), and a continued Cursor chat
-/// checked to be Cursor's own (`cursor.rs`, X5d). None but Pi's are paths.
-pub fn ready(
-    agent: Agent,
-    session: &str,
-    resume: bool,
-    directory: &Path,
-) -> Result<Option<super::pi::Paths>, String> {
-    if !matches!(agent, Agent::Pi | Agent::Cursor) {
-        return Ok(None);
-    }
-    let home = super::adapter::home().and_then(|home| home.canonicalize().ok());
-    let home = home.ok_or_else(|| say("sandbox_home", &[]))?;
-    let var = |name: &str| std::env::var_os(name);
-    match agent {
-        Agent::Pi => pi::prepare(&home, &var, session, resume, directory).map(Some),
-        _ if resume => cursor::chat_ready(&home, &var, directory, session).map(|()| None),
-        _ => Ok(None),
-    }
-}
-
 /// The confined launch, and whether the parent's store is reached with a
 /// credential the child does not get.
 fn confine(turn: &Turn, facility: &Path) -> Result<(Launch, bool), String> {
@@ -219,6 +184,7 @@ fn confine(turn: &Turn, facility: &Path) -> Result<(Launch, bool), String> {
         stores: &stores,
         var: &var,
         session: turn.session,
+        child_home: turn.child_home,
     })?;
     let profile = policy.profile();
     let target = macos::target(&policy, turn.private, &home)

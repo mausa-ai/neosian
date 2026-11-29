@@ -92,6 +92,30 @@ pub fn client(agent: Agent) -> Client {
             protect: &[],
             tmp_var: None,
         },
+        // Vibe 3.1.5 and Antigravity 1.5.20: a Vibe child's state is its
+        // private home (`vibe.rs`); Antigravity has no relocation, and its
+        // conversations are named in `agy.rs`.
+        Agent::Vibe => Client {
+            var: "VIBE_HOME",
+            under_var: "",
+            default: ".vibe",
+            dirs: &[],
+            files: &[],
+            patterns: &[],
+            protect: &[],
+            tmp_var: None,
+        },
+        Agent::Agy => Client {
+            // No variable moves it: an empty name is never set.
+            var: "",
+            under_var: "",
+            default: ".gemini/antigravity-cli",
+            dirs: &[],
+            files: &[],
+            patterns: &[],
+            protect: &[],
+            tmp_var: None,
+        },
         // Pi 1.7.0: nothing in its agent directory but the child's own
         // session directory, which `pi.rs` names.
         Agent::Pi => Client {
@@ -159,9 +183,8 @@ pub fn roots(home: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Vec<PathBuf
     // keeps configuration and data apart.
     found.extend(super::pi::moved(home, var));
     found.extend(super::cursor::roots(home, var));
-    // The ordinary clients whose hooks run outside any sandbox: Vibe's home
-    // and Antigravity's configuration (X5d).
-    found.push(placed("VIBE_HOME", "", ".vibe"));
+    // Antigravity's configuration, whose hooks run outside any sandbox
+    // (X5d); Vibe's home is its client's own root.
     found.push(home.join(".gemini/config"));
     found.iter().filter_map(|root| resolve(root)).collect()
 }
@@ -180,15 +203,22 @@ pub fn rules(
     agent: Agent,
     home: &Path,
     var: &dyn Fn(&str) -> Option<OsString>,
-    session: Option<&str>,
+    (session, child_home): (Option<&str>, Option<&Path>),
     directory: &Path,
 ) -> Result<Rules, String> {
     let client = client(agent);
-    let root = root(agent, home, var)?;
     let (allow, protect, hidden) = match agent {
         Agent::Pi => (super::pi::rules(home, var, session)?, vec![], vec![]),
         Agent::Cursor => {
             let own = super::cursor::rules(home, var, directory, session)?;
+            (own.allow, own.protect, own.hidden)
+        }
+        Agent::Vibe => {
+            let (allow, protect) = super::vibe::rules(child_home)?;
+            (allow, protect, vec![])
+        }
+        Agent::Agy => {
+            let own = super::agy::rules(home, var, directory, session)?;
             (own.allow, own.protect, own.hidden)
         }
         _ => (vec![], vec![], vec![]),
@@ -201,6 +231,7 @@ pub fn rules(
             tmp_var: None,
         });
     }
+    let root = root(agent, home, var)?;
     // A name below the state directory that leads anywhere but its own
     // place (a link to the state directory itself, or elsewhere) is
     // refused, never followed: configuration and sign-in files there never

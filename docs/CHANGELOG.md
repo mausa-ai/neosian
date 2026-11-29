@@ -392,7 +392,7 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   What a stop answers comes from the watcher's receipt and the store, so a
   turn with capture off is never said to be recorded, and no answer waits
   more than 3 seconds for a store whose lock another process holds.
-- **One filesystem policy on macOS.** Every child, of each of the five
+- **One filesystem policy on macOS.** Every child, of each of the seven
   harnesses and in either mode, runs under neosian's policy, applied with
   `/usr/bin/sandbox-exec` (deprecated by Apple and still shipped): it may
   write its private temporary directory and its own harness's session state,
@@ -492,6 +492,28 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   under the chat the stream began with. Off macOS a Cursor child is
   refused. Not yet verified with a signed-in Cursor: the streams and paths
   are from Cursor's code, and the answers say so.
+- **Mistral Vibe and Antigravity as children.** `agent="vibe"` (macOS and
+  Linux) runs `vibe -p --output streaming --workdir <directory>` with the
+  prompt on standard input, `--approval-policy ask --enabled-tools
+  read_file` in `read-only` and `--auto-approve` in `write`, a private Vibe
+  home the server makes for the child (mode 0700 in the temporary
+  directory, removed when the child is forgotten) and `VIBE_ENABLE_MCP=false`;
+  `send` adds `--resume`. `agent="agy"` (macOS only) runs `agy
+  --input-format stream-json --output-format stream-json` with the prompt as
+  one `user` line, agy's deny rules in `read-only` and
+  `--dangerously-skip-permissions` in `write`; `send` adds `--conversation`.
+  Under the policy a Vibe child writes only its private home and an
+  Antigravity child only a new conversation file, and may read none of
+  agy's hook, MCP or plugin files. A Vibe turn is filed when its stream ends
+  with a committed answer of its session, an Antigravity turn on a
+  `SUCCESS` result; a session continues only after the child's own watcher
+  filed a turn. Antigravity's sign-in is checked with `agy models`; Vibe's
+  missing key shows in the turn and gives the same kind of instruction.
+  The recorder files the watcher's turn of these two clients directly,
+  never through their hook readers. Both ran live as children on macOS
+  (Vibe 3.1.5, Antigravity 1.5.20): recorded, linked, continued, read-only
+  refused, write wrote only in the directory, planted hooks and servers did
+  not run.
 - **Linux keeps its presets.** Elsewhere than macOS neosian applies no common
   policy: each harness's own preset is the child's boundary, as in 2.20.0,
   the child inherits the server's environment, credentials included (a Pi

@@ -14,9 +14,8 @@
 //! and files nothing.
 
 use std::io::{self, BufRead, Read, Write};
-use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
-use std::process::{ExitStatus, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -44,14 +43,6 @@ pub struct Watch {}
 fn refuse(err: &mut impl Write, sentence: &str) -> io::Result<u8> {
     writeln!(err, "{sentence}")?;
     Ok(2)
-}
-
-fn code(status: ExitStatus) -> u8 {
-    match (status.code(), status.signal()) {
-        (Some(code), _) => u8::try_from(code).unwrap_or(1),
-        (None, Some(signal)) => u8::try_from(128 + signal).unwrap_or(1),
-        _ => 1,
-    }
 }
 
 /// The plan line and the prompt that follows it.
@@ -156,11 +147,12 @@ pub fn run(_args: &Watch, err: &mut impl Write) -> io::Result<u8> {
     }
     let session = plan.resume.as_deref().unwrap_or(&plan.new_session);
     let resume = plan.resume.is_some();
-    let pi = match sandbox::ready(plan.agent, session, resume, &plan.directory) {
+    let private = Private::make()?;
+    let state = (private.path(), plan.child_home.as_deref());
+    let pi = match sandbox::ready(plan.agent, (session, resume), &plan.directory, state) {
         Ok(paths) => paths,
         Err(sentence) => return refuse(err, &sentence),
     };
-    let private = Private::make()?;
     // On macOS the common policy is built and proved on a probe write before
     // any client command runs; a failure refuses the turn (X4b, X4e P4).
     let turn = sandbox::Turn {
@@ -169,8 +161,9 @@ pub fn run(_args: &Watch, err: &mut impl Write) -> io::Result<u8> {
         directory: &plan.directory,
         private: private.path(),
         selection: &plan.selection,
-        // A Cursor chat is known only once Cursor announced it (X5b).
-        session: (plan.agent != Agent::Cursor || resume).then_some(session),
+        // A Cursor chat or agy conversation is known once announced (X5b).
+        session: (!matches!(plan.agent, Agent::Cursor | Agent::Agy) || resume).then_some(session),
+        child_home: plan.child_home.as_deref(),
     };
     let launch = match sandbox::prepare(&turn) {
         Ok(launch) => launch,
@@ -205,6 +198,7 @@ pub fn run(_args: &Watch, err: &mut impl Write) -> io::Result<u8> {
         codex_off: &codex_off,
         confined: launch.confined(),
         pi: pi.as_ref(),
+        child_home: plan.child_home.as_deref(),
     };
     match adapter::plan(&request) {
         Ok(built) => drive(&plan, &launch, &program, &built.argv, &built.env, prompt),
@@ -231,6 +225,7 @@ fn drive(
     // SIGTERM is for everyone but the watcher, which sends it.
     ignore_sigterm();
     let asked = prompt.clone();
+    let prompt = plan.agent.stdin(&prompt);
     let mut stdin = harness.stdin.take().expect("piped");
     thread::spawn(move || {
         let _ = stdin.write_all(&prompt);
@@ -271,7 +266,7 @@ fn drive(
             thread::sleep(Duration::from_millis(10));
         }
     }
-    let code = code(status);
+    let code = ending::code(status);
     // The turn is filed before the answer, so the parent reads it at once,
     // or is told it waits for its destination (X4a).
     let captured = record

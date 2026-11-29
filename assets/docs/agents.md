@@ -1398,15 +1398,19 @@ two project directories, each session in its own `proj:` scope.
 | Antigravity CLI | contract only: `mcpServers.neosian` in `~/.gemini/config/mcp_config.json` or `.agents/mcp_config.json` (1.5.15) | contract only: one `neosian` hook group plus this turn's transcript window, replayed 1.5.15 captures; no live walkthrough yet | contract only: one user registration, the project from the payload's `cwd`; no live walkthrough yet | contract only: `SessionStart` `injectSteps` (delivery seen live in 1.5.15 with another hook) |
 | Mistral Vibe | contract only: a `[[mcp_servers]]` element in `$VIBE_HOME/config.toml` or a trusted `.vibe/config.toml` (3.1.5) | contract only: six `neosian-*` hook elements, each turn closed by its committed record in the session store, replayed 3.1.5 captures; no live walkthrough yet | contract only: one user registration, the project from the session folder; no live walkthrough yet | ✓ `session_start` `additional_context`, confirmed with a live canary on 3.1.5 (2026-11-29) |
 
+Antigravity CLI (macOS) and Mistral Vibe also run as harness children; see
+"Sessions in another harness".
+
 ## Sessions in another harness
 
 An agent in one client can start, follow, continue and stop a session in
-another installed one (Claude Code, Codex, OpenCode, Pi or, on macOS,
-Cursor) through the `harness` MCP tool, once `[harness] enabled = true`
-stands in neosian's `config.toml`. Each turn is one run of that client's
-own headless command (`claude -p`, `codex exec`, `opencode run
---standalone`, `pi -p --mode json`, `cursor-agent -p --output-format
-stream-json`) under its own login and model, in
+another installed one (Claude Code, Codex, OpenCode, Pi, Mistral Vibe or,
+on macOS, Cursor and Antigravity CLI) through the `harness` MCP tool, once
+`[harness] enabled = true` stands in neosian's `config.toml`. Each turn is
+one run of that client's own headless command (`claude -p`, `codex exec`,
+`opencode run --standalone`, `pi -p --mode json`, `cursor-agent -p
+--output-format stream-json`, `vibe -p --output streaming`, `agy
+--input-format stream-json`) under its own login and model, in
 `read-only` or `write` mode, in the server's own directory or one listed in
 `[harness] directories`. On macOS neosian confines every child to one
 filesystem policy and keeps the store's credential from it; elsewhere the
@@ -1418,7 +1422,10 @@ session. Children never get the tool. A Pi child starts with no MCP at all
 (`--no-mcp`), so it has no neosian memory of its own; it is not yet
 verified with a real Pi provider. A Cursor child starts only on macOS, in
 a directory Cursor already trusts, with none of Cursor's MCP, hook or
-plugin files readable; it is not yet verified with a signed-in Cursor. Read
+plugin files readable; it is not yet verified with a signed-in Cursor. A
+Vibe child runs with a private Vibe home and MCP off; an Antigravity child,
+on macOS only, with none of agy's hook, MCP or plugin files readable; both
+ran live as children (2026-11-29). Read
 `neosian docs harness` for the
 commands, the policy, the per-client modes and what each does not guarantee.
 The tool is absent on Windows.

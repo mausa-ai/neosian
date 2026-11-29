@@ -44,6 +44,7 @@ fn request<'a>(
         codex_off: &[],
         confined: false,
         pi: None,
+        child_home: None,
     }
 }
 

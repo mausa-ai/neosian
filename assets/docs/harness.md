@@ -6,8 +6,8 @@ summary: Start, follow, continue and stop a session in another installed harness
 # Cross-harness sessions
 
 The `harness` MCP tool lets an agent in one harness start a session in
-another installed harness (Claude Code, Codex, OpenCode, Pi or, on macOS,
-Cursor), read its output,
+another installed harness (Claude Code, Codex, OpenCode, Pi, Mistral Vibe
+or, on macOS, Cursor and Antigravity CLI), read its output,
 send it a follow-up and stop it. Each turn is one run of that harness's own
 headless command, under its own login, model and permissions. The session
 lives in the child harness's own store and is continued with its own resume
@@ -69,7 +69,7 @@ a guard against accidents, not a sandbox.
 
 | command | takes | does |
 |---|---|---|
-| `start` | `agent` (`opencode`, `codex`, `claude-code`, `pi`, `cursor`), `prompt`, `mode` (`read-only`, the default, or `write`), optional `model`, `directory`, `session` | starts the child's first turn and returns its `child` ID at once |
+| `start` | `agent` (`opencode`, `codex`, `claude-code`, `pi`, `cursor`, `vibe`, `agy`), `prompt`, `mode` (`read-only`, the default, or `write`), optional `model`, `directory`, `session` | starts the child's first turn and returns its `child` ID at once |
 | `wait` | `child`, optional `seconds` (0 to 30, default 10) | waits until the turn ends or `seconds` pass, then returns what is new and, once the turn has ended, the answer |
 | `send` | `child`, `prompt` | starts the next turn of the same harness session; refused while a turn runs |
 | `stop` | `child` | ends a running turn and the child; its harness session stays in that harness |
@@ -80,7 +80,8 @@ the `messages` tool takes); with it the child is linked to you. `model` is
 passed to the child harness in its own form (for example `opus`,
 `opencode/deepseek-v4.1-flash-free`, Pi's `provider/id:thinking`, or a plain
 Cursor model ID such as `gpt-5`, since Cursor's bracket overrides fall outside
-this grammar); it must be 1 to 128 letters, digits and
+this grammar, a Vibe alias such as `mistral-large-4-0`, which Vibe takes for
+a new session only, or an Antigravity slug such as `gemini-3.8-flash-low`); it must be 1 to 128 letters, digits and
 `. _ : / @ # + -`, starting with a letter or digit. The MCP server answers one
 request at a time, so while `wait` waits, other neosian tools answer after it.
 
@@ -121,6 +122,8 @@ prints is stored, and it starts no sign-in.
 | Codex | `codex login status` | it prints the line `Not logged in` and exits non-zero |
 | OpenCode | none | (no check: `opencode auth list` lists stored credentials, but a free model needs none and an environment variable counts, so it cannot say that a run is signed out) |
 | Pi | `pi --agent-dir <agent directory> auth check --json --model <model>`, only when `model` is given | it answers JSON with `"status": "not_ready"` and the reason `credentials_not_configured`, and exits 1 |
+| Antigravity | `agy models` (a network call) | it prints nothing on standard output, exits 1, and says on standard error only `Fetching available models...` and `Error: Please sign in to view available models. Launch the CLI without arguments to sign in.`; signed in is a `slug<TAB>label` listing with exit 0 |
+| Mistral Vibe | none | (no status command: a missing key shows in the turn) |
 | Cursor | `cursor-agent models` | it prints nothing on standard output, exits 1, and says on standard error only `Error: Authentication required. Run '<command> login', pass --api-key/--auth-token, or set CURSOR_API_KEY/CURSOR_AUTH_TOKEN.` or that its credentials are invalid or expired; signed in is the listing headed `Available models` with exit 0 |
 
 A signed-out harness gets no child: `start` or `send` refuses with one
@@ -156,7 +159,12 @@ line `No API key found for the selected model.` on standard error with exit
 1 (Pi prints no structured error for it), and Cursor's line `Error:
 Authentication required. Please run '<command> login' first, or set
 CURSOR_API_KEY environment variable.` with exit 1 and nothing on standard
-output (Cursor prints a failed turn only on standard error). An
+output (Cursor prints a failed turn only on standard error), Vibe's line
+`Error: Missing <VARIABLE> environment variable for <provider> provider`
+with exit 1 (captured for Mistral), and Antigravity's failed result
+`authentication failed or timed out`. A Vibe child has a private Vibe home,
+so a key kept in your own Vibe home's `.env` is not read; the Keychain
+(`vibe --setup`) or this server's environment serves it. An
 external API key that a provider refuses is not a sign-in and is shown as it
 is. No file and no keychain item is allowed to a child to renew a sign-in.
 
@@ -192,9 +200,10 @@ records the turn. Writes are refused unless the policy allows them:
 | path | `read-only` | `write` |
 |---|---|---|
 | the turn's private temporary directory (`TMPDIR`; `CLAUDE_CODE_TMPDIR` for Claude Code) | write | write |
-| the harness's own session state: Claude Code `~/.claude/projects`; Codex's databases, `sessions`, `cache`, `tmp` and the like in `~/.codex`; OpenCode's database, `log`, `snapshot` and `shell` in `~/.local/share/opencode`; Pi only the child's own session directory, `sessions/neosian-harness/<session>` in Pi's agent directory (or below `PI_CODING_AGENT_SESSION_DIR`); Cursor its chat, `meta.json`, `store.db`, `store.db-wal` and `store.db-shm` in `chats/<MD5 of the directory>/<chat>` of its configuration directory (on a first turn, whose chat Cursor names, a new chat of that directory: every chat there at launch is denied by name, at most 512, and a directory with more refuses the child), and the creation of the directory's own folder in `projects` of its data directory, nothing in it | write | write |
+| the harness's own session state: Claude Code `~/.claude/projects`; Codex's databases, `sessions`, `cache`, `tmp` and the like in `~/.codex`; OpenCode's database, `log`, `snapshot` and `shell` in `~/.local/share/opencode`; Pi only the child's own session directory, `sessions/neosian-harness/<session>` in Pi's agent directory (or below `PI_CODING_AGENT_SESSION_DIR`); Cursor its chat, `meta.json`, `store.db`, `store.db-wal` and `store.db-shm` in `chats/<MD5 of the directory>/<chat>` of its configuration directory (on a first turn, whose chat Cursor names, a new chat of that directory: every chat there at launch is denied by name, at most 512, and a directory with more refuses the child), and the creation of the directory's own folder in `projects` of its data directory, nothing in it; Vibe only the child's private Vibe home (below); Antigravity only a new file in `~/.gemini/antigravity-cli/conversations`, every file there at launch denied by name but the continued conversation's own, at most 2048 | write | write |
 | the child's directory | read | write |
 | in the directory: `.git/hooks`, `.git/config`, `.claude`, `.codex`, `.opencode`, `.agents`, `.pi`, `.cursor`, `.vibe`, `.mcp.json`, `opencode.json`, `opencode.jsonc` | read | read |
+| for an Antigravity child, every hook, MCP and plugin configuration agy loads: `~/.gemini/config/hooks.json`, `mcp_config.json` and `plugins`, and in the child's directory and every ancestor `.agents/hooks.json`, `.agents/mcp_config.json` and `.agents/plugins`, each also where a link leads | no read | no read |
 | for a Cursor child, every MCP, hook and plugin file Cursor loads: `~/.cursor/mcp.json`, `hooks.json`, `plugins` and `managed` (and the same in a moved configuration directory), `/Library/Application Support/Cursor/hooks.json`, `~/.claude/settings.json` and `~/.claude/plugins`, and in the child's directory and every ancestor `.cursor/mcp.json`, `.cursor/hooks.json`, `.cursor/settings.json`, `.claude/settings.json` and `.claude/settings.local.json`, each also where a link leads | no read | no read |
 | the rest of Pi's agent directory (`PI_CODING_AGENT_DIR` or `~/.pi/agent`): `auth.json`, `models-store.json`, `models.json`, `settings.json`, `trust.json`, `mcp.json`, `mcp-auth.json`, `mcp.log`, extensions, packages, the install and every other session | read | read |
 | neosian's home and store, except data writes to the store's lock file (an existing regular file with one link), which its readers open for writing | read | read |
@@ -211,8 +220,8 @@ own directory (`CLAUDE_CONFIG_DIR` or `~/.claude`, `CODEX_HOME` or
 directory and a moved Pi session directory, `~/.cursor` and Cursor's
 `CURSOR_CONFIG_DIR`, `$XDG_CONFIG_HOME/cursor` and `CURSOR_DATA_DIR`, and
 the configuration of the clients whose hooks run outside any sandbox:
-Vibe's home, `VIBE_HOME` or `~/.vibe`, and Antigravity's `~/.gemini/config`)
-stays
+Vibe's home, `VIBE_HOME` or `~/.vibe`, and Antigravity's `~/.gemini/config`
+and `~/.gemini/antigravity-cli`) stays
 unwritable beyond those state entries even when it was moved inside the
 child's directory. Every
 path is resolved to its real location before the policy is written, so a
@@ -225,7 +234,14 @@ that a link on the way leads elsewhere. Cursor's workspace trust marker
 stays unwritable, so `--trust` cannot record trust from inside a child: a
 Cursor child starts only in a directory Cursor already trusts (its own
 marker, or an ancestor's below your home directory), and is otherwise
-refused with the instruction to run `cursor-agent` there once and trust it. The policy also closes preference writes through
+refused with the instruction to run `cursor-agent` there once and trust it.
+A Vibe child runs with a private Vibe home that the server makes at its
+first turn, `neosian-harness-<server>-vibe-<child>` in the temporary
+directory, mode 0700, holding the child marker (which the policy keeps), and
+removes when the child is forgotten (a stopped child pushed out of the list,
+or the server ending); the watcher refuses any other directory. So none of
+your Vibe hooks, MCP servers, plugins, trusted folders, model settings or
+`.env` load in the child, and `VIBE_ENABLE_MCP=false` is set besides. The policy also closes preference writes through
 `cfprefsd`. A refused write reaches the child as "Operation not permitted",
 and appears in `events` when the harness reports the failed tool.
 
@@ -299,8 +315,8 @@ each harness keeps its own preset below, and every child's answer carries a
 note that says so. A Pi child there still loses the store credential
 variables above, and so does its sign-in check; and when the server's store
 is reached with a managed neosian login, whose state no policy keeps the
-child from reading there, a Pi child is not started. A Cursor child is not
-started off macOS at all: only the policy keeps Cursor's MCP servers, hooks
+child from reading there, a Pi or Vibe child is not started. A Cursor or
+Antigravity child is not started off macOS at all: only the policy keeps Cursor's MCP servers, hooks
 and plugins from loading, and Cursor has no per-run switch that does.
 Windows has no `harness` tool.
 
@@ -321,6 +337,8 @@ OpenCode's presets are unchanged.
 | Codex | `-s read-only -c approval_policy="never"`: the operating system sandbox refuses every write by a command the model runs; every other configured MCP server is switched off for the run (one listed without a usable name, or with a name an override cannot address, makes `read-only` refuse to start), and so are Codex's apps (`--disable apps`); neosian's own stdio entry (`neosian-memory` or `neosian`) runs this neosian executable (never a wrapper the entry names) with every mount read-only; an entry over HTTP and the hosted `neosian-cloud` entry are switched off | `-s workspace-write -c approval_policy="never"`, with `/tmp` and `TMPDIR` excluded: commands may write inside the directory only |
 | OpenCode | `OPENCODE_DISABLE_PROJECT_CONFIG=1`: the `opencode.json` (agents, MCP commands) and `.opencode` plugins of the directory and its ancestors are not loaded; an agent that denies everything except read, glob, grep and list (`.env` files denied) | `OPENCODE_DISABLE_PROJECT_CONFIG=1` too, so nothing the child writes is loaded in its own session; the same agent plus edits, except to `opencode.json`, `opencode.jsonc` and anything under `.opencode`; `external_directory` denied |
 | Cursor (macOS only) | `cursor-agent -p --output-format stream-json --trust --workspace <directory> --sandbox disabled --mode ask`: Cursor's own read-only Q&A mode, its sandbox off because neosian's policy is the boundary, and no MCP server, hook or plugin, since none of their files can be read; `send` adds `--resume <chat>` for the chat the first turn announced and its watcher filed, once neosian has checked that the chat is still a real directory holding one `store.db` with one link | the same with `--force` in place of `--mode ask`: Cursor runs commands without asking |
+| Mistral Vibe | `vibe -p --output streaming --workdir <directory> --approval-policy ask --enabled-tools read_file`, the prompt on standard input: Vibe's `ask` policy, which a headless run turns into a denial, with only `read_file` enabled (Vibe 3.1.5 has no other read tool; `grep` matches none); a private Vibe home and `VIBE_ENABLE_MCP=false`; `send` adds `--resume <session>` | `vibe -p --output streaming --workdir <directory> --auto-approve`: every tool call runs without asking |
+| Antigravity (macOS only) | `agy --input-format stream-json --output-format stream-json --settings '{"permissions":{"deny":["write_file(*)","command(*)","mcp(*)","read_url(*)","execute_url(*)","download_url(*)"]}}'`, the prompt as one stream-json `user` line on standard input: agy's own deny rules; no hook, MCP server or plugin, since none of their files can be read; `send` adds `--conversation <id>` for the conversation the first turn announced and its watcher filed | `--dangerously-skip-permissions` in place of `--settings`: every action proceeds without asking |
 | Pi | `pi -p --mode json --offline --agent-dir <agent directory> --session-dir <the child's session directory> --no-approve --no-extensions --no-mcp --no-skills --no-prompt-templates --no-themes --no-context-files --tools read,grep,find,ls`: no project files, extensions, skills, prompt templates, themes or context files, no MCP server at all (neosian's included), and Pi's built-in read, grep, find and ls only; a new session is named with `--session-id`, and `send` opens the session's exact file with `--session` | the same with `--tools read,bash,edit,write` |
 
 Under a portable profile the profile fixes the mounts, so a read-only child's
@@ -341,6 +359,10 @@ What each does not guarantee:
 | OpenCode, either mode | OpenCode has no sandbox for shell commands, so neither mode allows the shell, and no MCP tool runs: an OpenCode child has no neosian tools at all. Your own OpenCode configuration and plugins load, and OpenCode still starts the MCP servers your configuration registers (observed: your own neosian server, on your store with its usual access), although the preset denies all their tools. OpenCode also lists its own `skill` tool to the child: OpenCode appends its browser rule for `skill` after every agent's rules, so no agent can hide that tool, but the preset refuses every call of it (read from OpenCode 2.3.2's agent listing and code, not observed in a run). |
 | Cursor, either mode | Not yet verified with a signed-in Cursor: whether Cursor starts and completes a turn with its integration files unreadable, whether `--mode ask` refuses every write by itself, and whether a successful turn needs other state (its worker log, `repo.json`, a SQLite journal) have not been checked. Your Cursor sign-in, model and `cli-config.json` permissions apply. `--force` also approves every MCP server Cursor finds; with every MCP file unreadable it finds none. |
 | Cursor `write` | `--force` runs any command Cursor's permissions do not deny, outside the directory too, under the policy. |
+| Mistral Vibe, either mode | In `read-only` the write tools stay visible to the model and each call is denied (observed live: `write_file`, `bash`, `edit`, `process.start`); reads outside the directory are asked and so denied. Your Vibe settings, model and key file do not apply: the child's Vibe home is private. Vibe has no sandbox of its own. Off macOS nothing but Vibe's policy bounds the child. |
+| Mistral Vibe `write` | `--auto-approve` runs any command, outside the directory too, under the policy on macOS. |
+| Antigravity, either mode | The deny list covers the tools named; whether other write tools fall under `write_file(*)` is not checked, and on macOS the policy holds whatever they are. `read_file` reaches any file you can read. agy keeps its own conversation files, transcripts and logs; under the policy only a new conversation file is writable, so its transcripts and logs are not kept for a child's turn. Your agy sign-in and model apply. The sign-in check, `agy models`, runs outside the child and may check for an agy update (seen live: it rewrote `updater/update_status.json`; `AGY_CLI_DISABLE_AUTO_UPDATE` is set and did not stop that check). |
+| Antigravity `write` | `--dangerously-skip-permissions` runs any action, outside the directory too, under the policy. agy's shell tool builds itself in `~/.gemini/antigravity-cli/bin`, which stays unwritable, so a shell command may fail (seen in the investigation, where agy then used its file tools); the live write turn here used `write_file`. |
 | Pi, either mode | Pi has no sandbox of its own and asks for no approval. `read` reaches any file you can read, outside the directory too. Pi's own session file is written in either mode. Your Pi sign-in, model and provider settings in its agent directory apply. Off macOS nothing else bounds the child: `read-only` is Pi's built-in tool list, not a filesystem boundary. |
 | Pi `write` | `bash` runs any command, outside the directory too; off macOS no filesystem policy bounds it. |
 | OpenCode `write` | OpenCode's permission rules match letter case exactly and macOS file systems do not, so a child refused `.opencode/plugin/x.js` can write `.OPENCODE/plugin/x.js`; it is not loaded in the child's own session, but a later OpenCode session in that directory may load it. A child can also write through a symbolic link inside the directory that points outside it: OpenCode checks the path, not where it leads. |
@@ -371,7 +393,15 @@ last step; Pi's prompt, each tool call with its result, an error result
 included (as Pi's own recording extension keeps it), and the text of its
 last assistant message; Cursor's prompt, each completed tool call with its
 arguments and result (an MCP call named `mcp__<server>__<tool>`), and the
-text of its `result`. A Cursor turn is complete only with a `result` that
+text of its `result`; Vibe's prompt, each settled tool call with its input
+and output (a denied one included), and its last assistant message;
+Antigravity's prompt, each settled tool step with its parameters and its
+output (a summary for `read_file`) or error, and the `response` of its
+`result`. A Vibe turn is complete only when the stream ends with a
+committed, completed assistant message of its session and turn and Vibe
+exits 0 (Vibe prints no result, and commits assistant messages mid-turn
+too); an Antigravity turn only with a `SUCCESS` result of its conversation
+after every tool step it started settled. A Cursor turn is complete only with a `result` that
 says `success` under the chat its first event named, after every tool call
 it started completed. A Pi turn is complete only when Pi settles it
 (`agent_settled`, not aborted) after every retry it began has ended, with
@@ -466,12 +496,17 @@ harnesses support is used:
   all and runs no neosian hook.
 - Cursor: no MCP, hook or plugin file can be read, so a Cursor child loads
   none and has no MCP tool at all.
+- Mistral Vibe: a private Vibe home with no hooks or servers, and
+  `VIBE_ENABLE_MCP=false`; the project's `.vibe` is never trusted.
+- Antigravity: no hook, MCP or plugin configuration can be read, so an
+  Antigravity child loads none and has no MCP tool at all.
 
 ## Bounds and ending
 
 `start` and `send` return after starting the turn, waiting at most 3 seconds
-for a new session's ID. Before a Claude Code, Codex or Cursor turn, and a
-Pi turn given a `model`, the sign-in check takes 5 seconds at most. Before a Codex turn, neosian checks Codex's
+for a new session's ID. Before a Claude Code, Codex, Cursor or Antigravity
+turn, and a Pi turn given a `model`, the sign-in check takes 5 seconds at
+most. Before a Codex turn, neosian checks Codex's
 configuration with three `codex mcp get` calls and `codex mcp list` (and one
 more `get` for each other stdio entry that runs neosian), 5 seconds each at
 most, and the turn's watcher repeats them before it starts Codex. The same
@@ -531,7 +566,17 @@ source and its run without a provider (2026-11-28); Pi is not yet verified
 with a real provider: no successful Pi turn, continuation or sign-in has run
 as a child. Cursor's form is from Cursor CLI 2026.09.10-fd3934a's installed
 code, with a stale sign-in (2026-11-28); Cursor is not yet verified with a
-signed-in Cursor, and a Cursor child's answers say so. OpenCode's default model may bill credits you do not have;
+signed-in Cursor, and a Cursor child's answers say so. Mistral Vibe 3.1.5
+and Antigravity CLI 1.5.20 were measured live on 2026-11-29, and each ran
+as a child of this build on macOS 27.2.1 (three real turns each: a
+read-only start, a `send`, a write start). That run showed: the turn was
+recorded and the parent linked, and `send` continued the same session from
+the first turn's words; in `read-only` the child could not create a file
+(Vibe's policy and agy's deny rule refused it); in `write` it created one
+file in the directory and nothing in your own Vibe or agy configuration
+changed; sentinel hooks and MCP servers planted in the directory's `.agents`
+and `.vibe` did not run (their marker files never appeared, and an injected
+instruction never reached the answer). OpenCode's default model may bill credits you do not have;
 pass `model` (a free model OpenCode lists works). Other versions may print
 other events or refuse an option; the turn then fails and the error is
 reported.
@@ -541,6 +586,8 @@ against the real macOS kernel (macOS 27.2.1, and GitHub's macOS 15 runner in
 CI), the watcher's record, the parent link, the sign-in check and the Codex
 transports with stand-in harnesses that print what the versions above
 printed, Pi with a stand-in that prints the streams Pi 1.7.0's
-documentation describes, and Cursor with one that prints the streams its
-code writes. The real Claude Code, Codex, OpenCode, Pi and Cursor have not
-run as children of this release yet, in either mode.
+documentation describes, Cursor with one that prints the streams its code
+writes, and Vibe and Antigravity with stand-ins that replay their live
+lines. The real Claude Code, Codex, OpenCode, Pi and Cursor have not run as
+children of this release yet; the real Vibe and Antigravity have, in both
+modes, on macOS only.

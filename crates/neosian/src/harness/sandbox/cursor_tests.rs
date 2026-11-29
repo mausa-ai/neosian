@@ -70,6 +70,7 @@ fn the_config_root_follows_cursors_order_and_stays_below_home() {
         stores: &fixture.stores(),
         var: &data,
         session: None,
+        child_home: None,
     })
     .unwrap();
     for root in ["home/.cursor", "home/cfg", "home/data"] {
@@ -111,6 +112,7 @@ fn a_cursor_child_writes_its_chats_and_reads_no_integration() {
         stores: &fixture.stores(),
         var: &unset,
         session: None,
+        child_home: None,
     })
     .unwrap();
     let project = fixture
@@ -199,6 +201,7 @@ fn a_first_turn_writes_no_chat_that_existed_at_launch() {
             stores: &fixture.stores(),
             var,
             session: None,
+            child_home: None,
         })
     };
     let policy = first(&unset).unwrap();

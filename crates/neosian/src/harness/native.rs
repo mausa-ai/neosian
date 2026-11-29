@@ -12,9 +12,11 @@ use serde_json::{Map, Value, json};
 
 use super::adapter::Agent;
 
+pub mod agy;
 pub mod cursor;
 pub mod pi;
 pub mod state;
+pub mod vibe;
 
 /// One thing a line of native output said about the conversation.
 #[derive(Clone, Debug, PartialEq)]
@@ -72,6 +74,8 @@ pub fn read(agent: Agent, line: &str) -> Vec<Said> {
         // One line alone; a turn reads these streams with state (`state`).
         Agent::Pi => pi::Reader::default().line(&event),
         Agent::Cursor => cursor::Reader::default().line(&event),
+        Agent::Vibe => vibe::Reader::default().line(&event),
+        Agent::Agy => agy::Reader::default().line(&event),
     }
 }
 

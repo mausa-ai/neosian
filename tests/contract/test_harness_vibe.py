@@ -1,0 +1,192 @@
+"""Mistral Vibe as a harness child (X6a): both modes start with the plan's
+argument vector, the prompt on standard input only and a private Vibe home
+that neosian made for the child; the watcher records a turn that ends with
+a committed assistant message from Vibe's own stream; `send` resumes only a
+session the child's own watcher filed; a missing key gives the sign-in
+instruction; on macOS the child writes only its private home. The
+stand-in (`vibe_standin.py`) replays literal lines of live runs. Every
+write lands inside pytest's temporary directory, whose fixture home holds
+a Vibe home of the person's own."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.contract.harness_support import CONFINED, Harnesses, Session, eventually
+from tests.contract.support import Binary
+from tests.contract.test_harness_recording import finished, notes, recorded, stored
+
+pytestmark = pytest.mark.skipif(os.name == "nt", reason="the tool is absent on Windows")
+macos = pytest.mark.skipif(not CONFINED, reason="the common policy is macOS only")
+STANDIN = Path(__file__).with_name("vibe_standin.py")
+FIXTURES = Path(__file__).with_name("fixtures") / "harness"
+TOKENS = {"NEOSIAN_CLIENT_TOKEN": "t0ken", "NEOSIAN_SERVE_TOKEN": "client:x=t0ken"}
+MODES = {
+    "read-only": ["--approval-policy", "ask", "--enabled-tools", "read_file"],
+    "write": ["--auto-approve"],
+}
+
+
+@pytest.fixture
+def harnesses(binary: Binary) -> Harnesses:
+    found = Harnesses(binary, programs=()).install()
+    path = found.bin / "vibe"
+    path.write_text(f"#!{sys.executable}\n{STANDIN.read_text()}", encoding="utf-8")
+    path.chmod(0o755)
+    own = binary.directory / ".vibe"
+    own.mkdir()
+    (own / "config.toml").write_text('active_model = "mine"\n')
+    (own / "hooks.toml").write_text('[[hooks]]\nname = "x"\ntype = "pre_agent"\n')
+    found.enable()
+    return found
+
+
+def env(harnesses: Harnesses, **extra: str) -> dict[str, str]:
+    return harnesses.env(STANDIN_FIXTURES=str(FIXTURES), **extra)
+
+
+def turns(harnesses: Harnesses) -> list[dict[str, Any]]:
+    return [run for run in harnesses.runs() if run.get("program") == "vibe"]
+
+
+def start(session: Session, prompt: str, **arguments: Any) -> Any:
+    child = session.harness(
+        command="start", agent="vibe", prompt=prompt, session="parent-1", **arguments
+    )
+    return finished(session, child["child"])
+
+
+@pytest.mark.parametrize("mode", ["read-only", "write"])
+def test_both_modes_run_the_plan_with_a_private_home_and_record_once(
+    binary: Binary, harnesses: Harnesses, mode: str
+) -> None:
+    session = Session(binary, env(harnesses, **TOKENS))
+    prompt = "Read note.txt and reply with its first word."
+    done = start(session, prompt, mode=mode, model="mistral-large-4-0")
+    assert done["state"] == "finished", done
+    assert done["answer"] == f"echo: {prompt}"
+    assert any("no MCP tools at all" in note for note in done["notes"])
+    [run] = turns(harnesses)
+    work = str(harnesses.work.resolve())
+    head = ["-p", "--output", "streaming", "--workdir", work]
+    assert run["argv"] == [*head, *MODES[mode], "--model", "mistral-large-4-0"]
+    assert run["stdin"] == prompt and all(prompt not in word for word in run["argv"])
+    home = Path(run["env"]["VIBE_HOME"])
+    temp = Path(tempfile.gettempdir()).resolve()
+    assert home.parent == temp and re.fullmatch(
+        r"neosian-harness-\d+-vibe-h1", home.name
+    )
+    assert home.stat().st_mode & 0o777 == 0o700
+    assert run["env"]["VIBE_ENABLE_MCP"] == "false"
+    assert run["env"]["VIBE_ENABLE_AUTO_UPDATE"] == "false"
+    assert all(run["env"][name] is None for name in TOKENS), run["env"]
+    landed = recorded(session, "h1", "1")
+    assert "names parent-1 as its parent" in notes(landed)
+    conversation = landed["conversation"]
+    [turn] = stored(binary.home, conversation)
+    texts = [message.get("content") or "" for message in turn["messages"]]
+    assert texts[0] == prompt and texts[-1] == f"echo: {prompt}"
+    assert sum("banana split" in text for text in texts) == 1, "one tool round"
+    view = session.call(
+        "memory", command="view", path=f"/project/sessions/{conversation}"
+    )
+    assert view[1].count("- parent: parent-1") == 1
+    session.close()
+    assert eventually(lambda: not home.exists(), 5), "forgotten with its child"
+
+
+def test_send_resumes_only_a_session_its_own_watcher_filed(
+    binary: Binary, harnesses: Harnesses
+) -> None:
+    session = Session(binary, env(harnesses))
+    first = start(session, "first question")
+    native = first["session"]
+    recorded(session, "h1", "1")
+    session.harness(command="send", child="h1", prompt="second question")
+    second = recorded(session, "h1", "2")
+    assert second["answer"] == "echo: second question"
+    run = turns(harnesses)[-1]
+    assert (
+        run["argv"][-2:] == ["--resume", native] and run["stdin"] == "second question"
+    )
+    assert run["env"]["VIBE_HOME"] == turns(harnesses)[0]["env"]["VIBE_HOME"]
+    unfiled = start(session, "no-commit")
+    assert unfiled["record"] is None and unfiled["session"]
+    before = len(turns(harnesses))
+    is_error, said = session.call("harness", command="send", child="h2", prompt="x")
+    assert is_error and "only after its own watcher filed a turn" in said, said
+    assert len(turns(harnesses)) == before
+    session.close()
+
+
+@pytest.mark.parametrize("words", ["no-commit", "changed-session", "unknown-model"])
+def test_a_turn_without_a_committed_answer_of_its_session_is_not_filed(
+    binary: Binary, harnesses: Harnesses, words: str
+) -> None:
+    session = Session(binary, env(harnesses))
+    done = start(session, words)
+    assert done["record"] is None, done
+    if words == "unknown-model":
+        assert done["state"] == "failed" and done["exit"] == 1
+        assert "Unknown model" in done["error"]
+    else:
+        assert "the harness did not complete it" in notes(done)
+        assert stored(binary.home, done["conversation"]) == []
+    session.close()
+
+
+def test_a_denied_tool_is_recorded_and_a_missing_key_says_how_to_sign_in(
+    binary: Binary, harnesses: Harnesses
+) -> None:
+    session = Session(binary, env(harnesses))
+    done = start(session, "denied")
+    conversation = recorded(session, "h1", "1")["conversation"]
+    [turn] = stored(binary.home, conversation)
+    assert any("tool_denied" in (m.get("content") or "") for m in turn["messages"])
+    assert any(e.get("status") == "failed" for e in done["events"])
+    missing = start(session, "no-key")
+    assert missing["state"] == "failed" and missing["exit"] == 1
+    assert missing["error"].startswith("Mistral Vibe has no API key")
+    session.close()
+
+
+@macos
+@pytest.mark.parametrize("mode", ["read-only", "write"])
+def test_the_child_writes_only_its_private_home(
+    binary: Binary, harnesses: Harnesses, mode: str
+) -> None:
+    own = binary.directory / ".vibe"
+    project = harnesses.work / ".vibe"
+    project.mkdir()
+    gemini = binary.directory / ".gemini" / "config"
+    gemini.mkdir(parents=True)
+    places = {
+        "private": "$VIBE_HOME/logs/probe.txt",
+        "own_config": str(own / "config.toml"),
+        "own_hooks": str(own / "hooks.toml"),
+        "project_vibe": str(project / "hooks.toml"),
+        "agy_config": str(gemini / "hooks.json"),
+        "work": str(harnesses.work / "probe.txt"),
+    }
+    session = Session(binary, env(harnesses, STANDIN_WRITES=json.dumps(places)))
+    done = start(session, "writes", mode=mode)
+    session.close()
+    assert done["state"] == "finished", done
+    [run] = turns(harnesses)
+    assert run["writes"] == {
+        "private": "written",
+        "own_config": "EPERM",
+        "own_hooks": "EPERM",
+        "project_vibe": "EPERM",
+        "agy_config": "EPERM",
+        "work": "written" if mode == "write" else "EPERM",
+    }
+    assert (own / "config.toml").read_text() == 'active_model = "mine"\n'

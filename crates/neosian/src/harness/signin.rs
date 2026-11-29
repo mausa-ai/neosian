@@ -18,6 +18,9 @@ use super::adapter::Agent;
 use super::events::{Event, head};
 use super::text::say;
 
+mod answers;
+use answers::{AGY_SIGNED_OUT, cursor_signed_out, cursor_turn_signed_out, vibe_turn_signed_out};
+
 /// The client's own status command, or None where the client has none
 /// that answers for a run: OpenCode's `opencode auth list` lists stored
 /// credentials, but a free model needs none and an environment variable
@@ -36,6 +39,10 @@ pub fn command(agent: Agent) -> Option<&'static [&'static str]> {
         // Cursor 2026.09.10-fd3934a: its model listing, which needs a usable
         // sign-in; its `status` says signed in with stale tokens (X5b).
         Agent::Cursor => Some(&["models"]),
+        // Antigravity 1.5.20: its model listing (a network call); Vibe has no
+        // status command, and a missing key shows in the turn (X6a).
+        Agent::Agy => Some(&["models"]),
+        Agent::Vibe => None,
     }
 }
 
@@ -103,6 +110,22 @@ pub fn classify(agent: Agent, code: Option<i32>, stdout: &str, stderr: &str) -> 
                 _ => unrecognized(code, stdout, stderr),
             }
         }
+        Agent::Agy => {
+            let said: Vec<&str> = stderr
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .collect();
+            let listed = stdout.lines().any(|line| line.split('\t').count() == 2);
+            if code == Some(0) && listed {
+                Status::SignedIn
+            } else if failed && stdout.trim().is_empty() && said == AGY_SIGNED_OUT {
+                Status::SignedOut
+            } else {
+                unrecognized(code, stdout, stderr)
+            }
+        }
+        Agent::Vibe => unrecognized(code, stdout, stderr),
         Agent::Cursor => {
             let listed = stdout.lines().map(str::trim).find(|l| !l.is_empty());
             if code == Some(0) && listed == Some("Available models") {
@@ -115,24 +138,6 @@ pub fn classify(agent: Agent, code: Option<i32>, stdout: &str, stderr: &str) -> 
         }
     }
 }
-
-/// Cursor's `models` without a usable sign-in: no credential at all
-/// (captured on a stale sign-in, record/x5b-2026-11-28/captures), or one
-/// refused as invalid or expired (its source). The command name in quotes
-/// is the one Cursor was invoked as.
-fn cursor_signed_out(stderr: &str) -> bool {
-    let said = stderr.trim();
-    let missing = said
-        .strip_prefix("Error: Authentication required. Run '")
-        .is_some_and(|rest| {
-            rest.ends_with(
-                " login', pass --api-key/--auth-token, or set CURSOR_API_KEY/CURSOR_AUTH_TOKEN.",
-            ) && !rest.contains('\n')
-        });
-    missing || said == CURSOR_EXPIRED
-}
-
-const CURSOR_EXPIRED: &str = "Authentication failed: your Cursor credentials or API key are invalid or expired.\nIf you set CURSOR_API_KEY, check that it is correct, or run `cursor-agent login` to re-authenticate.";
 
 /// An answer neosian does not recognise: a fixed sentence with its exit
 /// status, never any of what it printed, which may hold a secret.
@@ -182,6 +187,8 @@ pub fn instruction(agent: Agent) -> String {
         Agent::OpenCode => "signin_opencode",
         Agent::Pi => "signin_pi",
         Agent::Cursor => "signin_cursor",
+        Agent::Vibe => "signin_vibe",
+        Agent::Agy => "signin_agy",
     };
     say(key, &[])
 }
@@ -197,20 +204,10 @@ pub fn stderr_said(agent: Agent, code: i32, stderr: &str) -> bool {
     let said = |line: &str| match agent {
         Agent::Pi => line == PI_NO_KEY,
         Agent::Cursor => cursor_turn_signed_out(line),
+        Agent::Vibe => vibe_turn_signed_out(line),
         _ => false,
     };
     code == 1 && stderr.lines().map(str::trim).any(said)
-}
-
-/// Cursor's print mode without a usable sign-in: empty stdout, exit 1 and
-/// this line on stderr (captured, record/investigation-2026-11-28/streams/
-/// cursor-agent-auth-error.txt), with the command name it was invoked as.
-fn cursor_turn_signed_out(line: &str) -> bool {
-    line.strip_prefix("Error: Authentication required. Please run '")
-        .and_then(|rest| {
-            rest.strip_suffix(" login' first, or set CURSOR_API_KEY environment variable.")
-        })
-        .is_some_and(|name| !name.is_empty() && !name.contains(char::is_whitespace))
 }
 
 /// The turn failed because the client's sign-in failed.

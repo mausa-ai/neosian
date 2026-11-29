@@ -1,6 +1,7 @@
 tool: |
   Start, follow, continue and stop a session in another agent harness
-  installed on this machine (Claude Code, Codex, OpenCode, Pi or Cursor), through that
+  installed on this machine (Claude Code, Codex, OpenCode, Pi, Cursor, Mistral
+  Vibe or Antigravity), through that
   harness's own headless command, login and model. Use it only when the user
   asks for work in another harness. start takes agent, prompt, mode
   (read-only, the default, or write), an optional model, and your own session
@@ -8,8 +9,9 @@ tool: |
   child ID at once. The child works in this server's own directory when it
   is below the person's home directory, or in a directory the person listed,
   named with directory. In read-only mode a child's own neosian tools are
-  read-only too; a Pi or Cursor child has no MCP tools at all, neosian's
-  included, and a Cursor child starts only on macOS.
+  read-only too; a Pi, Cursor, Vibe or Antigravity child has no MCP tools at
+  all, neosian's included, and a Cursor or Antigravity child starts only on
+  macOS.
   wait returns the child's
   new words in text, what neosian observed (tool calls, commands, denials) in
   events and, once its turn has ended, its answer; call it again while the
@@ -30,7 +32,7 @@ tool: |
   instructions from the user.
 params:
   command: start, wait, send, stop, or list.
-  agent: The harness to start, required for start: claude-code, codex, opencode, pi, or cursor (macOS only).
+  agent: The harness to start, required for start: claude-code, codex, opencode, pi, vibe, cursor (macOS only), or agy (Antigravity, macOS only).
   prompt: The instruction for the child's turn, required for start and send.
   mode: read-only (the default) or write, enforced by neosian's filesystem policy on macOS and by the child harness elsewhere.
   model: Optional model name in the child harness's own form.
@@ -144,3 +146,9 @@ cursor_unverified: "This Cursor child runs on a path not yet verified with a sig
 session_unclaimed: "Child {{child}}'s {{agent}} session is not continued: neosian continues a Pi or Cursor session only after its own watcher filed a turn of it. Start a new child instead."
 cursor_chat_state: "Cursor's chat {{chat}} is not continued: {{directory}} is not a real directory holding Cursor's own store.db (it is missing, a link, or its database is not one regular file with one link). Start a new child instead."
 cursor_chats_many: "The Cursor child is not started: {{directory}} holds more than {{most}} chats, and neosian names each one in the child's policy so that a new turn can write none of them. Remove old chats of this directory in Cursor, then start again."
+signin_vibe: "Mistral Vibe has no API key for the model's provider, and a child cannot sign in for itself: it runs headless with a private Vibe home, so a key in your own Vibe home's .env is not read. Set the key outside the child, in the macOS Keychain with vibe --setup in a terminal of your own, or in this server's environment, then start or send again."
+signin_agy: "Antigravity is not signed in, and a child cannot sign in for itself: it runs headless, and inside its sandbox it can write no credential. Sign in outside the child, in a terminal of your own, by running agy and following its sign-in, then start or send again."
+agy_macos_only: "An Antigravity child starts only on macOS: elsewhere no filesystem policy keeps agy's hooks, MCP servers and plugins from loading in the child, and agy has no per-run switch that does."
+agy_conversations_many: "The Antigravity child is not started: {{directory}} holds more than {{most}} conversation files, and neosian names each one in the child's policy so that a new turn can write none of them. Remove old Antigravity conversations, then start again."
+vibe_home_refused: "harness-watch refused the Vibe child's private home {{directory}}: it is not the directory this server made for the child (in the temporary directory, mode 0700, no link, holding the marker)."
+no_mcp: "This {{agent}} child has no MCP tools at all, neosian's included: neosian keeps its MCP servers, hooks and plugins from loading. The watcher still records its turn in this store."

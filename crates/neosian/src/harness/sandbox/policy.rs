@@ -54,6 +54,8 @@ pub struct Inputs<'a> {
     pub var: &'a dyn Fn(&str) -> Option<OsString>,
     /// The session the turn starts or continues, which names Pi's state.
     pub session: Option<&'a str>,
+    /// A Vibe child's private home (X6a).
+    pub child_home: Option<&'a Path>,
 }
 
 /// The devices every process writes in normal use (the investigation's
@@ -159,7 +161,8 @@ pub fn build(inputs: &Inputs) -> Result<Policy, String> {
         .chain(DEVICE_PATTERNS.iter().map(|p| Rule::Pattern(p.to_string())))
         .collect();
     allow.push(Rule::Subpath(text(&private)?));
-    let own = state::rules(inputs.agent, &home, inputs.var, inputs.session, &directory)?;
+    let named = (inputs.session, inputs.child_home);
+    let own = state::rules(inputs.agent, &home, inputs.var, named, &directory)?;
     allow.extend(own.allow.iter().cloned());
     let mut roots = Vec::new();
     for root in state::roots(&home, inputs.var) {

@@ -40,6 +40,7 @@ impl Fixture {
             stores: &self.stores(),
             var,
             session: Some(SESSION),
+            child_home: Some(&self.path("vibe-home")),
         })
     }
 
@@ -273,6 +274,7 @@ fn a_link_is_followed_to_where_it_leads_or_refused_when_it_escapes() {
         stores: &store::Stores::default(),
         var: &unset,
         session: None,
+        child_home: None,
     })
     .unwrap();
     assert!(

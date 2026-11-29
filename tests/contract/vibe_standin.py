@@ -1,0 +1,143 @@
+"""A stand-in for Mistral Vibe 3.1.5's headless command (X6a): `vibe -p
+--output streaming --workdir D ...` with the prompt on stdin. It logs its
+argv, its stdin and the variables a child must or must not hold to the
+test's collector, keeps its session in `$VIBE_HOME` as Vibe does, and
+replays the literal lines of a live run (`fixtures/harness/vibe-read-turn.jsonl`,
+from record/investigation-2026-11-29/streams/vibe-stdin-turn1.jsonl without
+its hook notices; `vibe-denied-effect.json`, a denied write of the live
+read-only run), changing only the session and turn IDs, the prompt and the
+final answer, or adding or dropping whole lines.
+
+Words in the prompt choose a behavior: the read turn is the default;
+`denied` (a denied write before the answer), `no-commit` (the stream ends
+on the tool call), `changed-session` (the answer names another session),
+`unknown-model` and `no-key` (Vibe's captured failures, exit 1). Like
+Vibe, it leaves a read-only plugin package in its home.
+`sleep:N`, `writes` (benign writes to $STANDIN_WRITES, `$VIBE_HOME`
+expanded).
+"""
+
+from __future__ import annotations
+
+import errno
+import json
+import os
+import socket
+import sys
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+WATCHED = (
+    "NEOSIAN_HARNESS_CHILD",
+    "NEOSIAN_HARNESS_SESSION",
+    "NEOSIAN_HARNESS_PARENT",
+    "NEOSIAN_CLIENT_TOKEN",
+    "NEOSIAN_SERVE_TOKEN",
+    "VIBE_HOME",
+    "VIBE_ENABLE_MCP",
+    "VIBE_ENABLE_AUTO_UPDATE",
+    "VIBE_ENABLE_UPDATE_CHECKS",
+)
+KEYCHAIN = (
+    "Reading API keys from the macOS Keychain "
+    "(set them as environment variables to skip this)\n"
+)
+FAILURES = {
+    "unknown-model": "Error: Unknown model: no-such-alias-xyz. Available: "
+    "deepseek-v4-1-flash-1017, mistral-large-4-0, mistral-medium-latest\n",
+    "no-key": "Error: Missing MISTRAL_API_KEY environment variable for mistral "
+    "provider\n",
+}
+
+
+def log(entry: dict[str, Any]) -> None:
+    host, port = os.environ["STANDIN_LOG"].rsplit(":", 1)
+    line = {"dir": os.environ["STANDIN_DIR"], "entry": entry}
+    with socket.create_connection((host, int(port)), timeout=10) as connection:
+        connection.sendall((json.dumps(line) + "\n").encode())
+        connection.makefile("rb").readline()
+
+
+def flag(argv: list[str], name: str) -> str | None:
+    return argv[argv.index(name) + 1] if name in argv else None
+
+
+def writes(home: str) -> dict[str, str]:
+    results = {}
+    for name, path in json.loads(os.environ.get("STANDIN_WRITES", "{}")).items():
+        try:
+            Path(path.replace("$VIBE_HOME", home)).write_text("probe\n")
+            results[name] = "written"
+        except OSError as error:
+            results[name] = errno.errorcode.get(error.errno or 0, "error")
+    return results
+
+
+def fixture(name: str) -> list[dict[str, Any]]:
+    path = Path(os.environ["STANDIN_FIXTURES"]) / name
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def stream(session: str, prompt: str, words: list[str]) -> list[dict[str, Any]]:
+    turn = f"turn-{uuid.uuid4().hex}"
+    lines = fixture("vibe-read-turn.jsonl")
+    if "denied" in words:
+        lines.insert(3, fixture("vibe-denied-effect.json")[0])
+    for line in lines:
+        line["sessionId"] = session
+        line["turnId"] = turn
+    lines[0]["content"][0]["text"] = prompt
+    lines[-1]["content"][0]["text"] = f"echo: {prompt}"
+    if "no-commit" in words:
+        lines = lines[:3]
+    if "changed-session" in words:
+        lines[-1]["sessionId"] = str(uuid.uuid4())
+    return lines
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    env = {name: os.environ.get(name) for name in WATCHED}
+    prompt = sys.stdin.read().strip()
+    words = prompt.split()
+    entry: dict[str, Any] = {"program": "vibe", "argv": argv, "stdin": prompt}
+    entry |= {"pid": os.getpid(), "cwd": os.getcwd(), "env": env}
+    sys.stderr.write(KEYCHAIN)
+    for word, said in FAILURES.items():
+        if word in words:
+            log(entry)
+            sys.stderr.write(said)
+            return 1
+    home = os.environ["VIBE_HOME"]
+    session = flag(argv, "--resume") or str(uuid.uuid4())
+    journal = Path(home) / "logs" / "session" / "unified" / session
+    if "--resume" in argv and not journal.is_dir():
+        log(entry | {"resumed": False})
+        sys.stderr.write(f"Error: No session {session}\n")
+        return 1
+    journal.mkdir(parents=True, exist_ok=True)
+    # Vibe unpacks its bundled plugins read-only into its home (seen live).
+    package = Path(home) / "logs" / "session" / "plugins" / "packages" / "e4"
+    if not package.exists():
+        (package / "skills").mkdir(parents=True)
+        (package / "skills" / "SKILL.md").write_text("skill\n")
+        for place in (package / "skills", package):
+            place.chmod(0o555)
+    with (journal / "turns.jsonl").open("a") as handle:
+        handle.write(json.dumps({"prompt": prompt}) + "\n")
+    if "writes" in words:
+        entry["writes"] = writes(home)
+    log(entry | {"session": session})
+    for word in words:
+        if word.startswith("sleep:"):
+            time.sleep(float(word.split(":", 1)[1]))
+    for line in stream(session, prompt, words):
+        sys.stdout.write(json.dumps(line) + "\n")
+        sys.stdout.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

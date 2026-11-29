@@ -78,6 +78,7 @@ fn plan(root: &Path, resume: Option<&str>) -> Checked {
         nonce: "0123456789abcdef0123456789abcdef".to_string(),
         identity: None,
         program: None,
+        child_home: None,
     }
 }
 

@@ -48,6 +48,9 @@ pub struct WirePlan {
     /// The client executable the server resolved and probed (X4f Q5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program: Option<String>,
+    /// A Vibe child's private home, which the watcher checks again (X6a).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub child_home: Option<String>,
 }
 
 /// A plan whose every field was checked.
@@ -67,6 +70,7 @@ pub struct Checked {
     pub nonce: String,
     pub identity: Option<String>,
     pub program: Option<PathBuf>,
+    pub child_home: Option<PathBuf>,
 }
 
 /// An http(s) URL with no whitespace and no user information (#432): a
@@ -188,6 +192,12 @@ pub fn check(plan: WirePlan, home: Option<&Path>, listed: &[PathBuf]) -> Result<
     {
         return Err(bad("program"));
     }
+    let child_home = plan.child_home.map(PathBuf::from);
+    if child_home.as_ref().is_some_and(|home| !home.is_absolute())
+        || child_home.is_some() != (agent == Agent::Vibe)
+    {
+        return Err(bad("child_home"));
+    }
     let directory = Path::new(&plan.directory);
     if !directory.is_absolute() {
         return Err(bad("directory"));
@@ -209,6 +219,7 @@ pub fn check(plan: WirePlan, home: Option<&Path>, listed: &[PathBuf]) -> Result<
         nonce,
         identity: plan.identity,
         program,
+        child_home,
     })
 }
 

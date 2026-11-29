@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use super::events::Event;
-use super::{claude, codex, cursor, opencode, pi};
+use super::{agy, claude, codex, cursor, opencode, pi, vibe};
 
 mod check;
 pub(super) use check::executable;
@@ -21,17 +21,29 @@ pub enum Agent {
     ClaudeCode,
     Pi,
     Cursor,
+    Vibe,
+    Agy,
 }
 
 impl Agent {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 7] = [
         Self::OpenCode,
         Self::Codex,
         Self::ClaudeCode,
         Self::Pi,
         Self::Cursor,
+        Self::Vibe,
+        Self::Agy,
     ];
-    pub const NAMES: [&'static str; 5] = ["opencode", "codex", "claude-code", "pi", "cursor"];
+    pub const NAMES: [&'static str; 7] = [
+        "opencode",
+        "codex",
+        "claude-code",
+        "pi",
+        "cursor",
+        "vibe",
+        "agy",
+    ];
 
     pub fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|agent| agent.name() == name)
@@ -45,6 +57,17 @@ impl Agent {
             Self::ClaudeCode => "claude-code",
             Self::Pi => "pi",
             Self::Cursor => "cursor",
+            Self::Vibe => "vibe",
+            Self::Agy => "agy",
+        }
+    }
+
+    /// The bytes the harness reads on stdin for `prompt`: the prompt itself,
+    /// or for Antigravity one stream-json `user` line (X6a).
+    pub fn stdin(self, prompt: &[u8]) -> Vec<u8> {
+        match self {
+            Self::Agy => agy::stdin(prompt),
+            _ => prompt.to_vec(),
         }
     }
 
@@ -63,6 +86,8 @@ impl Agent {
             Self::ClaudeCode => "claude",
             Self::Pi => "pi",
             Self::Cursor => "cursor-agent",
+            Self::Vibe => "vibe",
+            Self::Agy => "agy",
         }
     }
 
@@ -77,6 +102,8 @@ impl Agent {
             Self::ClaudeCode => claude::read(&event),
             Self::Pi => pi::read(&event),
             Self::Cursor => cursor::read(&event),
+            Self::Vibe => vibe::read(&event),
+            Self::Agy => agy::read(&event),
         }
     }
 }
@@ -175,6 +202,8 @@ pub struct Request<'a> {
     /// Pi: its agent directory, the child's session directory and, to
     /// continue, the session's exact file (X5a).
     pub pi: Option<&'a pi::Paths>,
+    /// Vibe: the child's private Vibe home (X6a).
+    pub child_home: Option<&'a Path>,
 }
 
 /// One turn's command: argv[0] is the program, resolved by the caller.
@@ -192,6 +221,8 @@ pub enum Unplanned {
     PiState,
     /// A directory Cursor is given is not UTF-8.
     CursorPath,
+    /// A Vibe child's private home is missing or not UTF-8 (X6a).
+    VibeHome,
 }
 
 impl Unplanned {
@@ -202,6 +233,7 @@ impl Unplanned {
             Self::OpenCodeConfig => say("bad_opencode_config", &[]),
             Self::PiState => say("watch_bad_field", &[("field", "pi")]),
             Self::CursorPath => say("watch_bad_field", &[("field", "directory")]),
+            Self::VibeHome => say("watch_bad_field", &[("field", "child_home")]),
         }
     }
 }
@@ -217,6 +249,8 @@ pub fn plan(request: &Request) -> Result<Plan, Unplanned> {
         Agent::OpenCode => opencode::plan(request)?,
         Agent::Pi => pi::plan(request)?,
         Agent::Cursor => cursor::plan(request)?,
+        Agent::Vibe => vibe::plan(request)?,
+        Agent::Agy => agy::plan(request)?,
     };
     let directory = request.directory.display().to_string();
     plan.env

@@ -95,6 +95,25 @@ fn cursor_ready(child: &Child) -> Result<(), String> {
     Ok(())
 }
 
+/// A Vibe child's private home: made new at its first turn, kept after.
+fn vibe_home(child: &Child) -> Result<Option<std::path::PathBuf>, String> {
+    if child.agent != Agent::Vibe {
+        return Ok(None);
+    }
+    let made = if child.turns == 0 {
+        super::vibe::make(&child.id)
+    } else {
+        super::vibe::home(&child.id).canonicalize()
+    };
+    let error = |e: std::io::Error| {
+        say(
+            "spawn_failed",
+            &[("agent", "vibe"), ("error", &e.to_string())],
+        )
+    };
+    made.map(Some).map_err(error)
+}
+
 /// One headless run of the child's harness with `prompt` on its stdin.
 pub fn turn(
     registry: &Registry,
@@ -129,14 +148,18 @@ pub fn turn(
     // Admission before any client command runs: on macOS the turn's policy
     // is prepared here, and the client's metadata commands run under it with
     // the child's environment (X4e P4); the watcher prepares its own again.
-    // A Cursor chat is known only once Cursor announced it (X5b).
-    let known = child.agent != Agent::Cursor || child.session.is_some();
+    // A Cursor chat or agy conversation is known once announced (X5b, X6a).
+    let announced = matches!(child.agent, Agent::Cursor | Agent::Agy);
+    let known = !announced || child.session.is_some();
+    // A Vibe child's private home is made at its first turn (X6a).
+    let child_home = vibe_home(child).map_err(Outcome::fail)?;
     let admitted = super::sandbox::admit(
         child.agent,
         child.mode,
         &store,
         &child.directory,
         known.then_some(session.as_str()),
+        child_home.as_deref(),
     )
     .map_err(Outcome::fail)?;
     // One client executable for the status, the metadata and the turn, and
@@ -169,9 +192,12 @@ pub fn turn(
         Some(Status::Unknown(reason)) => notes.push(signin::unknown(child.agent, &reason)),
         Some(Status::SignedIn) | None => {}
     }
-    // A Pi or Cursor session is continued only after this child's own
-    // watcher filed a turn of it (X5b, X5d).
-    let stateful = matches!(child.agent, Agent::Pi | Agent::Cursor);
+    // A Pi, Cursor, Vibe or Antigravity session is continued only after
+    // this child's own watcher filed a turn of it (X5b, X5d, X6a).
+    let stateful = !matches!(
+        child.agent,
+        Agent::ClaudeCode | Agent::Codex | Agent::OpenCode
+    );
     if stateful && child.session.is_some() && !child.claimed {
         let said = [("child", child.id.as_str()), ("agent", child.agent.name())];
         return Err(Outcome::fail(say("session_unclaimed", &said)));
@@ -187,6 +213,9 @@ pub fn turn(
     if child.agent == Agent::Cursor {
         cursor_ready(child).map_err(Outcome::fail)?;
         notes.push(say("cursor_unverified", &[]));
+    }
+    if matches!(child.agent, Agent::Vibe | Agent::Agy) {
+        notes.push(say("no_mcp", &[("agent", child.agent.name())]));
     }
     if child.agent == Agent::Codex {
         // Checked here so `start` refuses; the watcher checks again.
@@ -214,6 +243,7 @@ pub fn turn(
         identity: registry.identity.clone(),
         home: super::selection::home().map(|home| home.display().to_string()),
         program: Some(program.display().to_string()),
+        child_home: child_home.map(|home| home.display().to_string()),
     };
     // A new session has no turns; a continued one is read now, so the
     // turns that land during this one can be told apart.

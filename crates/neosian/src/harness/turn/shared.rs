@@ -65,6 +65,7 @@ impl Shared {
                 self.text.push(&text);
                 self.last_text = Some(text);
             }
+            Event::Delta(text) => self.text.push(&text),
             Event::Answer(answer) => self.answer = Some(answer),
             Event::Observed(entry) => self.log.push(entry),
             Event::Failure(failure) if !self.signin => {

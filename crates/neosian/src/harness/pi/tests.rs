@@ -37,6 +37,7 @@ fn request<'a>(mode: Mode, resume: Option<&'a str>, pi: Option<&'a Paths>) -> Re
         codex_off: &[],
         confined: false,
         pi,
+        child_home: None,
     }
 }
 

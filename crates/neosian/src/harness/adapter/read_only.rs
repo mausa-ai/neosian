@@ -32,6 +32,7 @@ fn request<'a>(agent: Agent, mode: Mode, keys: &'a [CodexKey]) -> Request<'a> {
         codex_off: &[],
         confined: false,
         pi: None,
+        child_home: None,
     }
 }
 

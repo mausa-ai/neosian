@@ -131,6 +131,12 @@ mod tests {
             "session_unclaimed",
             "cursor_chat_state",
             "cursor_chats_many",
+            "signin_vibe",
+            "signin_agy",
+            "agy_macos_only",
+            "agy_conversations_many",
+            "vibe_home_refused",
+            "no_mcp",
             "cursor_unverified",
         ] {
             let sentence = say(key, &[]);

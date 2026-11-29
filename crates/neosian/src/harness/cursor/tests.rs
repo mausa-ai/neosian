@@ -27,6 +27,7 @@ fn request<'a>(mode: Mode, resume: Option<&'a str>, model: Option<&'a str>) -> R
         codex_off: &[],
         confined: true,
         pi: None,
+        child_home: None,
     }
 }
 

@@ -354,7 +354,7 @@ fn record_payload(
         let spool = Spool::new(&settings.spool);
         let landed = {
             let _held = spool.lock(session_id)?;
-            if super::readers::reads(&settings.agent) {
+            if super::readers::reads(&settings.agent, payload) {
                 let call = (session_id, &envelope.actor, event, payload);
                 super::readers::land(settings, &spool, call, None, err)?
             } else {
