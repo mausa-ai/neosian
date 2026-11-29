@@ -79,9 +79,12 @@ def until(check: Callable[[], object], what: str, seconds: float = 30.0) -> None
 
 
 def landers(home: Path) -> list[int]:
-    """The pids of `record-land --home HOME` processes alive now."""
+    """The pids of `record-land --home HOME` processes alive now. `-ww`
+    asks for the whole command line: without it `ps` cuts each row to
+    `COLUMNS`, which a Python built with GNU readline sets to 80 in the
+    environment its children inherit, and the home's path is then lost."""
     table = subprocess.run(
-        ["ps", "-A", "-o", "pid=,command="],
+        ["ps", "-A", "-ww", "-o", "pid=,command="],
         capture_output=True,
         text=True,
         check=True,
