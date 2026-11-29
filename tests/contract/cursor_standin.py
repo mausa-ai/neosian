@@ -33,6 +33,7 @@ import json
 import os
 import re
 import socket
+import sqlite3
 import sys
 import time
 import uuid
@@ -116,7 +117,28 @@ def probes(chat: Path) -> dict[str, str]:
     return results
 
 
-def stream(chat: str, prompt: str, words: list[str]) -> list[dict[str, Any]]:
+def history(store: Path, prompt: str) -> tuple[list[str], str | None]:
+    """The chat's earlier prompts, and this one kept, as Cursor keeps a chat:
+    in SQLite, whose rollback journal `store.db-journal` is made beside the
+    store (X7d). A write the policy refuses fails soft, as Cursor's does:
+    the turn goes on, and a later resume finds nothing of it."""
+    earlier: list[str] = []
+    try:
+        con = sqlite3.connect(store)
+        with contextlib.suppress(sqlite3.OperationalError):
+            earlier = [row[0] for row in con.execute("select prompt from turns")]
+        con.execute("create table if not exists turns (prompt text)")
+        con.execute("insert into turns values (?)", (prompt,))
+        con.commit()
+        con.close()
+    except sqlite3.Error as error:
+        return earlier, str(error)
+    return earlier, None
+
+
+def stream(
+    chat: str, prompt: str, words: list[str], earlier: list[str] | None = None
+) -> list[dict[str, Any]]:
     path = Path(os.environ["STANDIN_FIXTURES"]) / "cursor-read-turn.jsonl"
     text = path.read_text().replace("/workspace", os.getcwd())
     events = [json.loads(line) for line in text.splitlines()]
@@ -128,6 +150,9 @@ def stream(chat: str, prompt: str, words: list[str]) -> list[dict[str, Any]]:
             event["message"]["content"][0]["text"] = f"echo: {prompt}"
     result = events[-1]
     result["result"] = f"echo: {prompt}"
+    if earlier is not None:
+        # A resumed turn answers from what the chat kept.
+        result["result"] += f" (after: {' | '.join(earlier) or 'nothing'})"
     if "changed-chat" in words:
         result["session_id"] = str(uuid.uuid4())
     if "failed-result" in words:
@@ -207,20 +232,22 @@ def main() -> int:
         (folder / "store.db").touch()
     # A resumed chat is opened as it is: nothing is made for it.
     try:
-        with (folder / "store.db").open("r+") as handle:
-            handle.seek(0, os.SEEK_END)
-            handle.write(prompt + "\n")
+        with (folder / "store.db").open("r+"):
+            pass
     except OSError as error:
         log(entry | {"store": error.strerror})
         sys.stderr.write(f"Error: chat {chat} could not be opened\n")
         return 1
+    earlier, refused = history(folder / "store.db", prompt)
+    entry |= {"history": earlier, "store_error": refused}
     if "writes" in words:
         entry["probes"] = probes(folder)
     log(entry)
     for word in words:
         if word.startswith("sleep:"):
             time.sleep(float(word.split(":", 1)[1]))
-    for event in stream(chat, prompt, words):
+    resumed = earlier if "--resume" in argv else None
+    for event in stream(chat, prompt, words, resumed):
         emit(event)
     name = held.getsockname()
     held.close()

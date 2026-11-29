@@ -243,7 +243,7 @@ fn exit_line(shared: &mut Shared, nonce: &str, agent: Agent) {
     };
     let (kept, filed) = super::filing::taken(&text[..at], nonce);
     if signin::stderr_said(agent, code, &kept) {
-        shared.apply(signin::failed(agent), &mut None);
+        shared.apply(signin::failed_after(agent, &kept), &mut None);
     }
     shared.filed = filed;
     shared.stderr.replace(kept.trim_end());

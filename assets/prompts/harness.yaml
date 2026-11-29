@@ -42,6 +42,7 @@ params:
   seconds: How long wait may wait for the turn to end, from 0 to 30 seconds.
 running: "The turn is still running. Call harness wait with child {{child}} again, or stop it."
 ended: "The turn has ended. Call harness send with child {{child}} to continue this session, or stop it."
+ended_unfiled: "The turn has ended without anything of it filed, so there is no session to continue: stop child {{child}}, or start a new child once its error is fixed."
 stopped_note: "This child is stopped; its harness session stays in that harness's own store."
 recorded: "Recorded in this store as conversation {{conversation}}, turns {{turns}}: read one with recall_turn(n, conversation=\"{{conversation}}\")."
 not_recorded: "This turn is not recorded in this server's store yet; the turn's watcher records it when the harness completes it."
@@ -131,6 +132,7 @@ program_writable: "The child is not started: its client {{program}} lies where t
 store_busy: "the store did not answer within {{seconds}} seconds; another process may hold its lock"
 session_unchecked: "Child {{child}}'s harness session is not continued: neosian could not read whether another session holds it: {{error}}"
 signin_pi: "Pi has no usable sign-in for this model, and a child cannot sign in for itself: it runs headless, and inside its sandbox it can write no credential. Sign in outside the child, in a terminal of your own, with pi auth login and the model's provider, then start or send again."
+signin_pi_no_model: "Pi has no model it can use: no provider is configured in its agent directory, and a child cannot configure one for itself: it runs headless, and inside its sandbox it can write no credential. Outside the child, in a terminal of your own, run pi auth login for a provider (or configure a provider in Pi's models.json), then start again, naming one of that provider's models with model when Pi has no default."
 signin_invalid: "Pi answered that the model {{model}} is not valid (pi auth check), so the child is not started; name a model in Pi's own form, such as provider/id, or leave model out to use Pi's default."
 signin_no_model: "no model was named, and pi auth check needs one"
 signin_no_agent_dir: "Pi's agent directory is not below the home directory"

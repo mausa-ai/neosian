@@ -17,7 +17,7 @@ check` answers, ready (record/x7a-2026-11-29/probe) and signed out.
 Words in the prompt choose a behavior: a turn with one tool round is the
 default; `tool-error` (the tool's result is an error), `retry` (a failed
 attempt, two retries, then success), `unsettled` (no `agent_settled`),
-`length` (the last message stops at the output limit), `no-key`, `sleep:N`,
+`length` (the last message stops at the output limit), `no-key`, `keyless`, `sleep:N`,
 `leave` (a process left in the group), `writes` (benign writes to the paths
 in $STANDIN_WRITES, with `$SESSION_DIR` expanded). $STANDIN_AUTH chooses the `auth check` answer: `in`,
 `out` or `invalid`.
@@ -293,11 +293,14 @@ def main() -> int:
         entry["writes"] = writes(argv)
     if "leave" in words:
         entry["left"] = subprocess.Popen(["sleep", "300"]).pid
-    if "no-key" in words:
+    if "no-key" in words or "keyless" in words:
         session = flag(argv, "--session-id") or str(uuid.uuid4())
         header = {"type": "session", "version": 3, "id": session}
         emit(header | {"timestamp": "2026-11-28T21:09:13.378Z", "cwd": os.getcwd()})
-        sys.stderr.write(NO_KEY)
+        # `no-key` is the capture of a Pi with no provider at all; `keyless`
+        # keeps only its missing-key part, as for a provider without a key.
+        said = NO_KEY if "no-key" in words else NO_KEY[NO_KEY.index("No API key") :]
+        sys.stderr.write(said)
         log(entry)
         return 1
     lock = Path(flag(argv, "--agent-dir") or ".") / "auth.json.lock"

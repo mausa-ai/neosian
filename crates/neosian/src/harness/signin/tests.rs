@@ -222,3 +222,19 @@ fn pi_is_signed_out_only_on_its_captured_answer() {
     assert!(!stderr_said(Agent::Pi, 1, "Warning: No models available."));
     assert!(instruction(Agent::Pi).contains("pi auth login"));
 }
+
+/// X7d: a Pi with no provider at all is told to configure one; a Pi whose
+/// provider lacks a key is told to sign in.
+#[test]
+fn a_pi_with_no_provider_is_told_to_configure_one() {
+    let said = |event: Event| match event {
+        Event::SignIn(text) => text,
+        other => panic!("{other:?}"),
+    };
+    let none = said(failed_after(Agent::Pi, PI_NO_KEY_STDERR));
+    assert!(none.starts_with("Pi has no model it can use") && none.contains("pi auth login"));
+    let keyless = said(failed_after(Agent::Pi, PI_NO_KEY));
+    assert_eq!(keyless, instruction(Agent::Pi));
+    let cursor = said(failed_after(Agent::Cursor, PI_NO_KEY_STDERR));
+    assert_eq!(cursor, instruction(Agent::Cursor));
+}

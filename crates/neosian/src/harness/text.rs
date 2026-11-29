@@ -28,6 +28,7 @@ mod tests {
         for key in [
             "running",
             "ended",
+            "ended_unfiled",
             "stopped_note",
             "recorded",
             "not_recorded",
@@ -119,6 +120,7 @@ mod tests {
             "sandbox_home",
             "sandbox_state",
             "signin_pi",
+            "signin_pi_no_model",
             "signin_invalid",
             "signin_no_model",
             "signin_no_agent_dir",

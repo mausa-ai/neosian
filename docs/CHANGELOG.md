@@ -532,6 +532,14 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   unknown agent, and no neosian process runs `agy` with a prompt.
   Antigravity stays an ordinary client (its MCP registration and hooks),
   and its configuration and CLI state stay unwritable to every child.
+- **A Cursor child's follow-up keeps the first turn (X7d).** Cursor keeps a
+  chat in SQLite with a rollback journal, `store.db-journal`, which the
+  child's policy refused: the store stayed empty, and `send` resumed the
+  chat without its first turn. The journal is now allowed beside the
+  chat's store. A Pi child with no provider configured is told to
+  configure one (`pi auth login` or Pi's `models.json`) and to name a model;
+  and a turn that failed before anything of it was filed no longer offers
+  `send`, only stopping the child or starting a new one.
 - **Harness hardening after the X7 review (X7c).** A read-only child's
   neosian server is read-only itself: it opens every mount read-only, a
   profile's read-write mounts included, and refuses by name every tool

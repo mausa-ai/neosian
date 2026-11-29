@@ -227,12 +227,19 @@ def test_a_missing_key_gives_the_sign_in_instruction_before_or_during_a_turn(
     session = Session(binary, env(harnesses))
     # No model: no check runs, a fixed note says so, and the turn's captured
     # stderr gives the instruction.
+    # X7d: the capture is of a Pi with no provider at all, told to
+    # configure one; nothing was filed, so `send` is not offered.
     done = start(session, "no-key")
     assert done["state"] == "failed" and done["exit"] == 1, done
-    assert done["error"].startswith("Pi has no usable sign-in for this model")
-    assert "pi auth login" in done["error"] and "API key" not in done["error"]
+    assert done["error"].startswith("Pi has no model it can use"), done["error"]
+    assert "pi auth login" in done["error"] and "models.json" in done["error"]
     assert any("no model was named" in note for note in done["notes"])
+    assert "no session to continue" in done["notes"][-1], done["notes"]
     assert done["record"] is None and probes(harnesses) == []
+    keyless = session.harness(command="start", agent="pi", prompt="keyless")
+    missing = finished(session, keyless["child"])
+    assert missing["error"].startswith("Pi has no usable sign-in for this model")
+    assert "pi auth login" in missing["error"] and "API key" not in missing["error"]
     session.close()
     for answer, said in [("out", "Pi has no usable sign-in"), ("invalid", "not valid")]:
         session = Session(binary, env(harnesses, STANDIN_AUTH=answer))
@@ -241,7 +248,7 @@ def test_a_missing_key_gives_the_sign_in_instruction_before_or_during_a_turn(
         )
         assert is_error and said in refused, refused
         session.close()
-    assert len(turns(harnesses)) == 1
+    assert len(turns(harnesses)) == 2
 
 
 @pytest.mark.parametrize("words", ["unsettled", "length"])

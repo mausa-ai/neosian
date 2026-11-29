@@ -360,6 +360,9 @@ def test_a_turn_the_provider_did_not_complete_is_reported_not_made_up(
     done = finished(session, "h1")
     assert done["state"] == "failed" and done["record"] is None
     assert "the harness did not complete it" in notes(done)
+    # X7d: nothing was filed, so `send` is not offered.
+    assert "no session to continue" in notes(done)
+    assert "Call harness send" not in notes(done)
     native = done["session"] or started["session"]
     assert stored(binary.home, native) == []
     session.close()

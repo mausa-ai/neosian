@@ -139,8 +139,10 @@ def test_send_resumes_only_a_chat_its_own_watcher_filed(
     recorded(session, "h1", "1")
     session.harness(command="send", child="h1", prompt="second question")
     second = recorded(session, "h1", "2")
-    assert second["answer"] == "echo: second question"
+    # X7d: the resumed turn sees the first: the chat's store kept it.
+    assert second["answer"] == "echo: second question (after: first question)"
     run = turns(harnesses)[-1]
+    assert run["store_error"] is None and turns(harnesses)[0]["store_error"] is None
     assert run["argv"][-2:] == ["--resume", chat] and run["stdin"] == "second question"
     # A chat no longer Cursor's own is not resumed: gone, or a link to one.
     folder = chats_dir(harnesses) / chat

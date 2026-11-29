@@ -209,9 +209,24 @@ pub fn stderr_said(agent: Agent, code: i32, stderr: &str) -> bool {
     code == 1 && stderr.lines().map(str::trim).any(said)
 }
 
+/// Pi's warning before that line when no provider is configured at all, so
+/// no model exists to sign in for (same capture; seen again live, X7d).
+pub const PI_NO_MODELS: &str =
+    "Warning: No models available. Use /login to log into a provider via OAuth or API key. See:";
+
 /// The turn failed because the client's sign-in failed.
 pub fn failed(agent: Agent) -> Event {
     Event::SignIn(instruction(agent))
+}
+
+/// The same, from the turn's stderr: a Pi with no provider at all is told
+/// to configure one, not to sign in for a model it does not have (X7d).
+pub fn failed_after(agent: Agent, stderr: &str) -> Event {
+    let none = stderr.lines().any(|line| line.trim() == PI_NO_MODELS);
+    if agent == Agent::Pi && none {
+        return Event::SignIn(say("signin_pi_no_model", &[]));
+    }
+    failed(agent)
 }
 
 /// The note for a status neosian could not read; the turn starts anyway.

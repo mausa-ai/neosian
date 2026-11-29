@@ -238,9 +238,13 @@ pub fn child(memory: &Memory, naming: &Naming, child: &mut Child, view: View) ->
         child.agent,
         child.mode,
     ));
+    // `send` is offered only for a session something of which was filed:
+    // a turn that failed before that leaves nothing to continue (X7d).
+    let filed = child.claim();
     notes.push(match state {
         "running" | "starting" => say("running", &[("child", &child.id)]),
         "stopped" => say("stopped_note", &[]),
+        "failed" | "timed_out" if !filed => say("ended_unfiled", &[("child", &child.id)]),
         _ => say("ended", &[("child", &child.id)]),
     });
     out.insert("notes".into(), json!(notes));

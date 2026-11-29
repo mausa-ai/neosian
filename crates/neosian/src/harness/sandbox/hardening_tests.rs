@@ -189,6 +189,38 @@ fn a_client_where_the_child_may_write_is_writable_and_one_elsewhere_is_not() {
 }
 
 #[test]
+fn a_client_installed_in_its_own_home_beside_its_state_is_not_writable() {
+    // Codex's installer puts the program under ~/.codex/packages, beside
+    // the database files a pattern allows; the first real Codex child was
+    // refused for it. The pattern is matched, not only its literal start.
+    let fixture = Fixture::new("sandbox-program-home");
+    let policy = fixture.build(Agent::Codex, Mode::ReadOnly, &unset).unwrap();
+    let launch = Launch::Confined {
+        profile: policy.profile(),
+        policy: Box::new(policy),
+    };
+    let bin = fixture.path("home/.codex/packages/standalone/releases/1/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("codex"), "").unwrap();
+    assert!(!launch.writable(&bin.join("codex")), "beside its state");
+    let database = fixture.path("home/.codex/state_5.sqlite");
+    std::fs::write(&database, "").unwrap();
+    assert!(launch.writable(&database), "a file the pattern names");
+    std::fs::create_dir_all(fixture.path("home/.codex/sessions/bin")).unwrap();
+    let below = fixture.path("home/.codex/sessions/bin/codex");
+    std::fs::write(&below, "").unwrap();
+    assert!(launch.writable(&below), "below a state directory");
+    // A pattern that names a directory reaches what lies below it.
+    let rule = Rule::Pattern("^/a/chats/[^/]+$".into());
+    assert!(macos::covers(&rule, Path::new("/a/chats/one/bin/tool")));
+    assert!(!macos::covers(&rule, Path::new("/a/other/one/bin/tool")));
+    assert!(macos::covers(
+        &Rule::Pattern("^/a/(".into()),
+        Path::new("/a/x")
+    ));
+}
+
+#[test]
 fn the_probe_judges_a_linked_temporary_directory_where_it_lies() {
     // X4f Q10: TMPDIR is a link into the approved directory.
     let fixture = Fixture::new("sandbox-probe-link");

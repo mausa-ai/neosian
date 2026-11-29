@@ -73,8 +73,25 @@ pub fn covers(rule: &Rule, path: &Path) -> bool {
     match rule {
         Rule::Literal(literal) => path == Path::new(literal),
         Rule::Subpath(below) => path.starts_with(below),
-        Rule::Pattern(pattern) => path.starts_with(literal_dir(pattern)),
+        Rule::Pattern(pattern) => reaches(pattern, path),
     }
+}
+
+/// Whether a pattern reaches `path`: it names the path itself, or a
+/// directory above it that the child could then replace. A client's
+/// program can live in its own home beside the files a pattern allows
+/// (Codex's installer puts it under `~/.codex/packages`), so the pattern
+/// is matched, not only its literal start. A pattern this build cannot
+/// read, or a path that is not text, counts as reached.
+fn reaches(pattern: &str, path: &Path) -> bool {
+    let Ok(regex) = fancy_regex::Regex::new(pattern) else {
+        return path.starts_with(literal_dir(pattern));
+    };
+    path.ancestors().any(|place| {
+        place
+            .to_str()
+            .is_none_or(|text| regex.is_match(text).unwrap_or(true))
+    })
 }
 
 /// The directory a pattern's literal start names: `^/dev/fd/[0-9]+$` gives

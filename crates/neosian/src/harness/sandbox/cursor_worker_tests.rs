@@ -158,3 +158,43 @@ fn a_cursor_child_writes_its_worker_socket_and_a_resumed_chat_its_claim_lock() {
         Ok(Vec::new())
     );
 }
+
+/// X7d: Cursor keeps a chat in SQLite with a rollback journal beside the
+/// store; a first turn and a resumed one may write it, and nothing else of
+/// that name's kind.
+#[test]
+fn a_cursor_chat_may_write_its_stores_rollback_journal() {
+    let fixture = Fixture::new("cw-journal");
+    let chats = cursor::chats(&fixture.path("home/.cursor"), &fixture.path("home/work"));
+    for session in [None, Some(SESSION)] {
+        let policy = policy::build(&Inputs {
+            agent: Agent::Cursor,
+            mode: Mode::ReadOnly,
+            directory: &fixture.path("home/work"),
+            private: &fixture.private(),
+            home: &fixture.path("home"),
+            stores: &fixture.stores(),
+            var: &unset,
+            session,
+            child_home: None,
+            session_dir: None,
+            persist: &fixture.path("persist"),
+        })
+        .unwrap();
+        let allowed = |name: &str| {
+            let path = chats.join(SESSION).join(name);
+            policy.state.iter().any(|rule| match rule {
+                policy::Rule::Pattern(p) => fancy_regex::Regex::new(p)
+                    .unwrap()
+                    .is_match(path.to_str().unwrap())
+                    .unwrap(),
+                _ => false,
+            })
+        };
+        assert!(allowed("store.db-journal"), "{session:?}");
+        assert!(
+            allowed("store.db") && !allowed("store.db-other"),
+            "{session:?}"
+        );
+    }
+}

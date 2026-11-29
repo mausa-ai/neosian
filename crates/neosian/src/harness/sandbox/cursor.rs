@@ -7,7 +7,10 @@
 //!   else `~/.cursor`; the data root is `CURSOR_DATA_DIR`, else `~/.cursor`.
 //!   Both, and `~/.cursor`, are every child's denied roots.
 //! - A chat lives in `<config>/chats/<md5 of the workspace path>/<chat>/`,
-//!   with `store.db` in SQLite WAL mode (so `-wal` and `-shm`) and
+//!   with `store.db` in SQLite, which writes a rollback journal,
+//!   `store.db-journal`, beside it (seen live on 2026.11.22-e9042b2, X7d:
+//!   with the journal refused the store stayed empty and `--resume` started
+//!   without the first turn), or `-wal` and `-shm` in WAL mode, and
 //!   `meta.json`. A first turn's chat ID is Cursor's, so it may create a
 //!   chat directory of this workspace at that depth, but write none of the
 //!   chats there at launch, each denied by name (X5d); `send` names its
@@ -38,7 +41,8 @@ use super::policy::{Rule, escape, resolve, text};
 pub const CONFIG_VAR: &str = "CURSOR_CONFIG_DIR";
 pub const DATA_VAR: &str = "CURSOR_DATA_DIR";
 const TRUST: &str = ".workspace-trusted";
-const CHAT_FILES: &str = "(meta\\.json|store\\.db|store\\.db-wal|store\\.db-shm)";
+const CHAT_FILES: &str =
+    "(meta\\.json|store\\.db|store\\.db-journal|store\\.db-wal|store\\.db-shm)";
 /// Integration files below a config root, and directories.
 const USER_FILES: [&str; 2] = ["mcp.json", "hooks.json"];
 const USER_DIRS: [&str; 2] = ["plugins", "managed"];
