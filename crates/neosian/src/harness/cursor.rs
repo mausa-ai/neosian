@@ -1,6 +1,6 @@
-//! Cursor CLI's headless form (X5b), from the installed 2026.09.10-fd3934a
-//! (its help, its print-mode handler and `build-prompt.ts`; no turn has run
-//! here: the stored sign-in on the measuring machine is stale). `-p
+//! Cursor CLI's headless form (X5b), from the installed 2026.09.10-fd3934a's
+//! help and print-mode handler, run live as a child on 2026.11.22-e9042b2
+//! (X7a: read-only and write starts, a resumed chat). `-p
 //! --output-format stream-json` with the prompt on standard input only (with
 //! no positional prompt Cursor reads all of a non-terminal stdin, trimmed),
 //! complete assistant chunks (no `--stream-partial-output`), `--trust`, the
@@ -56,13 +56,19 @@ pub(super) fn text(value: Option<&Value>) -> Option<&str> {
     value.and_then(Value::as_str)
 }
 
-/// A tool call's one member: its kind (`readToolCall`, `shellToolCall`,
+/// A tool call's kind (`readToolCall`, `globToolCall`, `shellToolCall`,
 /// `mcpToolCall`, ...) and its value, with `args` and, once completed,
-/// `result` (the protobuf JSON form Cursor prints).
+/// `result` (the protobuf JSON form Cursor prints): the one member named
+/// `...ToolCall` holding an object. Cursor 2026.11.22 prints others beside
+/// it (`toolCallId`, `startedAtMs`, `completedAtMs`,
+/// `hookAdditionalContexts`; seen live, X7a).
 pub(super) fn tool(event: &Map<String, Value>) -> Option<(&str, &Map<String, Value>)> {
     let call = event.get("tool_call")?.as_object()?;
-    match call.iter().next() {
-        Some((kind, Value::Object(value))) if call.len() == 1 => Some((kind, value)),
+    let mut kinds = call
+        .iter()
+        .filter(|(name, value)| name.ends_with("ToolCall") && value.is_object());
+    match (kinds.next(), kinds.next()) {
+        (Some((kind, Value::Object(value))), None) => Some((kind, value)),
         _ => None,
     }
 }

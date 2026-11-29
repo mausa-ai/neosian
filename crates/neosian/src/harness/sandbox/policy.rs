@@ -168,7 +168,8 @@ pub fn build(inputs: &Inputs) -> Result<Policy, String> {
         .collect();
     allow.push(Rule::Subpath(text(&private)?));
     let named = (inputs.session, inputs.child_home, inputs.session_dir);
-    let own = state::rules(inputs.agent, &home, inputs.var, named, &directory)?;
+    let places = (directory.as_path(), private.as_path());
+    let own = state::rules(inputs.agent, &home, inputs.var, named, places)?;
     allow.extend(own.allow.iter().cloned());
     let mut roots = Vec::new();
     for root in state::roots(&home, inputs.var) {

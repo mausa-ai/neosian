@@ -162,9 +162,11 @@ pub fn turn(
     }
     if child.agent == Agent::Cursor {
         ready::cursor(child).map_err(Outcome::fail)?;
-        notes.push(say("cursor_unverified", &[]));
     }
-    if matches!(child.agent, Agent::Vibe | Agent::Agy | Agent::Muse) {
+    if matches!(
+        child.agent,
+        Agent::Cursor | Agent::Vibe | Agent::Agy | Agent::Muse
+    ) {
         notes.push(say("no_mcp", &[("agent", child.agent.name())]));
     }
     if child.agent == Agent::Codex {

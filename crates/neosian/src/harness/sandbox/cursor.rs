@@ -1,8 +1,7 @@
 //! Cursor's state and integrations for one child (X5b), from the installed
-//! 2026.09.10-fd3934a (`cursor-config/dist/paths.js`, `src/state/index.ts`,
-//! `workspace-paths.js`, the MCP, hook and plugin loaders, the workspace
-//! trust module). No signed-in turn has run here, so every path is the
-//! source's, none observed in a successful run.
+//! 2026.09.10-fd3934a's code (`paths.js`, `src/state/index.ts`, the loaders,
+//! the trust module), observed in live child turns on 2026.11.22-e9042b2
+//! (X7a): with every file below unreadable the turns completed.
 //!
 //! - The config root is `CURSOR_CONFIG_DIR`, else `$XDG_CONFIG_HOME/cursor`,
 //!   else `~/.cursor`; the data root is `CURSOR_DATA_DIR`, else `~/.cursor`.
@@ -181,22 +180,36 @@ pub fn chat_ready(
 pub fn rules(
     home: &Path,
     var: &dyn Fn(&str) -> Option<OsString>,
-    directory: &Path,
+    (directory, private): (&Path, &Path),
     chat: Option<&str>,
 ) -> Result<Rules, String> {
     let config = config_root(home, var)?;
     let data = data_root(home, var)?;
     let chats = chats(&config, directory);
     let shown = text(&chats)?;
+    let project = data.join("projects").join(slug(directory));
     let mut allow = vec![
         Rule::Literal(text(&config.join("chats"))?),
         Rule::Literal(shown.clone()),
-        Rule::Literal(text(&data.join("projects").join(slug(directory)))?),
+        Rule::Literal(text(&project)?),
     ];
+    // The local worker's socket and its directory (and `/tmp/.cursor`
+    // when Cursor falls back to it), nothing else there.
+    let worker = super::cursor_run::worker_dir(&data, private, directory);
+    let worker = resolve(&worker).unwrap_or(worker);
+    if worker != project {
+        allow.push(Rule::Literal(text(&worker)?));
+    }
+    let fallback = resolve(Path::new("/tmp/.cursor"));
+    if let Some(fallback) = fallback.filter(|f| worker.parent() == Some(f.as_path())) {
+        allow.push(Rule::Literal(text(&fallback)?));
+    }
+    allow.push(Rule::Literal(text(&worker.join("worker.sock"))?));
     let prefix = escape(&shown);
     let mut protect = Vec::new();
     match chat {
         Some(chat) => {
+            allow.extend(super::cursor_run::rules(&super::cursor_run::root(), chat)?);
             allow.push(Rule::Literal(format!("{shown}/{chat}")));
             let chat = escape(chat);
             allow.push(Rule::Pattern(format!("^{prefix}/{chat}/{CHAT_FILES}$")));

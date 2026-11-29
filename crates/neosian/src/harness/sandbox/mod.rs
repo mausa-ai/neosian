@@ -20,6 +20,7 @@ pub mod agy;
 #[cfg(test)]
 mod children_tests;
 pub mod cursor;
+mod cursor_run;
 #[cfg(test)]
 mod cursor_tests;
 #[cfg(test)]
@@ -28,6 +29,8 @@ mod hardening_tests;
 mod homes_tests;
 #[cfg(test)]
 mod launch_tests;
+#[cfg(test)]
+mod live_tests;
 mod macos;
 pub mod muse;
 pub mod pi;

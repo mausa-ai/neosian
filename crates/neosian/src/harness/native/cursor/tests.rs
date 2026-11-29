@@ -105,3 +105,25 @@ fn no_result_a_changed_chat_or_an_odd_call_never_completes() {
     early.remove(0);
     assert_eq!(read(&early).last(), Some(&Said::Failed), "no init");
 }
+
+#[test]
+fn a_live_turn_with_its_extra_tool_call_members_completes() {
+    // X7a: Cursor 2026.11.22-e9042b2's real stream (scrubbed): thinking
+    // events, and `toolCallId`, `startedAtMs`, `completedAtMs` and
+    // `hookAdditionalContexts` beside each call's kind.
+    let lines: Vec<Value> =
+        include_str!("../../../../../../tests/contract/fixtures/harness/cursor-read-turn.jsonl")
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+    let said = read(&lines);
+    let tools: Vec<&str> = said
+        .iter()
+        .filter_map(|s| match s {
+            Said::Tool { name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tools, ["globToolCall", "readToolCall"]);
+    assert!(said.contains(&Said::Answer("banana".into())) && said.contains(&Said::Completed));
+}

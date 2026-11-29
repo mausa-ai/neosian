@@ -1,17 +1,18 @@
-"""A stand-in for Pi 1.7.0's headless command (X5a): `pi -p --mode json`
-with the prompt on stdin, and `pi --agent-dir DIR auth check --json --model
-M`. It logs its argv, its stdin and the variables a child must or must not
-hold to the test's collector, writes its session file where Pi would, and
-prints a stream.
-
-Doc-derived: Pi had no provider on the machine this was built on, so no
-successful turn was captured. The successful streams follow Pi 1.7.0's
-installed `json.md` and `message-types.md` and the order its agent loop
-emits events in (`pi-agent-core/dist/agent-loop.js`, `agent-session.js`),
-and the session file its `SessionManager` writes. Captured: the session
+"""A stand-in for Pi 1.7.0's headless command (X5a, X7a): `pi -p --mode
+json` with the prompt on stdin, and `pi --agent-dir DIR auth check --json
+--model M`. It logs its argv, its stdin and the variables a child must or
+must not hold to the test's collector, writes its session file where Pi
+would, takes the lock Pi takes on its credential store to read it
+(`auth.json.lock` in the agent directory; refused, it ends with exit 1, as
+Pi does, seen live), and replays the literal lines of a live turn
+(`fixtures/harness/pi-read-turn.jsonl`, Pi 1.7.0 with a 2B Qwen behind
+llama.cpp, from record/x7a-2026-11-29/probe/pi-direct-turn.jsonl,
+scrubbed), changing only the session, the directory, the prompt and the
+final text, or one field of a whole line. The retries are doc-derived
+(`json.md`, the agent loop); no live turn retried. Captured: the session
 header's shape and the missing-key failure, `no-key`
-(record/investigation-2026-11-28/streams/pi-no-model.*), and the signed-out
-`auth check` answer.
+(record/investigation-2026-11-28/streams/pi-no-model.*), and the `auth
+check` answers, ready (record/x7a-2026-11-29/probe) and signed out.
 
 Words in the prompt choose a behavior: a turn with one tool round is the
 default; `tool-error` (the tool's result is an error), `retry` (a failed
@@ -54,7 +55,7 @@ Use /login to log into a provider via OAuth or API key. See:
   ~/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent/docs/models.md
 """
 AUTH = {
-    "in": ({"status": "ready", "provider": "anthropic"}, 0),
+    "in": ({"status": "ready", "provider": "local", "authType": "api_key"}, 0),
     "out": (
         {
             "status": "not_ready",
@@ -186,6 +187,36 @@ def tool_round(error: bool) -> list[dict[str, Any]]:
     ]
 
 
+def live(prompt: str, session: str, words: list[str]) -> list[dict[str, Any]]:
+    """The live turn, its prompt and final text replaced; `tool-error`,
+    `length` and `unsettled` change one field or drop one line."""
+    path = Path(os.environ["STANDIN_FIXTURES"]) / "pi-read-turn.jsonl"
+    text = path.read_text().replace("/workspace", os.getcwd())
+    answer = json.dumps(f"echo: {prompt}")
+    text = text.replace('"text": "banana"}', f'"text": {answer}}}')
+    text = text.replace('"delta": "banana"', f'"delta": {answer}')
+    if "length" in words:
+        text = text.replace('"stopReason": "stop"', '"stopReason": "length"')
+    if "tool-error" in words:
+        text = text.replace(
+            "banana split\\nsecond line\\n", "ENOENT: no such file, note.txt"
+        )
+    events = [json.loads(line) for line in text.splitlines()]
+    for event in events:
+        message = event.get("message") or {}
+        if event["type"] == "session":
+            event["id"] = session
+        if message.get("role") == "user":
+            message["content"][0]["text"] = prompt
+        if "tool-error" in words and event["type"] == "tool_execution_end":
+            event["isError"] = True
+        if "tool-error" in words and message.get("role") == "toolResult":
+            message["isError"] = True
+    if "unsettled" in words:
+        events = [event for event in events if event["type"] != "agent_settled"]
+    return [event for event in events if event["type"] != "session"]
+
+
 def stream(prompt: str, words: list[str]) -> list[dict[str, Any]]:
     user = {"role": "user", "content": prompt, "timestamp": int(time.time() * 1000)}
     events: list[dict[str, Any]] = [{"type": "agent_start"}, {"type": "turn_start"}]
@@ -269,13 +300,26 @@ def main() -> int:
         sys.stderr.write(NO_KEY)
         log(entry)
         return 1
+    lock = Path(flag(argv, "--agent-dir") or ".") / "auth.json.lock"
+    try:
+        lock.mkdir()
+        lock.rmdir()
+    except OSError as error:
+        log(entry | {"auth_lock": error.strerror})
+        sys.stderr.write(f"Credential store read failed for local: {error.strerror}\n")
+        return 1
     header = session_file(argv, prompt)
     log(entry)
     emit(header)
     for word in words:
         if word.startswith("sleep:"):
             time.sleep(float(word.split(":", 1)[1]))
-    for event in stream(prompt, words):
+    events = (
+        stream(prompt, words)
+        if "retry" in words
+        else live(prompt, str(header["id"]), words)
+    )
+    for event in events:
         emit(event)
     return 0
 

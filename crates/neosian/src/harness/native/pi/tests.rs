@@ -165,3 +165,31 @@ fn an_unsuccessful_or_contradicted_turn_does_not_complete() {
     after.push(assistant("later", "stop"));
     assert_eq!(read(&after).last(), Some(&Said::Completed));
 }
+
+#[test]
+fn a_live_turn_against_a_local_model_completes_with_its_tool_round() {
+    // X7a: Pi 1.7.0 with a 2B Qwen behind llama.cpp's OpenAI-compatible
+    // server (scrubbed): a system message first, thinking, one read.
+    let mut reader = Reader::default();
+    let said: Vec<Said> =
+        include_str!("../../../../../../tests/contract/fixtures/harness/pi-read-turn.jsonl")
+            .lines()
+            .flat_map(|line| {
+                reader.line(
+                    serde_json::from_str::<Value>(line)
+                        .unwrap()
+                        .as_object()
+                        .unwrap(),
+                )
+            })
+            .collect();
+    assert!(
+        said.iter()
+            .any(|s| matches!(s, Said::Call { name, .. } if name == "read"))
+    );
+    assert!(
+        said.iter()
+            .any(|s| matches!(s, Said::Result { ok: true, .. }))
+    );
+    assert_eq!(said.last(), Some(&Said::Completed), "{said:?}");
+}

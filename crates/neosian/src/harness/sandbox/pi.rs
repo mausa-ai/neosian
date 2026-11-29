@@ -11,6 +11,8 @@
 //! exact file, which must be the only one naming the session, a regular
 //! file with one link, whose header names the session and the child's
 //! directory: Pi would otherwise create a new session at an absent path.
+//! Pi also takes a lock on its credential store, `auth.json.lock`, to read
+//! it; that directory is the one other name it may make (X7a).
 
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read};
@@ -86,9 +88,21 @@ pub fn rules(
     session: Option<&str>,
 ) -> Result<Vec<Rule>, String> {
     let session = session.ok_or_else(|| outside(home))?;
-    Ok(vec![Rule::Subpath(text(&session_dir(
-        home, var, session,
-    )?)?)])
+    let own = Rule::Subpath(text(&session_dir(home, var, session)?)?);
+    Ok(vec![own, Rule::Literal(text(&auth_lock(home, var)?)?)])
+}
+
+/// The lock Pi takes on its credential store even to read it (X7a, seen
+/// live: "Credential store read failed ... EPERM ... mkdir
+/// '<agent>/auth.json.lock'"): a directory beside `auth.json`, named after
+/// the file it resolves to, made and removed again. The file itself stays
+/// unwritable.
+fn auth_lock(home: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Result<PathBuf, String> {
+    let file = state::root(Agent::Pi, home, var)?.join("auth.json");
+    let found = resolve(&file).unwrap_or(file);
+    let mut name = found.file_name().unwrap_or_default().to_os_string();
+    name.push(".lock");
+    Ok(found.with_file_name(name))
 }
 
 /// The paths a Pi turn runs with, made ready by the watcher: a new

@@ -1421,10 +1421,11 @@ the child, records the turn the child completes through `neosian record`, as
 a hook's turn, in the server's store, with a `- parent:` line naming the
 session that started it; the child's own hooks spool nothing for that
 session. Children never get the tool. A Pi child starts with no MCP at all
-(`--no-mcp`), so it has no neosian memory of its own; it is not yet
-verified with a real Pi provider. A Cursor child starts only on macOS, in
-a directory Cursor already trusts, with none of Cursor's MCP, hook or
-plugin files readable; it is not yet verified with a signed-in Cursor. A
+(`--no-mcp`), so it has no neosian memory of its own; it ran live with a
+local model through an OpenAI-compatible provider (hosted providers are
+not yet verified). A Cursor child starts only on macOS, in a directory
+Cursor already trusts, with none of Cursor's MCP, hook or plugin files
+readable; it ran live with a signed-in Cursor (2026-11-29). A
 Vibe child runs with a private Vibe home and MCP off; an Antigravity child,
 on macOS only, with none of agy's hook, MCP or plugin files readable; both
 ran live as children (2026-11-29). A Muse Code child runs with hooks off,

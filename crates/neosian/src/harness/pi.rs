@@ -7,8 +7,8 @@
 //! (`--no-mcp`), and the mode as Pi's own built-in tool allowlist. A new
 //! session is named with `--session-id`; a continued one is opened by its
 //! exact file with `--session`, since `--session-id` also creates a session
-//! it does not find. No successful Pi turn has run here yet: the stream's
-//! shapes are the documentation's.
+//! it does not find. Run live as a child with a local model behind an
+//! OpenAI-compatible provider (X7a): a start, a continued session, write.
 
 use std::path::{Path, PathBuf};
 

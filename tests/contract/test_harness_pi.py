@@ -34,6 +34,7 @@ from tests.contract.test_profile_capture import capture_profile
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the tool is absent on Windows")
 macos = pytest.mark.skipif(not CONFINED, reason="the common policy is macOS only")
 STANDIN = Path(__file__).with_name("pi_standin.py")
+FIXTURES = Path(__file__).with_name("fixtures") / "harness"
 MODEL = "anthropic/claude-sonnet-4-6"
 OFF = [
     "--no-approve",
@@ -46,6 +47,10 @@ OFF = [
 ]
 TOOLS = {"read-only": "read,grep,find,ls", "write": "read,bash,edit,write"}
 TOKENS = {"NEOSIAN_CLIENT_TOKEN": "t0ken", "NEOSIAN_SERVE_TOKEN": "client:x=t0ken"}
+
+
+def env(harnesses: Harnesses, **extra: str) -> dict[str, str]:
+    return harnesses.env(STANDIN_FIXTURES=str(FIXTURES), **extra)
 
 
 @pytest.fixture
@@ -89,7 +94,7 @@ def start(session: Session, prompt: str, **arguments: Any) -> Any:
 def test_both_modes_run_the_plan_record_once_and_hold_no_credential(
     binary: Binary, harnesses: Harnesses, mode: str
 ) -> None:
-    session = Session(binary, harnesses.env(**TOKENS))
+    session = Session(binary, env(harnesses, **TOKENS))
     prompt = "Read note.txt and remember its first word."
     done = start(session, prompt, mode=mode, model=MODEL)
     assert done["state"] == "finished", done
@@ -137,7 +142,7 @@ def test_both_modes_run_the_plan_record_once_and_hold_no_credential(
 def test_send_continues_the_exact_file_and_refuses_an_absent_ambiguous_or_replaced_one(
     binary: Binary, harnesses: Harnesses
 ) -> None:
-    session = Session(binary, harnesses.env())
+    session = Session(binary, env(harnesses))
     first = start(session, "first question")
     native = first["session"]
     recorded(session, "h1", "1")
@@ -183,7 +188,7 @@ def test_a_retry_is_recorded_once_it_settles_and_a_pause_records_nothing(
     bind(binary, "--root", str(binary.directory / "knowledge"))
     history = binary.directory / "history"
     bind(binary, "--root", str(history), "--capture", "local", source="history")
-    session = Session(binary, harnesses.env(NEOSIAN_PROFILE="portable"))
+    session = Session(binary, env(harnesses, NEOSIAN_PROFILE="portable"))
     done = start(session, "retry")
     assert done["state"] == "finished", done
     assert [e["attempt"] for e in done["events"] if e["kind"] == "retry"] == [1, 2]
@@ -203,7 +208,7 @@ def test_a_retry_is_recorded_once_it_settles_and_a_pause_records_nothing(
 def test_a_tool_error_is_recorded_with_its_result(
     binary: Binary, harnesses: Harnesses
 ) -> None:
-    session = Session(binary, harnesses.env())
+    session = Session(binary, env(harnesses))
     done = start(session, "tool-error")
     errors = [e for e in done["events"] if e["kind"] == "tool_error"]
     assert errors == [{"kind": "tool_error", "name": "read", "text": errors[0]["text"]}]
@@ -219,7 +224,7 @@ def test_a_tool_error_is_recorded_with_its_result(
 def test_a_missing_key_gives_the_sign_in_instruction_before_or_during_a_turn(
     binary: Binary, harnesses: Harnesses
 ) -> None:
-    session = Session(binary, harnesses.env())
+    session = Session(binary, env(harnesses))
     # No model: no check runs, a fixed note says so, and the turn's captured
     # stderr gives the instruction.
     done = start(session, "no-key")
@@ -230,7 +235,7 @@ def test_a_missing_key_gives_the_sign_in_instruction_before_or_during_a_turn(
     assert done["record"] is None and probes(harnesses) == []
     session.close()
     for answer, said in [("out", "Pi has no usable sign-in"), ("invalid", "not valid")]:
-        session = Session(binary, harnesses.env(STANDIN_AUTH=answer))
+        session = Session(binary, env(harnesses, STANDIN_AUTH=answer))
         is_error, refused = session.call(
             "harness", command="start", agent="pi", prompt="x", model=MODEL
         )
@@ -243,7 +248,7 @@ def test_a_missing_key_gives_the_sign_in_instruction_before_or_during_a_turn(
 def test_a_turn_that_never_settles_well_is_a_gap(
     binary: Binary, harnesses: Harnesses, words: str
 ) -> None:
-    session = Session(binary, harnesses.env())
+    session = Session(binary, env(harnesses))
     done = start(session, words)
     if words == "length":
         assert done["state"] == "failed" and "stop reason length" in done["error"]
@@ -263,7 +268,7 @@ def test_a_turn_that_never_settles_well_is_a_gap(
 def test_stop_and_exit_end_the_childs_processes(
     binary: Binary, harnesses: Harnesses
 ) -> None:
-    session = Session(binary, harnesses.env())
+    session = Session(binary, env(harnesses))
     session.harness(command="start", agent="pi", prompt="sleep:60")
     assert eventually(lambda: len(turns(harnesses)) == 1)
     run = turns(harnesses)[0]
@@ -299,14 +304,15 @@ def test_the_child_writes_only_its_session_directory_of_pis_state(
         "session": "$SESSION_DIR/probe.txt",
         "auth": str(agent / "auth.json"),
         "settings": str(agent / "settings.json"),
+        "settings_lock": str(agent / "settings.json.lock"),
         "extension": str(agent / "extensions" / "x.ts"),
         "other_session": str(other / "probe.txt"),
         "project_pi": str(harnesses.work / ".pi" / "settings.json"),
         "project_vibe": str(harnesses.work / ".vibe" / "hooks.toml"),
         "work": str(harnesses.work / "probe.txt"),
     }
-    env = harnesses.env(STANDIN_WRITES=json.dumps(places), **TOKENS)
-    session = Session(binary, env)
+    variables = env(harnesses, STANDIN_WRITES=json.dumps(places), **TOKENS)
+    session = Session(binary, variables)
     done = start(session, "writes", mode=mode)
     session.close()
     assert done["state"] == "finished", done
@@ -316,6 +322,7 @@ def test_the_child_writes_only_its_session_directory_of_pis_state(
         "session": "written",
         "auth": "EPERM",
         "settings": "EPERM",
+        "settings_lock": "EPERM",
         "extension": "EPERM",
         "other_session": "EPERM",
         "project_pi": "EPERM",

@@ -1,15 +1,17 @@
-"""A stand-in for Cursor CLI 2026.09.10-fd3934a's headless command (X5b):
-`cursor-agent -p --output-format stream-json ...` with the prompt on stdin,
-`cursor-agent models` and `cursor-agent status`. It logs its argv, its stdin
-and the variables a child must or must not hold to the test's collector,
-writes its chat store where Cursor would, and prints a stream.
-
-Source-derived: Cursor's stored sign-in on the machine this was built on is
-stale, so no turn was captured. The stream follows the installed print
-handler (`1186.index.js`): `system`/`init`, the user message, `tool_call`
-started and completed (the call in protobuf JSON form), complete assistant
-chunks, and `result` only on success; a failure goes to stderr with exit 1.
-Captured: the in-turn and `models` sign-in failures
+"""A stand-in for Cursor CLI 2026.11.22-e9042b2's headless command (X5b,
+X7a): `cursor-agent -p --output-format stream-json ...` with the prompt on
+stdin, `cursor-agent models` and `cursor-agent status`. It logs its argv,
+its stdin and the variables a child must or must not hold to the test's
+collector, writes its chat store where Cursor would, and replays the
+literal lines of a live run (`fixtures/harness/cursor-read-turn.jsonl`,
+from record/x7a-2026-11-29/probe/cursor-direct-readonly.jsonl, scrubbed,
+without the MCP lookup a child never has), changing only the chat ID, the
+prompt, the final text and the directory, or dropping or changing whole
+lines. Like Cursor, it starts its local worker's socket in the workspace's
+worker directory, and before resuming a chat it takes the chat's claim lock
+under /tmp/cursor-agent-persist-<uid>; either refused ends it with exit 1,
+as Cursor does (seen live). A failure goes to stderr with exit 1. Captured:
+the in-turn and `models` sign-in failures
 (record/investigation-2026-11-28/streams/cursor-agent-auth-error.txt and
 record/x5b-2026-11-28/captures), and that `status` calls a stale sign-in
 signed in.
@@ -24,10 +26,12 @@ default; `no-result`, `changed-chat` (the result names another chat),
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import hashlib
 import json
 import os
+import re
 import socket
 import sys
 import time
@@ -112,58 +116,55 @@ def probes(chat: Path) -> dict[str, str]:
 
 
 def stream(chat: str, prompt: str, words: list[str]) -> list[dict[str, Any]]:
-    def tool(subtype: str) -> dict[str, Any]:
-        call: dict[str, Any] = {"args": {"path": "note.txt", "limit": 0}}
-        if subtype == "completed":
-            content = {"content": "banana\nsecond line", "totalLines": 2}
-            call["result"] = {"success": content}
-        return {
-            "type": "tool_call",
-            "subtype": subtype,
-            "call_id": "toolu_01",
-            "tool_call": {"readToolCall": call},
-            "model_call_id": "m1",
-            "session_id": chat,
-            "timestamp_ms": int(time.time() * 1000),
-        }
-
-    def said(role: str, text: str) -> dict[str, Any]:
-        message = {"role": role, "content": [{"type": "text", "text": text}]}
-        return {"type": role, "message": message, "session_id": chat}
-
-    events = [
-        {
-            "type": "system",
-            "subtype": "init",
-            "apiKeySource": "login",
-            "cwd": os.getcwd(),
-            "session_id": chat,
-            "model": "Auto",
-            "permissionMode": "default",
-        },
-        said("user", prompt),
-        said("assistant", "Reading it."),
-        tool("started"),
-        tool("completed"),
-        said("assistant", f"echo: {prompt}"),
-    ]
-    result = {
-        "type": "result",
-        "subtype": "success",
-        "is_error": False,
-        "duration_ms": 9,
-        "duration_api_ms": 9,
-        "result": f"echo: {prompt}",
-        "session_id": chat,
-        "request_id": "r1",
-    }
+    path = Path(os.environ["STANDIN_FIXTURES"]) / "cursor-read-turn.jsonl"
+    text = path.read_text().replace("/workspace", os.getcwd())
+    events = [json.loads(line) for line in text.splitlines()]
+    for event in events:
+        event["session_id"] = chat
+        if event["type"] == "user":
+            event["message"]["content"][0]["text"] = prompt
+        if event["type"] == "assistant":
+            event["message"]["content"][0]["text"] = f"echo: {prompt}"
+    result = events[-1]
+    result["result"] = f"echo: {prompt}"
     if "changed-chat" in words:
         result["session_id"] = str(uuid.uuid4())
     if "failed-result" in words:
         result |= {"subtype": "error", "is_error": True}
-    if "no-result" not in words:
-        events.append(result)
+    if "no-result" in words:
+        events.pop()
     return events
+
+
+def worker(workspace: str) -> socket.socket:
+    """The local worker's socket, as Cursor 2026.11.22 makes it (paths.js):
+    `<slug>` below the first of `<data>/projects`, `<data>`, `$TMPDIR/.cursor`
+    of at most 83 characters, else `/tmp/.cursor`; shortened with a hash
+    past 91 characters."""
+    data = os.environ.get("CURSOR_DATA_DIR", "").strip() or str(Path.home() / ".cursor")
+    tmp = (os.environ.get("TMPDIR") or "/tmp").rstrip("/")
+    bases = [os.path.join(data, "projects"), data, os.path.join(tmp, ".cursor")]
+    base = next((b for b in bases if len(b) <= 83), "/tmp/.cursor")
+    slug = re.sub("-+", "-", re.sub("[^a-zA-Z0-9]", "-", workspace)).strip("-")
+    whole = os.path.join(base, slug)
+    if len(whole) > 91:
+        whole = f"{whole[:83]}-{hashlib.sha256(whole.encode()).hexdigest()[:7]}"
+    os.makedirs(whole, exist_ok=True)
+    held = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    held.bind(os.path.join(whole, "worker.sock"))
+    return held
+
+
+def claim(chat: str) -> None:
+    """The claim lock Cursor takes before resuming a chat, then drops."""
+    root = Path(f"/tmp/cursor-agent-persist-{os.getuid()}")
+    for place in (root, root / "claim-locks", root / "bindings"):
+        place.mkdir(mode=0o700, exist_ok=True)
+    lock = root / "claim-locks" / f"{chat.lower()}.lock"
+    lock.mkdir(mode=0o700)
+    (lock / "owner.json").write_text(json.dumps({"version": 1, "pid": os.getpid()}))
+    (lock / "owner.json").unlink()
+    lock.rmdir()
 
 
 def main() -> int:
@@ -188,6 +189,14 @@ def main() -> int:
         log(entry)
         sys.stderr.write(TURN_SIGNED_OUT)
         return 1
+    try:
+        held = worker(workspace)
+        if "--resume" in argv:
+            claim(chat)
+    except OSError as error:
+        log(entry | {"worker": error.strerror})
+        sys.stderr.write(f"Error: EPERM: {error.strerror}\n")
+        return 1
     folder = chat_dir(workspace, chat)
     if "--resume" not in argv:
         folder.mkdir(parents=True, exist_ok=True)
@@ -209,6 +218,13 @@ def main() -> int:
             time.sleep(float(word.split(":", 1)[1]))
     for event in stream(chat, prompt, words):
         emit(event)
+    name = held.getsockname()
+    held.close()
+    os.unlink(name)
+    # Unlike Cursor, which keeps them, leave nothing outside the test.
+    for place in (os.path.dirname(name), "/tmp/.cursor"):
+        with contextlib.suppress(OSError):
+            os.rmdir(place)
     return 0
 
 

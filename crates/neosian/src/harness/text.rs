@@ -139,7 +139,6 @@ mod tests {
             "no_mcp",
             "signin_muse",
             "muse_auth_file",
-            "cursor_unverified",
             "home_refused",
             "muse_session_dir",
             "agy_conversation_file",

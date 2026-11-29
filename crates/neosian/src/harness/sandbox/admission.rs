@@ -63,7 +63,11 @@ pub fn ready(
     let home = home?;
     match agent {
         Agent::Pi => pi::prepare(&home, &var, session, resume, directory).map(Some),
-        _ if resume => cursor::chat_ready(&home, &var, directory, session).map(|()| None),
+        _ if resume => {
+            // Cursor's persistent-session state, made outside the child (X7a).
+            super::cursor_run::ready(&super::cursor_run::root())?;
+            cursor::chat_ready(&home, &var, directory, session).map(|()| None)
+        }
         _ => Ok(None),
     }
 }

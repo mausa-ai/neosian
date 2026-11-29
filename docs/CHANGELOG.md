@@ -465,8 +465,14 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   once Pi settles it with a last message that stopped with `stop`, retries
   balanced first, and keeps an error result of a tool. Off macOS a Pi child
   loses the store credential variables and is refused when the store is
-  reached with a managed login. Not yet verified with a real provider: the
-  successful streams are from Pi's documentation.
+  reached with a managed login. Ran live (Pi 1.7.0, macOS) with a local
+  model through an OpenAI-compatible provider: recorded, linked, continued
+  from the exact session file, `write` refused outside the directory, an
+  unfinished turn not recorded; under the policy Pi may also make the lock
+  it takes on `auth.json` to read it (`auth.json.lock`), never the file. A
+  local provider needs a placeholder `apiKey` in `models.json`: with none,
+  Pi refuses the turn and `auth check` says `not_ready`. Hosted providers
+  and a refreshed sign-in are not yet verified.
 - **Cursor as a child, on macOS.** `agent="cursor"` starts Cursor CLI
   (measured 2026.09.10-fd3934a) with `cursor-agent -p --output-format
   stream-json --trust --workspace <directory> --sandbox disabled` and
@@ -491,8 +497,15 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   sign-in signed in; Cursor's in-turn authentication line gives the same
   instruction. The watcher files a turn only on a successful `result`
   under the chat the stream began with. Off macOS a Cursor child is
-  refused. Not yet verified with a signed-in Cursor: the streams and paths
-  are from Cursor's code, and the answers say so.
+  refused. Ran live with a signed-in Cursor (2026.11.22-e9042b2, macOS):
+  with every integration file unreadable, read-only and write turns and a
+  resumed chat were recorded and linked, read-only could not write, planted
+  project MCP and hook files never ran. The live run added two allowances:
+  the socket of Cursor's local worker (and its directory, as Cursor names
+  it), without which a print run does not start, and for `send` the chat's
+  claim lock in `/tmp/cursor-agent-persist-<uid>`, whose directories the
+  watcher makes first. The stream reader takes a tool call's kind beside
+  the other members 2026.11.22 prints.
 - **Mistral Vibe and Antigravity as children.** `agent="vibe"` (macOS and
   Linux) runs `vibe -p --output streaming --workdir <directory>` with the
   prompt on standard input, `--approval-policy ask --enabled-tools

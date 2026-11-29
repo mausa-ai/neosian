@@ -5,9 +5,11 @@ readable and no store credential; the watcher records a successful `result`
 from Cursor's own stream; `send` resumes only a chat the child's own watcher
 filed; `cursor-agent models`, never `status`, says whether Cursor is signed
 in. Off macOS a Cursor child is refused. The stand-in (`cursor_standin.py`)
-prints source-derived streams: Cursor's sign-in was stale when this was
-built. Every write lands inside pytest's temporary directory, whose fixture
-home holds the stand-in's Cursor directories."""
+replays the literal lines of a live Cursor 2026.11.22 run, starts its
+worker's socket and takes a resumed chat's claim lock as Cursor does (X7a).
+Every write lands inside pytest's temporary directory, whose fixture home
+holds the stand-in's Cursor directories, but Cursor's persistent-session
+state, which Cursor keeps in /tmp/cursor-agent-persist-<uid>."""
 
 from __future__ import annotations
 
@@ -28,6 +30,7 @@ from tests.contract.test_harness_recording import finished, notes, recorded, sto
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the tool is absent on Windows")
 macos = pytest.mark.skipif(not CONFINED, reason="a Cursor child starts only on macOS")
 STANDIN = Path(__file__).with_name("cursor_standin.py")
+FIXTURES = Path(__file__).with_name("fixtures") / "harness"
 TOKENS = {"NEOSIAN_CLIENT_TOKEN": "t0ken", "NEOSIAN_SERVE_TOKEN": "client:x=t0ken"}
 MODES = {"read-only": ["--mode", "ask"], "write": ["--force"]}
 
@@ -40,6 +43,10 @@ def harnesses(binary: Binary) -> Harnesses:
     path.chmod(0o755)
     found.enable()
     return found
+
+
+def env(harnesses: Harnesses, **extra: str) -> dict[str, str]:
+    return harnesses.env(STANDIN_FIXTURES=str(FIXTURES), **extra)
 
 
 def cursor_home(harnesses: Harnesses) -> Path:
@@ -82,12 +89,12 @@ def test_both_modes_run_the_plan_record_once_and_hold_no_credential(
     binary: Binary, harnesses: Harnesses, mode: str
 ) -> None:
     trust(harnesses)
-    session = Session(binary, harnesses.env(**TOKENS))
+    session = Session(binary, env(harnesses, **TOKENS))
     prompt = "Read note.txt and remember its first word."
     done = start(session, prompt, mode=mode)
     assert done["state"] == "finished", done
     assert done["answer"] == f"echo: {prompt}"
-    assert any("not yet verified with a signed-in Cursor" in n for n in done["notes"])
+    assert any("no MCP tools at all" in n for n in done["notes"])
     assert probes(harnesses) == [["models"]], "status is never asked"
     [run] = turns(harnesses)
     work = str(harnesses.work.resolve())
@@ -120,7 +127,7 @@ def test_send_resumes_only_a_chat_its_own_watcher_filed(
     binary: Binary, harnesses: Harnesses
 ) -> None:
     trust(harnesses)
-    session = Session(binary, harnesses.env())
+    session = Session(binary, env(harnesses))
     first = start(session, "first question")
     chat = first["session"]
     recorded(session, "h1", "1")
@@ -158,7 +165,7 @@ def test_a_turn_without_a_successful_result_of_its_chat_is_not_filed(
     binary: Binary, harnesses: Harnesses, words: str
 ) -> None:
     trust(harnesses)
-    session = Session(binary, harnesses.env())
+    session = Session(binary, env(harnesses))
     done = start(session, words)
     assert done["record"] is None, done
     assert "the harness did not complete it" in notes(done)
@@ -174,7 +181,7 @@ def test_a_stale_sign_in_is_signed_out_whatever_status_says(
     binary: Binary, harnesses: Harnesses
 ) -> None:
     trust(harnesses)
-    session = Session(binary, harnesses.env(STANDIN_AUTH="stale"))
+    session = Session(binary, env(harnesses, STANDIN_AUTH="stale"))
     is_error, said = session.call(
         "harness", command="start", agent="cursor", prompt="x"
     )
@@ -182,13 +189,13 @@ def test_a_stale_sign_in_is_signed_out_whatever_status_says(
     assert "cursor-agent login" in said and turns(harnesses) == []
     session.close()
     # Any other failure of the listing is unknown: the turn starts, noted.
-    session = Session(binary, harnesses.env(STANDIN_AUTH="network"))
+    session = Session(binary, env(harnesses, STANDIN_AUTH="network"))
     done = start(session, "listing failed")
     assert done["state"] == "finished"
     assert any("could not tell whether cursor is signed in" in n for n in done["notes"])
     session.close()
     # During a turn: empty stdout, exit 1 and Cursor's own line on stderr.
-    session = Session(binary, harnesses.env())
+    session = Session(binary, env(harnesses))
     failed = start(session, "auth-fail")
     assert failed["state"] == "failed" and failed["exit"] == 1, failed
     assert failed["error"].startswith("Cursor is not signed in")
@@ -199,7 +206,7 @@ def test_a_stale_sign_in_is_signed_out_whatever_status_says(
 def test_an_untrusted_workspace_is_refused_before_cursor_runs(
     binary: Binary, harnesses: Harnesses
 ) -> None:
-    session = Session(binary, harnesses.env())
+    session = Session(binary, env(harnesses))
     is_error, said = session.call(
         "harness", command="start", agent="cursor", prompt="x"
     )
@@ -238,12 +245,15 @@ def test_the_child_writes_its_chat_and_reads_no_integration(
     }
     reads = {name: str(path) for name, path in planted.items()}
     reads["hooks"] = str(home / "hooks.json")
-    env = harnesses.env(
-        STANDIN_WRITES=json.dumps(writes), STANDIN_READS=json.dumps(reads), **TOKENS
+    variables = env(
+        harnesses,
+        STANDIN_WRITES=json.dumps(writes),
+        STANDIN_READS=json.dumps(reads),
+        **TOKENS,
     )
     if mode == "write":
-        env["CURSOR_CONFIG_DIR"] = str(config)
-    session = Session(binary, env)
+        variables["CURSOR_CONFIG_DIR"] = str(config)
+    session = Session(binary, variables)
     done = start(session, "writes", mode=mode)
     session.close()
     assert done["state"] == "finished", done
@@ -269,7 +279,7 @@ def test_off_macos_a_cursor_child_is_refused(
     binary: Binary, harnesses: Harnesses
 ) -> None:
     trust(harnesses)
-    session = Session(binary, harnesses.env())
+    session = Session(binary, env(harnesses))
     is_error, said = session.call(
         "harness", command="start", agent="cursor", prompt="x"
     )

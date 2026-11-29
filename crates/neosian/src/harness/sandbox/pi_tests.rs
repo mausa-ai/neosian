@@ -100,7 +100,9 @@ fn a_pi_child_may_write_its_session_directory_and_nothing_else_of_pi() {
             "home/.pi/agent/sessions/neosian-harness/{SESSION}"
         ));
         let own = Rule::Subpath(text(&dir).unwrap());
-        assert!(policy.allow.contains(&own) && policy.state == [own.clone()]);
+        // And the lock Pi takes to read its credential store (X7a).
+        let lock = Rule::Literal(text(&fixture.path("home/.pi/agent/auth.json.lock")).unwrap());
+        assert!(policy.allow.contains(&own) && policy.state == [own.clone(), lock]);
         assert!(
             policy
                 .roots

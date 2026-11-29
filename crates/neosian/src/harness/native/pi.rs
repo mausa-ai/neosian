@@ -1,7 +1,7 @@
 //! Pi's JSON stream read for the record (X5a), with the state one turn
 //! needs. Pi 1.7.0's documentation (`json.md`) and its agent loop
-//! (`pi-agent-core/dist/agent-loop.js`) give the rules; no successful turn
-//! has run here yet:
+//! (`pi-agent-core/dist/agent-loop.js`) give the rules, which held for
+//! live turns with a local model (X7a):
 //!
 //! - The session header names the session; another header naming another
 //!   session contradicts the turn.

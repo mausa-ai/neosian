@@ -1,6 +1,7 @@
 //! Cursor's `stream-json` read for the record (X5b), with the state one
-//! turn needs. The rules come from the installed 2026.09.10-fd3934a print
-//! handler (no turn has run here):
+//! turn needs. The rules come from the 2026.09.10-fd3934a print handler and
+//! held for live 2026.11.22-e9042b2 turns (X7a; they also print `thinking`
+//! events, which carry the chat and are otherwise not read):
 //!
 //! - `system`/`init` names the chat; every later event carries the same
 //!   `session_id`, and one that names another contradicts the turn.
