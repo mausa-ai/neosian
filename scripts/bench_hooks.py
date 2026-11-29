@@ -44,7 +44,10 @@ from tests.contract.replay import harness  # noqa: E402
 from tests.contract.replay.corpus import MOUNTS, RECORD, SESSION  # noqa: E402
 
 PROJECT_NAME = "demo"
-from tests.contract import agy_payloads as agy  # noqa: E402
+from tests.contract import (  # noqa: E402
+    agy_payloads as agy,
+    vibe_payloads as vibe,
+)
 from tests.contract.replay.payloads import (  # noqa: E402
     prompt,
     session_start,
@@ -560,6 +563,96 @@ def _agy_cases(rust: Path, space: harness.Workspace) -> bool:
     return over
 
 
+VIBE_RECORD: Final = (
+    "record",
+    "--root",
+    "{home}",
+    "--spool",
+    "{spool}",
+    "--agent",
+    "vibe",
+)
+# A prior journal of the session past the journal cap: records of 8 KB.
+VIBE_PRIOR: Final = (4096, 8192)
+
+
+def _vibe_payload(event: str, home: Path, index: int = 0) -> dict[str, object]:
+    """A captured Vibe 3.1.5 callback, the session under `home`/.vibe."""
+    body: dict[str, object] = json.loads(
+        vibe.payload(event, home / ".vibe", Path("{project}"), index)
+    )
+    return body
+
+
+def _vibe_session(space: harness.Workspace, prior: bool) -> None:
+    """The captured session under the workspace's HOME: between the turns,
+    or during turn two with a long journal before it."""
+    vibe_home = space.home.parent / ".vibe"
+    shutil.rmtree(vibe_home, ignore_errors=True)
+    directory = vibe.session(vibe_home, "during-turn-2" if prior else "after-turn-1")
+    if prior:
+        count, size = VIBE_PRIOR
+        journal = directory / "journal" / "0000000000000036.jsonl"
+        earlier = "".join(
+            json.dumps(
+                {
+                    "type": "projection_delta",
+                    "sequence": n,
+                    "payload": {"delta": [], "pad": "p" * size},
+                }
+            )
+            + "\n"
+            for n in range(count)
+        )
+        journal.write_text(earlier + journal.read_text())
+
+
+def _vibe_cases(rust: Path, space: harness.Workspace) -> bool:
+    """Vibe's callbacks with the captured payloads: each measured run starts a
+    fresh turn, the callbacks before it unmeasured; the commit check again
+    over a journal past its cap, read back from the end to the turn."""
+    full = [str(rust), *(space.expand(a) for a in VIBE_RECORD)]
+    home = space.home.parent
+    over = False
+    for prior in (False, True):
+        _vibe_session(space, prior)
+        turn = 1 if prior else 0
+        before: dict[str, list[dict[str, object]]] = {
+            "pre_agent": [],
+            "post_tool": [_vibe_payload("pre_agent", home, turn)],
+            "notification": [
+                _vibe_payload("pre_agent", home, turn),
+                _vibe_payload("post_tool", home),
+                _vibe_payload("post_agent", home, turn),
+            ],
+            "session_start": [],
+        }
+        budgets = {
+            "pre_agent": 10.0,
+            "post_tool": 10.0,
+            "notification": 50.0,
+            "session_start": 50.0,
+        }
+        for event in ["notification"] if prior else list(budgets):
+
+            def fresh(
+                event: str = event, before: dict[str, list[dict[str, object]]] = before
+            ) -> None:
+                for name in (f"{vibe.NATIVE}.vibe", f"{vibe.NATIVE}.jsonl"):
+                    (space.spool / name).unlink(missing_ok=True)
+                for payload in before[event]:
+                    _one_shot(full, space.expand(json.dumps(payload)).encode(), space)
+
+            size = (VIBE_PRIOR[0] * VIBE_PRIOR[1]) >> 20
+            label = f"vibe {event}" + (
+                f" (commit), {size} MiB prior journal" if prior else ""
+            )
+            payload = _vibe_payload(event, home, turn)
+            ms = _measure(rust, label, VIBE_RECORD, payload, space, fresh)
+            over |= _row(label, ms, budgets[event])
+    return over
+
+
 def _records_cases(rust: Path, seeded: Path, user: str, proj: str) -> tuple[bool, Path]:
     """A home that keeps records: a Stop starts a lander (ruling E13)."""
     space = harness.workspace(
@@ -632,6 +725,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise RuntimeError(f"required benchmark verb missing: {argv_[0]}")
         print("Antigravity CLI (captured 1.5.15 payloads, a literal transcript)")
         failed |= _agy_cases(rust, spaces["rust"])
+        print("Mistral Vibe (captured 3.1.5 payloads and session store)")
+        failed |= _vibe_cases(rust, spaces["rust"])
         homes = [spaces["rust"].home]
         print(f"landers stopped: {_stop_landers(homes[0])}")
         for group in (_queue_cases, _records_cases):

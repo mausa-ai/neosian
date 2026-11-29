@@ -31,8 +31,10 @@ pub fn paused(dir: &Path, id: &str) -> io::Result<bool> {
 fn discard(dir: &Path, spool: &Spool, id: &str, key: &str) -> io::Result<()> {
     generation::retire(dir, id, key)?;
     spool.clear(id)?;
-    // An Antigravity turn's staged calls go with its span (`readers::agy`).
-    crate::store::fileio::remove_file(&dir.join(format!("{id}.agy")))?;
+    // A client reader's staged turn goes with its span (`readers`).
+    for staged in ["agy", "vibe"] {
+        crate::store::fileio::remove_file(&dir.join(format!("{id}.{staged}")))?;
+    }
     super::landing::queue::Queue::new(dir).discard_pending(id)?;
     finish(dir, id)?;
     let guard = dir.join(format!("{key}.policy"));

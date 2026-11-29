@@ -1,0 +1,32 @@
+[[hooks]]
+name = "neosian-session_start"
+type = "session_start"
+command = "__NEOSIAN_RECORD_COMMAND__"
+
+[[hooks]]
+name = "neosian-pre_agent"
+type = "pre_agent"
+match = "main"
+command = "__NEOSIAN_RECORD_COMMAND__"
+
+[[hooks]]
+name = "neosian-post_tool"
+type = "post_tool"
+command = "__NEOSIAN_RECORD_COMMAND__"
+
+[[hooks]]
+name = "neosian-post_agent"
+type = "post_agent"
+match = "main"
+command = "__NEOSIAN_RECORD_COMMAND__"
+
+[[hooks]]
+name = "neosian-notification"
+type = "notification"
+match = "re:turn_completed|turn_failed"
+command = "__NEOSIAN_RECORD_COMMAND__"
+
+[[hooks]]
+name = "neosian-session_end"
+type = "session_end"
+command = "__NEOSIAN_RECORD_COMMAND__"

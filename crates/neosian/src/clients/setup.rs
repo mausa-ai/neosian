@@ -127,9 +127,6 @@ fn install_pair(args: &Setup, context: &Context, client: &str) -> Value {
         let (mcp, hooks) = owned::pair(&target, &hook, context, &settings, args.write);
         let mut row = json!({"client": client, "label": target.label, "mcp": applied(mcp),
             "hooks": hooks.map(applied)});
-        if owned::memory_only(client) {
-            row["recording"] = json!(owned::RECORDING);
-        }
         if let Some(profile) = settings.profile {
             row["profile"] = profile;
             row["profile_support"] = settings::support(client);

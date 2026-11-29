@@ -87,7 +87,7 @@ pub fn document(path: &Path) -> Document {
     Document::Read(value)
 }
 
-fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     toml::Value::String(text.to_owned()).to_string()
 }
 
@@ -109,14 +109,14 @@ pub fn element(entry: &Value) -> String {
     )
 }
 
-fn refused(path: &Path, reason: String) -> Failure {
+pub(super) fn refused(path: &Path, reason: String) -> Failure {
     Failure::new(
         format!("{}: {reason}; refusing to rewrite it", path.display()),
         FIX,
     )
 }
 
-fn text(path: &Path) -> Result<Option<String>, Failure> {
+pub(super) fn text(path: &Path) -> Result<Option<String>, Failure> {
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),

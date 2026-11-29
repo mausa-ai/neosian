@@ -515,6 +515,34 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   `mcp get`, `mcp list` and the turn are separate processes, so a
   registration changed between them is not seen.
 
+### Mistral Vibe records its sessions
+
+- **Six owned hook elements.** `neosian setup --client vibe --write` and
+  `neosian record install --client vibe` add `[[hooks]]` elements named
+  `neosian-session_start`, `-pre_agent`, `-post_tool`, `-post_agent`,
+  `-notification` and `-session_end` to `$VIBE_HOME/hooks.toml`
+  (`.vibe/hooks.toml` at the project level), found by name like the MCP
+  element, `match = "main"` on the agent hooks and `strict` left off. Every
+  other line keeps its bytes; another program's element under one of those
+  names, another element running `neosian record` and a file that is not TOML
+  are refused; setup checks and puts back both halves together; a user
+  install removes only neosian's project elements; the refresh adds a missing
+  element. "Recording not yet available" is gone.
+- **A turn per committed turn.** The session is recorded as
+  `vibe:<session id>`. `pre_agent` files the prompt once per `turn_id`;
+  `post_tool` files each tool that ran with its output or error; `post_agent`
+  is kept as a candidate only. The turn closes with its committed answer from
+  the session's own directory (the current generation's checkpoint, else the
+  journal's committed assistant message and receipt for the turn, read back
+  at most 16 MiB, no link followed), looked at on `turn_completed`, on
+  `session_end` and at the next `pre_agent`, which drops a turn never shown
+  committed. Subagent callbacks are never recorded as a session.
+- **Startup context, confirmed live.** `session_start` answers with
+  `hook_specific_output.additional_context`; a headless canary on Vibe 3.1.5
+  reached the model, so Vibe's MCP server instructions now carry the memory
+  discipline alone, as for the other hooked clients. Payloads and the session
+  store are replayed captures; no live recorded walkthrough has run.
+
 ### Antigravity CLI records its sessions
 
 - **One owned hook group.** `neosian setup --client agy --write` and
@@ -552,9 +580,8 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   measured 3.1.5) at the user and the project level. Setup finds a client by
   its configuration directory (`~/.gemini/config`; `$VIBE_HOME` or
   `~/.vibe`), never by an executable on PATH, and `--at agy=DIR` or
-  `--at vibe=DIR` names another. Vibe's recording and session-start context
-  are not installed yet, and setup, status and the check say so (Antigravity's
-  are above).
+  `--at vibe=DIR` names another. Both clients' recording and startup context
+  are described above.
 - **One owned entry in each native file.** Antigravity gets
   `mcpServers.neosian` with `command`, `args` and `disabled: false` in
   `mcp_config.json`; Vibe gets one `[[mcp_servers]]` element named `neosian`

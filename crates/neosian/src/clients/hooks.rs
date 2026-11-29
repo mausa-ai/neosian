@@ -89,11 +89,11 @@ pub(super) fn remove(groups: &mut Vec<Value>) {
 }
 
 pub fn installed(target: &Target) -> Option<Vec<String>> {
-    if super::owned::memory_only(&target.client) {
-        return None;
-    }
     if target.client == "agy" {
         return super::agy_hooks::installed(target);
+    }
+    if target.client == "vibe" {
+        return super::vibe_hooks::installed(target);
     }
     if target.plugin {
         let text = fs::read_to_string(&target.path).ok()?;
@@ -251,6 +251,10 @@ pub fn install(target: &Target, context: &Context, settings: &Settings, write: b
     }
     if target.client == "agy" {
         return super::agy_hooks::install(target, context, &command, write)
+            .unwrap_or_else(|e| e.payload(target));
+    }
+    if target.client == "vibe" {
+        return super::vibe_hooks::install(target, context, &command, write)
             .unwrap_or_else(|e| e.payload(target));
     }
     perform(target, context, &argv, &command, write).unwrap_or_else(|e| e.payload(target))

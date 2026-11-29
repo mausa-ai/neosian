@@ -316,9 +316,9 @@ fn process(
         envelope.disposition = "capture_paused";
         return Ok(envelope);
     }
-    // Antigravity stages every tool call; its Stop filters what it files.
-    let agy = args.agent == "agy";
-    if record.is_none() && !agy {
+    // A client reader sees every call; it filters what it files.
+    let reader = super::readers::reads(&args.agent);
+    if record.is_none() && !reader {
         envelope.disposition = "excluded";
         return Ok(envelope);
     }
@@ -345,9 +345,9 @@ fn process(
     };
     // At its close the span's guard goes with its pause-fence marker.
     let landed = match &record {
-        _ if agy => {
+        _ if reader => {
             let call = (id.as_str(), &envelope.actor, event.as_str(), &payload);
-            super::readers::agy::land(&settings, &spool, call, Some(&policy), err)?
+            super::readers::land(&settings, &spool, call, Some(&policy), err)?
         }
         Some(record) => super::land::land(&settings, &spool, &id, &envelope.actor, &event, record)?,
         None => unreachable!("an excluded record returned above"),

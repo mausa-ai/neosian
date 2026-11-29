@@ -72,8 +72,9 @@ pub fn read(
         return Err("the hook named a transcript other than this session's own".into());
     }
     let checked = bounded::plain(home, &path)?;
-    let window = bounded::tail(&path, &checked, CAP, |line| {
-        step_index(line).is_some_and(|i| i <= user)
+    let window = bounded::tail(&path, &checked, CAP, |lines| {
+        let first = lines.split(|b| *b == b'\n').find(|l| !l.is_empty());
+        first.and_then(step_index).is_some_and(|i| i <= user)
     })?;
     turn(&window, user, prompt, calls)
 }

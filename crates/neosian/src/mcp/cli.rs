@@ -30,7 +30,9 @@ use crate::store::time::Stamp;
 pub const DEFAULT_ACTOR: &str = "mcp:stdio";
 /// The clients whose SessionStart hook prints the index, the note and
 /// "where we left off" (§33): their instructions carry the discipline alone.
-const HOOKED_CLIENTS: [&str; 5] = ["claude-code", "codex", "cursor", "muse-code", "pi"];
+/// Mistral Vibe joined once a live 3.1.5 canary showed its `session_start`
+/// context reaching the model; Antigravity's delivery waits for its own check.
+const HOOKED_CLIENTS: [&str; 6] = ["claude-code", "codex", "cursor", "muse-code", "pi", "vibe"];
 
 /// Serve neosian memory to MCP clients on stdio.
 #[derive(Args)]

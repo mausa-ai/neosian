@@ -62,18 +62,14 @@ def test_a_dry_run_changes_nothing_and_an_install_keeps_everything_else(
 
     preview = setup(machine, client, level)
     assert preview.returncode == 0, preview.stdout + preview.stderr
-    # Antigravity records since A1b (test_record_agy.py); Vibe not yet.
-    recording = "not yet available for " + LABELS[client] in preview.stdout
-    assert recording == (client == "vibe")
+    # Both record since A1b and A1c (test_record_agy.py, test_record_vibe.py).
+    assert "not yet available" not in preview.stdout
     assert homes(machine) == before
 
     first = setup(machine, client, level, "--write", "--json")
     assert first.returncode == 0, first.stdout + first.stderr
     row = json.loads(first.stdout)["clients"][0]
-    if client == "vibe":
-        assert row["hooks"] is None and row["recording"] == "not_yet_available"
-    else:
-        assert row["hooks"]["applied"] is True and "recording" not in row
+    assert row["hooks"]["applied"] is True and "recording" not in row
     assert row["mcp"]["applied"] is True
     entry = machine.entry(client, level)
     assert entry["args"][:3] == ["mcp", "--root", str(machine.binary.home)]
@@ -352,7 +348,7 @@ def test_a_credential_is_not_claimed_for_these_clients(
     assert not machine.file(client).exists()
 
 
-def test_status_and_the_check_report_memory_without_recording(binary: Binary) -> None:
+def test_status_and_the_check_report_memory_and_recording(binary: Binary) -> None:
     machine = host(binary)
     for client in CLIENTS:
         assert setup(machine, client, "user", "--write").returncode == 0
@@ -362,11 +358,11 @@ def test_status_and_the_check_report_memory_without_recording(binary: Binary) ->
         assert found[client]["mcp_registered"] is True
         assert found[client]["level"] == "user"
         assert found[client]["registrations"]["mcp"]["executable"]["matches_selected"]
-    assert found["vibe"]["recording"] == "not_yet_available"
-    assert found["agy"]["hooks_present"] is True and "recording" not in found["agy"]
+        assert found[client]["hooks_present"] is True
+        assert "recording" not in found[client]
     check = machine.run("setup", "--check", "--client", "agy", "--client", "vibe")
     assert check.returncode == 0, check.stdout + check.stderr
-    assert "hooks not yet available for this client" in check.stdout
+    assert "not yet available" not in check.stdout
 
 
 @pytest.mark.parametrize("client", CLIENTS)
@@ -409,8 +405,10 @@ def test_refresh_adds_only_a_missing_member_and_never_edits_a_project_file(
 ) -> None:
     machine = host(binary)
     user, project = plant(machine, "vibe", "user"), plant(machine, "vibe", "project")
-    for level in LEVELS:
-        assert setup(machine, "vibe", level, "--write").returncode == 0
+    assert setup(machine, "vibe", "user", "--write").returncode == 0
+    # The memory half alone at the project level: one recording level per client.
+    level = ("mcp", "install", "--client", "vibe", "--level", "project", "--write")
+    assert machine.run(*level).returncode == 0
     ours = '[[mcp_servers]]\nname = "neosian"\n'
     for path in (user, project):
         path.write_text(path.read_text().replace('transport = "stdio"\n', "", 1))

@@ -19,18 +19,10 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 
 pub const CLIENTS: [&str; 2] = ["agy", "vibe"];
-/// How setup, status and the check say that recording is not installed.
-pub const RECORDING: &str = "not_yet_available";
 
 /// Whether neosian edits this client's registration file directly.
 pub fn direct(client: &str) -> bool {
     CLIENTS.contains(&client)
-}
-
-/// Whether this release installs memory alone for this client: Mistral Vibe
-/// until its recording is built (Antigravity records since A1b).
-pub fn memory_only(client: &str) -> bool {
-    client == "vibe"
 }
 
 /// Run one install's writes; when one fails, put back what they wrote,
@@ -223,7 +215,7 @@ pub fn install(
 
 /// Setup's halves for a client whose files neosian edits itself: both are
 /// checked before either is written, and when the second fails the first is
-/// put back too. `None` for the hooks of a client that records nothing yet.
+/// put back too. `None` for hooks not tried because the registration failed.
 pub fn pair(
     target: &Target,
     hook: &Target,
@@ -231,10 +223,9 @@ pub fn pair(
     settings: &Settings,
     write: bool,
 ) -> (Value, Option<Value>) {
-    let records = !memory_only(&target.client);
     let check = |write: bool| {
         let mcp = mcp::install(target, context, settings, write);
-        let go = records && (!write || mcp["success"] == true);
+        let go = !write || mcp["success"] == true;
         (
             mcp,
             go.then(|| hooks::install(hook, context, settings, write)),

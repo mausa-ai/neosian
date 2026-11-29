@@ -37,4 +37,5 @@ pub mod status;
 pub mod statusline;
 pub mod targets;
 mod vibe;
+mod vibe_hooks;
 mod write_key;

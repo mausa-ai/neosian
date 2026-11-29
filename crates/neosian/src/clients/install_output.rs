@@ -15,10 +15,10 @@ fn note(target: &Target, record: bool) -> String {
         ("pi", false) if !user => "project level: trusted Pi workspace".into(),
         ("agy", true) if !user => "project level: this workspace's .agents/hooks.json".into(),
         ("agy", false) if !user => "project level: this workspace's .agents/mcp_config.json".into(),
-        ("vibe", _) if !user => {
-            "project level: this folder's .vibe/config.toml, read only once Vibe trusts the folder"
-                .into()
-        }
+        ("vibe", record) if !user => format!(
+            "project level: this folder's .vibe/{}, read only once Vibe trusts the folder",
+            if record { "hooks.toml" } else { "config.toml" }
+        ),
         ("claude-desktop", _) => "user level: every Claude Desktop conversation".into(),
         ("opencode", false) => format!(
             "{} (OpenCode reads opencode.json and opencode.jsonc and merges them, the .jsonc last)",
@@ -170,6 +170,9 @@ pub fn render(
             } else if target.client == "agy" {
                 let named = json!({super::agy_hooks::NAME: payload["hooks"]});
                 write!(out, "{}", files::pretty(&named))?;
+            } else if target.client == "vibe" {
+                let command = payload["command"].as_str().unwrap_or_default();
+                write!(out, "{}", super::vibe_hooks::shown(command))?;
             } else {
                 write!(
                     out,

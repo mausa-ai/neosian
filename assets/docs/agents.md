@@ -36,8 +36,7 @@ See `neosian docs login` for machine credentials and recording controls.
 Setup registers the executable running it, or the binary named by
 `--binary PATH`. The binary also provides the standalone `record
 install` and `mcp install` forms below. MCP installation also supports
-Claude Desktop, which has no recording hooks. Setup registers memory alone
-for Mistral Vibe; its recording is not available yet.
+Claude Desktop, which has no recording hooks.
 
 ```bash
 neosian setup --write                                             # select clients, once per machine
@@ -1265,7 +1264,9 @@ update. No live Antigravity walkthrough of recording has run yet.
 ## Mistral Vibe
 
 `neosian setup --client vibe --write` registers neosian's memory with
-Mistral Vibe (`vibe`, measured version 3.1.5). The user registration is one
+Mistral Vibe (`vibe`, measured version 3.1.5) and installs its recording
+hooks; both halves are checked before either is written, and when the second
+fails the first is put back. The user registration is one
 `[[mcp_servers]]` element in `$VIBE_HOME/config.toml` (`~/.vibe` by default)
 with `name = "neosian"`, `transport = "stdio"`, `command` and `args`.
 `--level project` writes the folder's `.vibe/config.toml`, which Vibe reads
@@ -1288,18 +1289,74 @@ rules above. Where both levels name `neosian`, Vibe uses the project's
 element in that folder. The refresh adds only a member the element lacks,
 such as `transport`, as a line under its header.
 
-Recording and session-start context are not installed yet. Vibe names the
-tools `mcp_neosian.<tool>` and finds them through `search_tool_functions`;
-headless `vibe -p` denies MCP calls unless the approval policy allows them
-(`--approval-policy auto-approve` or a tool permission). Credential-backed
-registrations are refused: Vibe 3.1.5 passes only HOME, LOGNAME, PATH,
-SHELL, TERM and USER to an MCP server, beside the element's own `env`
-table, and neosian never writes a credential there. `vibe mcp list` shows
-the element.
+The hooks are six `[[hooks]]` elements in `$VIBE_HOME/hooks.toml`
+(`.vibe/hooks.toml` with `--level project`, which Vibe also reads only in a
+trusted folder), named `neosian-session_start`, `neosian-pre_agent`,
+`neosian-post_tool`, `neosian-post_agent`, `neosian-notification` and
+`neosian-session_end`, each running the same `neosian record --agent vibe`
+line. `pre_agent` and `post_agent` carry `match = "main"`, so a subagent's
+turn does not run them; `notification` matches `turn_completed` and
+`turn_failed`. `strict` is left at its default, off, so a recorder that fails
+never blocks Vibe. The elements are found by name like the MCP element; every
+other line of the file keeps its bytes. Another program's element under one
+of these names, another element already running `neosian record`, and a file
+that is not TOML are refused before anything is written. One level per
+client, as for Antigravity; the refresh adds an element the file lacks, with
+the registered command word for word.
 
-How this is known: contracts with literal configuration files and a
-stand-in update, and Vibe 3.1.5's installed source for the command split
-and the environment. No live Vibe walkthrough has run yet.
+A session is recorded turn by turn as `vibe:<session id>`, in the project of
+the session's folder, where Vibe runs its hooks. `pre_agent` files the
+prompt once per `turn_id`. `post_tool` runs only for a tool whose body ran
+and is filed at once, once per `tool_call_id`, with `tool_output_text` (what
+the model saw) or `error: <tool_error>` for a failed call. `post_agent` gives
+only a candidate answer, which a later hook can reject, so it is kept and
+never filed. The turn closes when it is shown committed in the session's own
+directory, `$VIBE_HOME/logs/session/unified/<id>/`, which the payload's
+`transcript_path` must name: `CURRENT` names the generation; its
+`checkpoint.json` names the last finished turn with its output once Vibe has
+written the generation (at exit); until then the generation's journal
+segment holds, for the turn's own `turn/start` command, the turn's assistant
+message appended with `outcome: committed` and then `receipt_succeeded`. The
+answer filed is that committed message, never the candidate, so a rejected
+candidate followed by a retry records the retry's answer once. neosian looks
+at `notification` (`turn_completed`), at `session_end`, and at the next
+`pre_agent`, which closes a committed turn whose notification was lost and
+drops one never shown committed. No component below `VIBE_HOME` may be a
+symbolic link; the journal is read back from its end to the turn's
+reservation, at most 16 MiB, and every other file whole within 1 MiB.
+`meta.json`, the history chunks and older turns are never read. Profile
+consent, capture filters, pause, the destination, the keep limit, the queue
+and the lander apply as for every client, all checked before the session
+directory is read.
+
+What records nothing, said on stderr ("this Vibe turn is not recorded:
+..."): a turn never shown committed, a failed turn (`turn_failed`), a session
+directory elsewhere, linked or missing, a journal past the bound, and a
+subagent's callbacks (`parent_session_id` set), which are never recorded as a
+session of their own. Not recorded at all: denied or cancelled tool calls
+(no `post_tool`), and a resumed session's earlier turns: only turns whose
+`pre_agent` neosian saw are filed.
+
+`session_start` (startup, resume, clear and fork) answers with the memory
+index, the pending note and "where we left off" as
+`{"hook_specific_output": {"additional_context": "..."}}`, within the
+10,000-character budget; other callbacks answer nothing. A live headless
+canary on Vibe 3.1.5 (2026-11-29) showed such context reaching the model, so
+Vibe's server instructions carry the memory discipline alone, as for the
+other hooked clients. Vibe names the tools `mcp_neosian.<tool>` and finds
+them through `search_tool_functions`; headless `vibe -p` denies MCP calls
+unless your approval policy allows them (`--approval-policy auto-approve` or
+a tool permission), and neosian does not change that policy.
+Credential-backed registrations are refused: Vibe 3.1.5 passes only HOME,
+LOGNAME, PATH, SHELL, TERM and USER to an MCP server, beside the element's
+own `env` table, and neosian never writes a credential there. `vibe mcp
+list` shows the element.
+
+How this is known: the startup context delivery was confirmed live on Vibe
+3.1.5 with a canary; the hook payloads and the session store were captured
+in that run and are replayed through the binary in the contracts (variants
+for a failed tool call, a retried candidate and a subagent come from the
+documented payload shapes). No live recorded walkthrough has run yet.
 
 ## The client table
 
@@ -1318,7 +1375,7 @@ two project directories, each session in its own `proj:` scope.
 | Muse Code | ✓ user settings or shared project `.mcp.json` | ✓ walkthrough green 2026-09-22 (`muse exec`, 1.3.0); headless `muse exec` can stall on a shell approval no one can give, so a handoff leg says "no shell commands" | ✓ two projects, one user registration; authenticated managed hooks and MCP on the state process | ✓ `SessionStart`, plain stdout; prior turn recalled over MCP; continued and handed off for real 2026-10-03 (1.4.2) |
 | Pi | ✓ native MCP, direct tools (1.0.1) | ✓ print-mode walkthrough green 2026-10-03; extension commits at final settlement | ✓ two projects through one user registration and the state process; `PI_CODING_AGENT_DIR` honored | ✓ named system section, startup and compaction; Claude Code → Pi → Claude Code → Pi with all continuation links verified |
 | Antigravity CLI | contract only: `mcpServers.neosian` in `~/.gemini/config/mcp_config.json` or `.agents/mcp_config.json` (1.5.15) | contract only: one `neosian` hook group plus this turn's transcript window, replayed 1.5.15 captures; no live walkthrough yet | contract only: one user registration, the project from the payload's `cwd`; no live walkthrough yet | contract only: `SessionStart` `injectSteps` (delivery seen live in 1.5.15 with another hook) |
-| Mistral Vibe | contract only: a `[[mcp_servers]]` element in `$VIBE_HOME/config.toml` or a trusted `.vibe/config.toml` (3.1.5) | not yet | contract only: one user registration; no live walkthrough yet | not yet; the server's instructions carry the startup blocks |
+| Mistral Vibe | contract only: a `[[mcp_servers]]` element in `$VIBE_HOME/config.toml` or a trusted `.vibe/config.toml` (3.1.5) | contract only: six `neosian-*` hook elements, each turn closed by its committed record in the session store, replayed 3.1.5 captures; no live walkthrough yet | contract only: one user registration, the project from the session folder; no live walkthrough yet | ✓ `session_start` `additional_context`, confirmed with a live canary on 3.1.5 (2026-11-29) |
 
 ## Sessions in another harness
 

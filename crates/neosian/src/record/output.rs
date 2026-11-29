@@ -92,6 +92,11 @@ pub fn respond(
             let answer = json!({"additional_context": context});
             return writeln!(out, "{}", dumps_spaced(&answer, true, false));
         }
+        if agent == "vibe" {
+            // Vibe 3.1.5 gave this context to the model in a live headless canary.
+            let answer = json!({"hook_specific_output": {"additional_context": context}});
+            return writeln!(out, "{}", dumps_spaced(&answer, true, false));
+        }
         if agent == "agy" {
             // Antigravity 1.5.15 injected this step into the model's context live.
             let answer = json!({"injectSteps": [{"systemMessage": {"systemMessage": context}}]});

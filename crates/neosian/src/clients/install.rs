@@ -1,7 +1,7 @@
 //! Standalone installers: the same writers as setup, with their own argv and artifacts.
 
 use super::{
-    context::{Context, RECORDING, absolute, expand},
+    context::{CLIENTS, Context, absolute, expand},
     hooks, install_output, mcp,
     settings::{self, Settings},
     targets,
@@ -56,7 +56,7 @@ pub struct McpInstall {
 pub struct RecordInstall {
     #[command(flatten)]
     common: Common,
-    #[arg(long, value_parser = RECORDING)]
+    #[arg(long, value_parser = CLIENTS)]
     client: String,
     #[arg(long, default_value = "claude-code")]
     agent: String,

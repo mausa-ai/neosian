@@ -2,9 +2,9 @@
 //! named under the person's home; no component below the home may be a
 //! symbolic link, the file must be a regular file with one link, and the file
 //! opened must be the one checked. Reading starts at the end and goes back,
-//! doubling the window, until the first whole line in it is the one the
-//! caller looks for or the cap is reached: the work follows the size of the
-//! window asked for, never the length of the file's history.
+//! doubling the window, until its whole lines hold what the caller looks for
+//! or the cap is reached: the work follows the size of the window asked for,
+//! never the length of the file's history.
 
 use std::fs::{self, File, Metadata};
 use std::io::{Read, Seek, SeekFrom};
@@ -53,9 +53,9 @@ fn same(checked: &Metadata, opened: &Metadata) -> bool {
     opened.is_file() && checked.len() <= opened.len()
 }
 
-/// The last lines of the file, from the first whole line `reached` accepts
-/// (or the start of the file) to its end, at most `cap` bytes; `Err` when
-/// the window passes the cap or the file changed identity since `checked`.
+/// The last whole lines of the file, once `reached` accepts them (or from
+/// the start of the file), at most `cap` bytes; `Err` when the window passes
+/// the cap or the file changed identity since `checked`.
 pub fn tail(
     path: &Path,
     checked: &Metadata,
@@ -73,7 +73,7 @@ pub fn tail(
         let start = length.saturating_sub(size);
         if length - start > cap {
             return Err(format!(
-                "the turn passed the bound of {} MiB of transcript",
+                "the turn passed the bound of {} MiB read back from the end of its file",
                 cap >> 20
             ));
         }
@@ -90,10 +90,7 @@ pub fn tail(
                 .position(|b| *b == b'\n')
                 .map_or(window.len(), |i| i + 1)
         };
-        let first = window[from..]
-            .split(|b| *b == b'\n')
-            .find(|l| !l.is_empty());
-        if start == 0 || first.is_some_and(&mut reached) {
+        if start == 0 || reached(&window[from..]) {
             window.drain(..from);
             return Ok(window);
         }
@@ -115,9 +112,9 @@ mod tests {
         scratch.plant("a/file.jsonl", &lines);
         let checked = plain(home, &path).unwrap();
         let mut asked = 0;
-        let window = tail(&path, &checked, 1 << 20, |line| {
+        let window = tail(&path, &checked, 1 << 20, |lines| {
             asked += 1;
-            line <= b"00019000".as_slice()
+            lines.starts_with(b"0000") && lines[..8] <= *b"00019000".as_slice()
         })
         .unwrap();
         let text = String::from_utf8(window).unwrap();

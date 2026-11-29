@@ -29,8 +29,8 @@ runtime or model-provider account requirement. See `neosian docs migration`
 when upgrading from v1.
 
 Setup connects Claude Code, Codex, OpenCode, Muse Code, Pi and interactive
-Cursor through MCP and hooks, Antigravity CLI through MCP and hooks with
-its transcript, and Mistral Vibe through MCP alone for now. It registers the executable running it;
+Cursor through MCP and hooks, and Antigravity CLI and Mistral Vibe through
+MCP and hooks that read each turn back from the client's own files. It registers the executable running it;
 `--binary PATH` selects an explicit binary. Inspect its preview before
 `--write`; `--write --yes` connects all detected clients in scripts.
 `--at CLIENT=DIR` overrides a client directory for that invocation.

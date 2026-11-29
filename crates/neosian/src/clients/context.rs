@@ -17,17 +17,6 @@ pub const CLIENTS: [&str; 8] = [
     "agy",
     "vibe",
 ];
-/// The clients `record install` serves: Mistral Vibe registers its memory
-/// only in this release.
-pub const RECORDING: [&str; 7] = [
-    "claude-code",
-    "codex",
-    "opencode",
-    "muse-code",
-    "cursor",
-    "pi",
-    "agy",
-];
 
 pub struct Context {
     pub home: PathBuf,
