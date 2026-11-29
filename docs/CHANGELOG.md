@@ -8,7 +8,9 @@ phase close names the version.
 
 ## [Unreleased]
 
-This is the planned 3.0.0, a new major after 2.20.0. The MCP server is
+## [3.0.0] - 2026-11-29
+
+This is 3.0.0, a new major after 2.20.0. The MCP server is
 registered as `neosian`; turn records store, send, read and search a session
 as bounded records, on a FileStore after `neosian records enable` and on
 PostgreSQL with records extension 1 or 2; a login can bring a machine's
@@ -4481,7 +4483,10 @@ pre-release — pin it explicitly; the API stability promise rides v1.0.0.
 - Both entry points share one `_validate_run`, so neither can skip a
   guard.
 
-[Unreleased]: https://github.com/mausa-ai/neosian/compare/v2.18.0...HEAD
+[Unreleased]: https://github.com/mausa-ai/neosian/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/mausa-ai/neosian/compare/v2.20.0...v3.0.0
+[2.20.0]: https://github.com/mausa-ai/neosian/compare/v2.19.0...v2.20.0
+[2.19.0]: https://github.com/mausa-ai/neosian/compare/v2.18.0...v2.19.0
 [2.18.0]: https://github.com/mausa-ai/neosian/compare/v2.17.1...v2.18.0
 [2.12.0]: https://github.com/mausa-ai/neosian/compare/v2.11.1...v2.12.0
 [2.11.1]: https://github.com/mausa-ai/neosian/compare/v2.11.0...v2.11.1
