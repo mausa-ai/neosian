@@ -219,3 +219,18 @@ def serve(
             _, stderr = process.communicate(timeout=10)
         if log is not None:
             log.append(stderr.decode("utf-8", "replace"))
+
+
+def passed(connection: Any, stamp: str) -> None:
+    """Wait until the database's clock is past `stamp`. On Postgres a whole
+    turn carries the serving process's time and a sealed turn the
+    database's, so a case that orders a seal after an append holds only
+    once the database has caught up: one in a virtual machine can run
+    milliseconds behind its host. `connection` is a psycopg connection."""
+    question = "SELECT clock_timestamp() > %s::timestamptz"
+    deadline = time.monotonic() + 10
+    while not connection.execute(question, (stamp,)).fetchone()[0]:
+        assert (
+            time.monotonic() < deadline
+        ), "the database's clock is over ten seconds behind this machine's"
+        time.sleep(0.001)

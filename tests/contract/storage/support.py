@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 from urllib.error import HTTPError
@@ -24,6 +25,10 @@ class Storage:
     # Whether this run started the service itself (file or Postgres fixture).
     # Checks that depend on the deployment, not on the wire, run only then.
     local: bool = True
+    # Called with a whole turn's time before a record turn is sealed after
+    # it. The Postgres fixture waits for the database's clock; a service
+    # with one clock needs nothing.
+    between: Callable[[str], None] = lambda _: None
 
     @property
     def scope(self) -> str:

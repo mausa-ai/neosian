@@ -93,6 +93,7 @@ def corpus(storage: Storage) -> tuple[dict[str, Any], dict[str, Any]]:
         ],
     )
     first = storage.turns("read_turns")["turns"][0]
+    storage.between(first["created_at"])
     second = write(
         storage.server, storage.conversation, "d", PARTS, seal=True, actor="me"
     )

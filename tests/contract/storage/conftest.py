@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack
 from uuid import uuid4
 
@@ -11,7 +11,7 @@ import pytest
 
 from tests.contract.schema import OPENAPI, validate_schema
 from tests.contract.storage.support import Storage, refused
-from tests.contract.support import ROOT, Binary, Server, executable, serve
+from tests.contract.support import ROOT, Binary, Server, executable, passed, serve
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -146,12 +146,29 @@ def storage_profile(
     return capabilities, portable
 
 
+@pytest.fixture(scope="session")
+def between(pytestconfig: pytest.Config) -> Iterator[Callable[[str], None]]:
+    """The Postgres fixture stamps a whole turn in the server and a sealed
+    turn in the database: wait for the database before sealing after one."""
+    if pytestconfig.getoption("storage_backend") != "postgres":
+        yield lambda _: None
+        return
+    import psycopg
+
+    dsn = os.environ.get("NEOSIAN_TEST_POSTGRES_DSN", "")
+    with psycopg.connect(dsn, autocommit=True) as connection:
+        yield lambda stamp: passed(connection, stamp)
+
+
 @pytest.fixture
 def storage(
     endpoints: tuple[Server, Server],
     storage_profile: tuple[dict[str, object], bool],
     pytestconfig: pytest.Config,
+    between: Callable[[str], None],
 ) -> Storage:
     capabilities, portable = storage_profile
     local = pytestconfig.getoption("storage_backend") != "http"
-    return Storage(*endpoints, "contract-" + uuid4().hex, capabilities, portable, local)
+    return Storage(
+        *endpoints, "contract-" + uuid4().hex, capabilities, portable, local, between
+    )

@@ -46,7 +46,7 @@ from tests.contract.records.test_search_hits import (
     WHOLE,
     corpus,
 )
-from tests.contract.support import ADMIN, LIMITED, Binary
+from tests.contract.support import ADMIN, LIMITED, Binary, passed
 
 pytestmark = pytest.mark.postgres
 
@@ -65,8 +65,9 @@ def test_the_design_example_finds_the_failing_assertion(
 def test_both_orders_answer_the_literal_scores_and_bytes(
     database: Database, binary: Binary
 ) -> None:
-    with recording(database, binary) as (server, _, _):
-        first, second = corpus(server)
+    with recording(database, binary) as (server, connection, _):
+        # Turn 1 is stamped by the server and turn 2 by the database.
+        first, second = corpus(server, lambda stamp: passed(connection, stamp))
         newest = [
             hit(SESSION, second, PARTS[2], TERMS),
             hit(SESSION, second, PARTS[4], TERMS, name="deploy_cache"),
