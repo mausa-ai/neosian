@@ -70,7 +70,7 @@ const DEVICE_PATTERNS: [&str; 2] = ["^/dev/fd/[0-9]+$", "^/dev/ttys[0-9]+$"];
 /// Places in the child's directory that configure a harness or Git, so a
 /// `write` child cannot plant code that a later session runs. Listed in
 /// both modes; in `read-only` the directory is not writable anyway.
-const PROJECT_DIRS: [&str; 7] = [
+const PROJECT_DIRS: [&str; 8] = [
     ".git/hooks",
     ".claude",
     ".codex",
@@ -78,6 +78,7 @@ const PROJECT_DIRS: [&str; 7] = [
     ".agents",
     ".pi",
     ".cursor",
+    ".vibe",
 ];
 const PROJECT_FILES: [&str; 4] = [
     ".git/config",

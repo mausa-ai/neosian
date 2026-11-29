@@ -11,6 +11,7 @@ home holds the stand-in's Cursor directories."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -52,6 +53,12 @@ def trust(harnesses: Harnesses) -> None:
     place = cursor_home(harnesses) / "projects" / slug
     place.mkdir(parents=True)
     (place / ".workspace-trusted").write_text("{}\n")
+
+
+def chats_dir(harnesses: Harnesses) -> Path:
+    """The workspace's chats directory, as Cursor names it."""
+    work = str(harnesses.work.resolve()).encode()
+    return cursor_home(harnesses) / "chats" / hashlib.md5(work).hexdigest()
 
 
 def turns(harnesses: Harnesses) -> list[dict[str, Any]]:
@@ -122,6 +129,19 @@ def test_send_resumes_only_a_chat_its_own_watcher_filed(
     assert second["answer"] == "echo: second question"
     run = turns(harnesses)[-1]
     assert run["argv"][-2:] == ["--resume", chat] and run["stdin"] == "second question"
+    # A chat no longer Cursor's own is not resumed: gone, or a link to one.
+    folder = chats_dir(harnesses) / chat
+    kept = harnesses.binary.directory / "kept-chat"
+    folder.rename(kept)
+    before = len(turns(harnesses))
+    for state in ("absent", "link"):
+        if state == "link":
+            folder.symlink_to(kept)
+        is_error, said = session.call("harness", command="send", child="h1", prompt="x")
+        assert is_error and "is not a real directory" in said, (state, said)
+    assert len(turns(harnesses)) == before
+    folder.unlink()
+    kept.rename(folder)
     # A first turn that was not filed leaves its chat unclaimed.
     unfiled = start(session, "no-result")
     assert unfiled["record"] is None and unfiled["session"]
@@ -204,9 +224,13 @@ def test_the_child_writes_its_chat_and_reads_no_integration(
     for path in planted.values():
         path.write_text('{"mcpServers": {"x": {"command": "/bin/echo"}}}\n')
     (home / "hooks.json").write_text('{"version": 1, "hooks": {}}\n')
+    older = config / "chats" / chats_dir(harnesses).name / "older"
+    older.mkdir(parents=True)
+    (older / "store.db").write_text("the person's own chat\n")
     writes = {
         "chat": "$CHAT_DIR/store.db-wal",
         "chat_other": "$CHAT_DIR/probe.txt",
+        "existing_chat": str(older / "store.db"),
         "cli_config": str(config / "cli-config.json"),
         "mcp": str(home / "mcp.json"),
         "project_cursor": str(project / "rules.md"),
@@ -227,6 +251,7 @@ def test_the_child_writes_its_chat_and_reads_no_integration(
     assert run["probes"] == {
         "chat": "written",
         "chat_other": "EPERM",
+        "existing_chat": "EPERM",
         "cli_config": "EPERM",
         "mcp": "EPERM",
         "project_cursor": "EPERM",

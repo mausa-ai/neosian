@@ -128,7 +128,9 @@ mod tests {
             "signin_cursor",
             "cursor_macos_only",
             "cursor_untrusted",
-            "cursor_unclaimed",
+            "session_unclaimed",
+            "cursor_chat_state",
+            "cursor_chats_many",
             "cursor_unverified",
         ] {
             let sentence = say(key, &[]);

@@ -159,6 +159,10 @@ pub fn roots(home: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Vec<PathBuf
     // keeps configuration and data apart.
     found.extend(super::pi::moved(home, var));
     found.extend(super::cursor::roots(home, var));
+    // The ordinary clients whose hooks run outside any sandbox: Vibe's home
+    // and Antigravity's configuration (X5d).
+    found.push(placed("VIBE_HOME", "", ".vibe"));
+    found.push(home.join(".gemini/config"));
     found.iter().filter_map(|root| resolve(root)).collect()
 }
 
@@ -181,18 +185,18 @@ pub fn rules(
 ) -> Result<Rules, String> {
     let client = client(agent);
     let root = root(agent, home, var)?;
-    let (allow, hidden) = match agent {
-        Agent::Pi => (super::pi::rules(home, var, session)?, Vec::new()),
+    let (allow, protect, hidden) = match agent {
+        Agent::Pi => (super::pi::rules(home, var, session)?, vec![], vec![]),
         Agent::Cursor => {
             let own = super::cursor::rules(home, var, directory, session)?;
-            (own.allow, own.hidden)
+            (own.allow, own.protect, own.hidden)
         }
-        _ => (Vec::new(), Vec::new()),
+        _ => (vec![], vec![], vec![]),
     };
     if !allow.is_empty() {
         return Ok(Rules {
             allow,
-            protect: Vec::new(),
+            protect,
             hidden,
             tmp_var: None,
         });

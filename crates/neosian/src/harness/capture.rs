@@ -138,6 +138,8 @@ impl Capture {
         for said in said {
             self.take(said);
         }
+        // The stateful reader's own state counts toward the bound (X5d).
+        self.check();
     }
 
     fn take(&mut self, said: Said) {
@@ -150,10 +152,13 @@ impl Capture {
                 self.session.get_or_insert(session);
             }
             Said::Call { id, name, input } => {
+                // A call that cannot be kept would leave a round out: the
+                // turn is then not complete, never filed short (X5d).
                 if self.calls.len() == CALLS_KEPT
                     && let Some((id, name, input)) = self.calls.pop_front()
                 {
                     self.pending -= size(&id, &name, &input);
+                    self.failed = true;
                 }
                 // The whole call is held, its id and name too (X4f Q7).
                 self.pending += size(&id, &name, &input);
@@ -200,7 +205,9 @@ impl Capture {
     }
 
     fn check(&mut self) {
-        if self.spooled + self.text_bytes + self.pending + self.answer_bytes > self.turn_bytes {
+        let held = self.reader.as_ref().map_or(0, native::state::Reader::held);
+        let kept = self.spooled + self.text_bytes + self.pending + self.answer_bytes;
+        if kept + held > self.turn_bytes {
             self.release();
         }
     }
@@ -217,6 +224,7 @@ impl Capture {
         self.answer = None;
         self.answer_bytes = 0;
         self.spool = None;
+        self.reader = None;
     }
 
     /// One completed tool call, spooled as the PostToolUse payload the

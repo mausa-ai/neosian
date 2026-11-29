@@ -192,9 +192,9 @@ records the turn. Writes are refused unless the policy allows them:
 | path | `read-only` | `write` |
 |---|---|---|
 | the turn's private temporary directory (`TMPDIR`; `CLAUDE_CODE_TMPDIR` for Claude Code) | write | write |
-| the harness's own session state: Claude Code `~/.claude/projects`; Codex's databases, `sessions`, `cache`, `tmp` and the like in `~/.codex`; OpenCode's database, `log`, `snapshot` and `shell` in `~/.local/share/opencode`; Pi only the child's own session directory, `sessions/neosian-harness/<session>` in Pi's agent directory (or below `PI_CODING_AGENT_SESSION_DIR`); Cursor its chat, `meta.json`, `store.db`, `store.db-wal` and `store.db-shm` in `chats/<MD5 of the directory>/<chat>` of its configuration directory (on a first turn, whose chat Cursor names, any chat of that directory), and the creation of the directory's own folder in `projects` of its data directory, nothing in it | write | write |
+| the harness's own session state: Claude Code `~/.claude/projects`; Codex's databases, `sessions`, `cache`, `tmp` and the like in `~/.codex`; OpenCode's database, `log`, `snapshot` and `shell` in `~/.local/share/opencode`; Pi only the child's own session directory, `sessions/neosian-harness/<session>` in Pi's agent directory (or below `PI_CODING_AGENT_SESSION_DIR`); Cursor its chat, `meta.json`, `store.db`, `store.db-wal` and `store.db-shm` in `chats/<MD5 of the directory>/<chat>` of its configuration directory (on a first turn, whose chat Cursor names, a new chat of that directory: every chat there at launch is denied by name, at most 512, and a directory with more refuses the child), and the creation of the directory's own folder in `projects` of its data directory, nothing in it | write | write |
 | the child's directory | read | write |
-| in the directory: `.git/hooks`, `.git/config`, `.claude`, `.codex`, `.opencode`, `.agents`, `.pi`, `.cursor`, `.mcp.json`, `opencode.json`, `opencode.jsonc` | read | read |
+| in the directory: `.git/hooks`, `.git/config`, `.claude`, `.codex`, `.opencode`, `.agents`, `.pi`, `.cursor`, `.vibe`, `.mcp.json`, `opencode.json`, `opencode.jsonc` | read | read |
 | for a Cursor child, every MCP, hook and plugin file Cursor loads: `~/.cursor/mcp.json`, `hooks.json`, `plugins` and `managed` (and the same in a moved configuration directory), `/Library/Application Support/Cursor/hooks.json`, `~/.claude/settings.json` and `~/.claude/plugins`, and in the child's directory and every ancestor `.cursor/mcp.json`, `.cursor/hooks.json`, `.cursor/settings.json`, `.claude/settings.json` and `.claude/settings.local.json`, each also where a link leads | no read | no read |
 | the rest of Pi's agent directory (`PI_CODING_AGENT_DIR` or `~/.pi/agent`): `auth.json`, `models-store.json`, `models.json`, `settings.json`, `trust.json`, `mcp.json`, `mcp-auth.json`, `mcp.log`, extensions, packages, the install and every other session | read | read |
 | neosian's home and store, except data writes to the store's lock file (an existing regular file with one link), which its readers open for writing | read | read |
@@ -209,7 +209,10 @@ sign-in files there never become writable through an alias. Each client's
 own directory (`CLAUDE_CONFIG_DIR` or `~/.claude`, `CODEX_HOME` or
 `~/.codex`, OpenCode's data and configuration directories, Pi's agent
 directory and a moved Pi session directory, `~/.cursor` and Cursor's
-`CURSOR_CONFIG_DIR`, `$XDG_CONFIG_HOME/cursor` and `CURSOR_DATA_DIR`) stays
+`CURSOR_CONFIG_DIR`, `$XDG_CONFIG_HOME/cursor` and `CURSOR_DATA_DIR`, and
+the configuration of the clients whose hooks run outside any sandbox:
+Vibe's home, `VIBE_HOME` or `~/.vibe`, and Antigravity's `~/.gemini/config`)
+stays
 unwritable beyond those state entries even when it was moved inside the
 child's directory. Every
 path is resolved to its real location before the policy is written, so a
@@ -317,7 +320,7 @@ OpenCode's presets are unchanged.
 | Claude Code | `--setting-sources user`: no project or local settings, so no hooks or allow rules from the directory; `--strict-mcp-config` with one server, this neosian, started with every mount read-only, whose tools it may use; built-in tools Read, Grep and Glob only (`dontAsk`) | the person's normal configuration with `--permission-mode acceptEdits --permission-prompts none`: edits inside the directory are accepted, and so are Claude's own filesystem commands there; anything that would ask is denied, including paths outside the directory |
 | Codex | `-s read-only -c approval_policy="never"`: the operating system sandbox refuses every write by a command the model runs; every other configured MCP server is switched off for the run (one listed without a usable name, or with a name an override cannot address, makes `read-only` refuse to start), and so are Codex's apps (`--disable apps`); neosian's own stdio entry (`neosian-memory` or `neosian`) runs this neosian executable (never a wrapper the entry names) with every mount read-only; an entry over HTTP and the hosted `neosian-cloud` entry are switched off | `-s workspace-write -c approval_policy="never"`, with `/tmp` and `TMPDIR` excluded: commands may write inside the directory only |
 | OpenCode | `OPENCODE_DISABLE_PROJECT_CONFIG=1`: the `opencode.json` (agents, MCP commands) and `.opencode` plugins of the directory and its ancestors are not loaded; an agent that denies everything except read, glob, grep and list (`.env` files denied) | `OPENCODE_DISABLE_PROJECT_CONFIG=1` too, so nothing the child writes is loaded in its own session; the same agent plus edits, except to `opencode.json`, `opencode.jsonc` and anything under `.opencode`; `external_directory` denied |
-| Cursor (macOS only) | `cursor-agent -p --output-format stream-json --trust --workspace <directory> --sandbox disabled --mode ask`: Cursor's own read-only Q&A mode, its sandbox off because neosian's policy is the boundary, and no MCP server, hook or plugin, since none of their files can be read; `send` adds `--resume <chat>` for the chat the first turn announced and its watcher filed | the same with `--force` in place of `--mode ask`: Cursor runs commands without asking |
+| Cursor (macOS only) | `cursor-agent -p --output-format stream-json --trust --workspace <directory> --sandbox disabled --mode ask`: Cursor's own read-only Q&A mode, its sandbox off because neosian's policy is the boundary, and no MCP server, hook or plugin, since none of their files can be read; `send` adds `--resume <chat>` for the chat the first turn announced and its watcher filed, once neosian has checked that the chat is still a real directory holding one `store.db` with one link | the same with `--force` in place of `--mode ask`: Cursor runs commands without asking |
 | Pi | `pi -p --mode json --offline --agent-dir <agent directory> --session-dir <the child's session directory> --no-approve --no-extensions --no-mcp --no-skills --no-prompt-templates --no-themes --no-context-files --tools read,grep,find,ls`: no project files, extensions, skills, prompt templates, themes or context files, no MCP server at all (neosian's included), and Pi's built-in read, grep, find and ls only; a new session is named with `--session-id`, and `send` opens the session's exact file with `--session` | the same with `--tools read,bash,edit,write` |
 
 Under a portable profile the profile fixes the mounts, so a read-only child's
@@ -381,8 +384,10 @@ a note says so. A turn is recorded whole or not at all: one line of the
 harness's output past 8 MiB, or one turn's tool calls and answer past
 64 MiB, records nothing for that turn, and a note says so. Everything the
 watcher holds of the turn counts toward that bound (its tool calls, the
-words it keeps for the answer, and the inputs of tool calls whose results
-have not arrived), and once the bound is passed it lets go of all of it and
+words it keeps for the answer, the inputs of tool calls whose results have
+not arrived, and the call IDs it keeps to check a Pi or Cursor stream), and
+a turn with more than 256 calls waiting at once for their results is not
+recorded rather than recorded with one missing. Once the bound is passed it lets go of all of it and
 reads no more of the turn, while the output still reaches you. While the turn
 runs, the watcher keeps its tool calls in a temporary file that has no name
 in any directory, which goes with the watcher.
@@ -418,7 +423,9 @@ session it started or continued: when a harness announces a session that
 already existed in this store, the tool says so, records nothing into it and
 neither describes it as this child's record nor links it. Such a child is
 never continued: `send` refuses, whether the server or the watcher saw it
-first, so no follow-up turn reaches that conversation.
+first, so no follow-up turn reaches that conversation. A Pi or Cursor child's
+session is continued only after its own watcher filed a turn of it: when
+its first turn was not recorded, `send` refuses.
 
 With `session`, the watcher records the turn with `- parent: <your ID>` in
 its sessions document. Where that document lacks the line, the server writes

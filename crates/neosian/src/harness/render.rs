@@ -171,6 +171,17 @@ fn record(
             return Value::Null;
         }
     };
+    let parent = if ended { child.parent.as_deref() } else { None };
+    let linked = parent.map(|parent| link::link(memory, child.agent.name(), &conversation, parent));
+    // A lander writes the turn and then the parent line. When it lands between
+    // the two reads, the turn is read again, so an answer never says linked
+    // while it says the first turn is not yet readable.
+    let after = match &linked {
+        Some(Linked::Yes | Linked::Written) if after <= before => {
+            link::last_turn_bounded(&memory.store, &conversation).unwrap_or(after)
+        }
+        _ => after,
+    };
     let value = if after > before {
         let turns = if after == before + 1 {
             after.to_string()
@@ -193,22 +204,20 @@ fn record(
     if !ended {
         return value;
     }
-    let Some(parent) = child.parent.as_deref() else {
+    let (Some(parent), Some(linked)) = (parent, linked) else {
         notes.push(say("not_linked_session", &[]));
         return value;
     };
-    notes.push(
-        match link::link(memory, child.agent.name(), &conversation, parent) {
-            Linked::Yes => say("linked", &[("session", parent)]),
-            Linked::Written => say("link_written", &[("session", parent)]),
-            Linked::Absent if after > 0 => say("not_linked_mount", &[]),
-            Linked::Absent => say("not_linked_absent", &[]),
-            Linked::NoMount => say("not_linked_mount", &[]),
-            Linked::OtherAgent => say("not_linked_agent", &[]),
-            Linked::Retry => say("not_linked_retry", &[]),
-            Linked::Failed(error) => say("link_failed", &[("error", head(&error, ERROR_BYTES))]),
-        },
-    );
+    notes.push(match linked {
+        Linked::Yes => say("linked", &[("session", parent)]),
+        Linked::Written => say("link_written", &[("session", parent)]),
+        Linked::Absent if after > 0 => say("not_linked_mount", &[]),
+        Linked::Absent => say("not_linked_absent", &[]),
+        Linked::NoMount => say("not_linked_mount", &[]),
+        Linked::OtherAgent => say("not_linked_agent", &[]),
+        Linked::Retry => say("not_linked_retry", &[]),
+        Linked::Failed(error) => say("link_failed", &[("error", head(&error, ERROR_BYTES))]),
+    });
     value
 }
 

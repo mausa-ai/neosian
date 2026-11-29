@@ -78,16 +78,16 @@ fn pi_file(session: &str, directory: &std::path::Path) -> Result<(), String> {
     pi::session_file(&dir, session, directory).map(drop)
 }
 
-/// A Cursor child continues only a chat its own filed turn claimed, and
-/// starts only in a workspace Cursor already trusts: the policy keeps
+/// A Cursor child continues only a chat that is still Cursor's own (X5d),
+/// and starts only in a workspace Cursor already trusts: the policy keeps
 /// Cursor's trust marker unwritable, so `--trust` could not record it (X5b).
 fn cursor_ready(child: &Child) -> Result<(), String> {
-    if child.session.is_some() && !child.claimed {
-        return Err(say("cursor_unclaimed", &[("child", &child.id)]));
-    }
     let home = adapter::home().and_then(|home| home.canonicalize().ok());
     let home = home.ok_or_else(|| say("sandbox_home", &[]))?;
     let var = |name: &str| std::env::var_os(name);
+    if let Some(chat) = &child.session {
+        super::sandbox::cursor::chat_ready(&home, &var, &child.directory, chat)?;
+    }
     if !super::sandbox::cursor::trusted(&home, &var, &child.directory) {
         let shown = child.directory.display().to_string();
         return Err(say("cursor_untrusted", &[("directory", &shown)]));
@@ -168,6 +168,13 @@ pub fn turn(
         }
         Some(Status::Unknown(reason)) => notes.push(signin::unknown(child.agent, &reason)),
         Some(Status::SignedIn) | None => {}
+    }
+    // A Pi or Cursor session is continued only after this child's own
+    // watcher filed a turn of it (X5b, X5d).
+    let stateful = matches!(child.agent, Agent::Pi | Agent::Cursor);
+    if stateful && child.session.is_some() && !child.claimed {
+        let said = [("child", child.id.as_str()), ("agent", child.agent.name())];
+        return Err(Outcome::fail(say("session_unclaimed", &said)));
     }
     if child.agent == Agent::Pi {
         // A continued Pi session is its exact file; checked here so `send`

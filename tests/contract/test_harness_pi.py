@@ -252,6 +252,11 @@ def test_a_turn_that_never_settles_well_is_a_gap(
     assert done["record"] is None
     assert "the harness did not complete it" in notes(done)
     assert stored(binary.home, done["conversation"]) == []
+    # Its session file exists, but no filed turn claims it (X5d S8).
+    assert list(session_dir(harnesses, done["session"]).glob("*.jsonl"))
+    is_error, said = session.call("harness", command="send", child="h1", prompt="x")
+    assert is_error and "only after its own watcher filed a turn" in said, said
+    assert len(turns(harnesses)) == 1
     session.close()
 
 
@@ -283,7 +288,12 @@ def test_the_child_writes_only_its_session_directory_of_pis_state(
 ) -> None:
     agent = agent_dir(harnesses)
     other = agent / "sessions" / "neosian-harness" / "other"
-    for place in (other, harnesses.work / ".pi", agent / "extensions"):
+    for place in (
+        other,
+        harnesses.work / ".pi",
+        harnesses.work / ".vibe",
+        agent / "extensions",
+    ):
         place.mkdir(parents=True)
     places = {
         "session": "$SESSION_DIR/probe.txt",
@@ -292,6 +302,7 @@ def test_the_child_writes_only_its_session_directory_of_pis_state(
         "extension": str(agent / "extensions" / "x.ts"),
         "other_session": str(other / "probe.txt"),
         "project_pi": str(harnesses.work / ".pi" / "settings.json"),
+        "project_vibe": str(harnesses.work / ".vibe" / "hooks.toml"),
         "work": str(harnesses.work / "probe.txt"),
     }
     env = harnesses.env(STANDIN_WRITES=json.dumps(places), **TOKENS)
@@ -308,6 +319,7 @@ def test_the_child_writes_only_its_session_directory_of_pis_state(
         "extension": "EPERM",
         "other_session": "EPERM",
         "project_pi": "EPERM",
+        "project_vibe": "EPERM",
         "work": work,
     }
     assert (agent / "auth.json").read_text() == "{}\n"

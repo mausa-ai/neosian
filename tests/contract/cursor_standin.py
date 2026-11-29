@@ -189,9 +189,18 @@ def main() -> int:
         sys.stderr.write(TURN_SIGNED_OUT)
         return 1
     folder = chat_dir(workspace, chat)
-    folder.mkdir(parents=True, exist_ok=True)
-    with (folder / "store.db").open("a") as handle:
-        handle.write(prompt + "\n")
+    if "--resume" not in argv:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "store.db").touch()
+    # A resumed chat is opened as it is: nothing is made for it.
+    try:
+        with (folder / "store.db").open("r+") as handle:
+            handle.seek(0, os.SEEK_END)
+            handle.write(prompt + "\n")
+    except OSError as error:
+        log(entry | {"store": error.strerror})
+        sys.stderr.write(f"Error: chat {chat} could not be opened\n")
+        return 1
     if "writes" in words:
         entry["probes"] = probes(folder)
     log(entry)

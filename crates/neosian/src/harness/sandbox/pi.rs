@@ -119,23 +119,6 @@ pub fn prepare(
     })
 }
 
-/// A turn's Pi paths from the watcher's own environment, or None for
-/// another harness.
-pub fn turn(
-    agent: Agent,
-    session: &str,
-    resume: bool,
-    directory: &Path,
-) -> Result<Option<Paths>, String> {
-    if agent != Agent::Pi {
-        return Ok(None);
-    }
-    let home = super::super::adapter::home().and_then(|home| home.canonicalize().ok());
-    let home = home.ok_or_else(|| say("sandbox_home", &[]))?;
-    let var = |name: &str| std::env::var_os(name);
-    prepare(&home, &var, session, resume, directory).map(Some)
-}
-
 /// The session directory made new, mode 0700, its parents made as needed;
 /// none of them may be a link.
 fn make(dir: &Path) -> Result<(), String> {

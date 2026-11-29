@@ -181,6 +181,28 @@ pub(super) fn presets(
     })
 }
 
+/// A turn's native state made ready by the watcher, from its own
+/// environment: Pi's directories (`pi.rs`), and a continued Cursor chat
+/// checked to be Cursor's own (`cursor.rs`, X5d). None but Pi's are paths.
+pub fn ready(
+    agent: Agent,
+    session: &str,
+    resume: bool,
+    directory: &Path,
+) -> Result<Option<super::pi::Paths>, String> {
+    if !matches!(agent, Agent::Pi | Agent::Cursor) {
+        return Ok(None);
+    }
+    let home = super::adapter::home().and_then(|home| home.canonicalize().ok());
+    let home = home.ok_or_else(|| say("sandbox_home", &[]))?;
+    let var = |name: &str| std::env::var_os(name);
+    match agent {
+        Agent::Pi => pi::prepare(&home, &var, session, resume, directory).map(Some),
+        _ if resume => cursor::chat_ready(&home, &var, directory, session).map(|()| None),
+        _ => Ok(None),
+    }
+}
+
 /// The confined launch, and whether the parent's store is reached with a
 /// credential the child does not get.
 fn confine(turn: &Turn, facility: &Path) -> Result<(Launch, bool), String> {

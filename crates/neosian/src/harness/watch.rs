@@ -156,7 +156,7 @@ pub fn run(_args: &Watch, err: &mut impl Write) -> io::Result<u8> {
     }
     let session = plan.resume.as_deref().unwrap_or(&plan.new_session);
     let resume = plan.resume.is_some();
-    let pi = match sandbox::pi::turn(plan.agent, session, resume, &plan.directory) {
+    let pi = match sandbox::ready(plan.agent, session, resume, &plan.directory) {
         Ok(paths) => paths,
         Err(sentence) => return refuse(err, &sentence),
     };

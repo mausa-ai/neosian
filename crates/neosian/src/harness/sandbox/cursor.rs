@@ -9,8 +9,10 @@
 //!   Both, and `~/.cursor`, are every child's denied roots.
 //! - A chat lives in `<config>/chats/<md5 of the workspace path>/<chat>/`,
 //!   with `store.db` in SQLite WAL mode (so `-wal` and `-shm`) and
-//!   `meta.json`. A first turn's chat ID is Cursor's, so it may create any
-//!   chat directory of this workspace at that depth; `send` names its chat.
+//!   `meta.json`. A first turn's chat ID is Cursor's, so it may create a
+//!   chat directory of this workspace at that depth, but write none of the
+//!   chats there at launch, each denied by name (X5d); `send` names its
+//!   chat, after checking it is still Cursor's own.
 //! - The workspace's project directory, `<data>/projects/<slug>`, may be
 //!   created, nothing in it: its trust marker, MCP approvals, worker log and
 //!   transcripts stay unwritable.
@@ -117,11 +119,63 @@ pub fn slug(directory: &Path) -> String {
     out.trim_matches('-').to_string()
 }
 
-/// The policy's allowances for a Cursor child, and the places it may not
-/// read.
+/// The most chats of one workspace a first turn's policy names (X5d): each
+/// is one denial in a profile the kernel receives as one argument.
+pub const CHATS_NAMED: usize = 512;
+
+/// The policy's allowances for a Cursor child, the chats it may never
+/// write, and the places it may not read.
 pub struct Rules {
     pub allow: Vec<Rule>,
+    pub protect: Vec<Rule>,
     pub hidden: Vec<String>,
+}
+
+/// Every entry already in the workspace's chats directory, by name: a
+/// first turn may create a chat but write none that existed at launch.
+/// Past `CHATS_NAMED` the child is refused, never left with fewer denials.
+fn existing(chats: &Path) -> Result<Vec<Rule>, String> {
+    let Ok(entries) = std::fs::read_dir(chats) else {
+        return Ok(Vec::new());
+    };
+    let mut rules = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|error| error.to_string())?;
+        if rules.len() == CHATS_NAMED {
+            let shown = chats.display().to_string();
+            let most = CHATS_NAMED.to_string();
+            return Err(say(
+                "cursor_chats_many",
+                &[("directory", &shown), ("most", &most)],
+            ));
+        }
+        rules.push(Rule::Subpath(text(&entry.path())?));
+    }
+    Ok(rules)
+}
+
+/// A chat `send` continues: a real directory where Cursor keeps it, no
+/// link on the way, holding its database as one regular file with one
+/// link (X5d).
+pub fn chat_ready(
+    home: &Path,
+    var: &dyn Fn(&str) -> Option<OsString>,
+    directory: &Path,
+    chat: &str,
+) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let dir = chats(&config_root(home, var)?, directory).join(chat);
+    let real = dir.symlink_metadata().is_ok_and(|m| m.is_dir())
+        && resolve(&dir).as_deref() == Some(dir.as_path());
+    let store = dir.join("store.db").symlink_metadata();
+    if real && store.is_ok_and(|m| m.is_file() && m.nlink() == 1) {
+        return Ok(());
+    }
+    let shown = dir.display().to_string();
+    Err(say(
+        "cursor_chat_state",
+        &[("chat", chat), ("directory", &shown)],
+    ))
 }
 
 pub fn rules(
@@ -140,6 +194,7 @@ pub fn rules(
         Rule::Literal(text(&data.join("projects").join(slug(directory)))?),
     ];
     let prefix = escape(&shown);
+    let mut protect = Vec::new();
     match chat {
         Some(chat) => {
             allow.push(Rule::Literal(format!("{shown}/{chat}")));
@@ -149,10 +204,12 @@ pub fn rules(
         None => {
             allow.push(Rule::Pattern(format!("^{prefix}/[^/]+$")));
             allow.push(Rule::Pattern(format!("^{prefix}/[^/]+/{CHAT_FILES}$")));
+            protect = existing(&chats)?;
         }
     }
     Ok(Rules {
         allow,
+        protect,
         hidden: hidden(home, &config, directory)?,
     })
 }

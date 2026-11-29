@@ -213,3 +213,69 @@ fn ids_names_and_the_answer_count_toward_the_bound() {
     answered.push(format!("{result}\n").as_bytes());
     assert!(answered.over && answered.answer.is_none());
 }
+
+fn pi_call(kind: &str, id: usize) -> String {
+    let extra = if kind == "tool_execution_end" {
+        r#","result":{"content":[]},"isError":false"#
+    } else {
+        ""
+    };
+    format!(r#"{{"type":"{kind}","toolCallId":"c{id}","toolName":"read","args":{{}}{extra}}}"#)
+}
+
+fn pi_turn(calls: usize) -> Vec<String> {
+    let mut lines = vec![r#"{"type":"session","id":"s1","cwd":"/w"}"#.to_string()];
+    lines.extend((0..calls).map(|id| pi_call("tool_execution_start", id)));
+    lines.extend((0..calls).map(|id| pi_call("tool_execution_end", id)));
+    lines.push(
+        r#"{"type":"message_end","message":{"role":"assistant","content":[],"stopReason":"stop"}}"#
+            .to_string(),
+    );
+    lines.push(r#"{"type":"agent_settled","aborted":false}"#.to_string());
+    lines
+}
+
+#[test]
+fn a_call_the_capture_cannot_keep_leaves_the_turn_unfiled() {
+    // X5d S9: 256 waiting calls are kept; one more would drop a round.
+    let lines = pi_turn(CALLS_KEPT);
+    let kept = fed(
+        Agent::Pi,
+        &lines.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
+    let kept = kept.finish();
+    assert!(kept.completed && tools(kept).len() == CALLS_KEPT);
+    let lines = pi_turn(CALLS_KEPT + 1);
+    let dropped = fed(
+        Agent::Pi,
+        &lines.iter().map(String::as_str).collect::<Vec<_>>(),
+    );
+    assert!(
+        !dropped.finish().completed,
+        "never filed with a round missing"
+    );
+}
+
+#[test]
+fn what_a_stateful_reader_holds_counts_toward_the_bound() {
+    // X5d S9: Cursor's started IDs produce nothing the capture keeps, yet
+    // they are held; so are Pi's open calls.
+    let chat = "0e6a1c2b-3f4d-4e5a-8b9c-0d1e2f3a4b5c";
+    let init = format!(r#"{{"type":"system","subtype":"init","session_id":"{chat}"}}"#);
+    let mut cursor = Capture::bounded(Agent::Cursor, LINE_BYTES, 4096);
+    cursor.push(format!("{init}\n").as_bytes());
+    for id in 0..200 {
+        let started = format!(
+            r#"{{"type":"tool_call","subtype":"started","call_id":"call-{id:040}","session_id":"{chat}"}}"#
+        );
+        cursor.push(format!("{started}\n").as_bytes());
+    }
+    assert!(cursor.finish().over, "Cursor's started IDs");
+    // 200 waiting calls hold 1890 bytes in the capture and 1490 in the
+    // reader: only both together pass 3000.
+    let mut pi = Capture::bounded(Agent::Pi, LINE_BYTES, 3000);
+    for line in pi_turn(200).iter().take(201) {
+        pi.push(format!("{line}\n").as_bytes());
+    }
+    assert!(pi.finish().over, "Pi's open calls");
+}

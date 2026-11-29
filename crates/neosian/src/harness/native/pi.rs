@@ -44,6 +44,8 @@ pub struct Reader {
     /// A retry failed, or an event contradicts the turn.
     broken: bool,
     settled: bool,
+    /// The bytes `open` and `ended` hold, charged to the turn's bound (X5d).
+    held: u64,
 }
 
 impl Reader {
@@ -67,15 +69,17 @@ impl Reader {
             "message_end" => self.message(event.get("message"), &mut said),
             "tool_execution_start" => match id {
                 Some(id) if !self.open.contains_key(&id) && !self.ended.contains_key(&id) => {
+                    self.held += (id.len() + name.len()) as u64;
                     self.open.insert(id.clone(), name.clone());
                     let input = event.get("args").cloned().unwrap_or(json!({}));
                     said.push(Said::Call { id, name, input });
                 }
                 _ => self.broken = true,
             },
-            "tool_execution_end" => match id.and_then(|id| self.open.remove_entry(&id)) {
+            "tool_execution_end" => match self.close(id) {
                 Some((id, started)) if started == name => {
                     let error = event.get("isError") == Some(&Value::Bool(true));
+                    self.held += id.len() as u64 + 1;
                     self.ended.insert(id.clone(), error);
                     let content = event.get("result").and_then(|r| r.get("content"));
                     let response = json!({"content": content, "isError": error});
@@ -104,6 +108,18 @@ impl Reader {
             _ => {}
         }
         said
+    }
+
+    /// What the reader holds of the turn, in bytes.
+    pub fn held(&self) -> u64 {
+        self.held
+    }
+
+    /// The started call `id`, taken out of the open calls.
+    fn close(&mut self, id: Option<String>) -> Option<(String, String)> {
+        let (id, name) = self.open.remove_entry(&id?)?;
+        self.held -= (id.len() + name.len()) as u64;
+        Some((id, name))
     }
 
     fn message(&mut self, message: Option<&Value>, said: &mut Vec<Said>) {

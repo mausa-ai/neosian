@@ -21,6 +21,14 @@ impl Reader {
         }
     }
 
+    /// What the reader holds of the turn, in bytes (X5d).
+    pub fn held(&self) -> u64 {
+        match self {
+            Self::Pi(reader) => reader.held(),
+            Self::Cursor(reader) => reader.held(),
+        }
+    }
+
     pub fn line(&mut self, event: &Map<String, Value>) -> Vec<Said> {
         match self {
             Self::Pi(reader) => reader.line(event),

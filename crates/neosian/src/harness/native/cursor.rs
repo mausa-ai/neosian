@@ -30,9 +30,16 @@ pub struct Reader {
     ended: HashSet<String>,
     broken: bool,
     done: bool,
+    /// The bytes `open` and `ended` hold, charged to the turn's bound (X5d).
+    held: u64,
 }
 
 impl Reader {
+    /// What the reader holds of the turn, in bytes.
+    pub fn held(&self) -> u64 {
+        self.held
+    }
+
     /// One line of the stream; nothing once the result was read.
     pub fn line(&mut self, event: &Map<String, Value>) -> Vec<Said> {
         if self.done {
@@ -55,6 +62,7 @@ impl Reader {
         match (kind, subtype) {
             ("tool_call", Some("started")) => match id {
                 Some(id) if !self.open.contains(&id) && !self.ended.contains(&id) => {
+                    self.held += id.len() as u64;
                     self.open.insert(id);
                 }
                 _ => self.broken = true,
@@ -66,6 +74,7 @@ impl Reader {
                     (Some(id), Some((kind, value)), Some(Value::Object(_)))
                         if self.open.remove(&id) =>
                     {
+                        // Out of `open`, into `ended`: the same bytes held.
                         self.ended.insert(id.clone());
                         said.push(Said::Tool {
                             id: Some(id),

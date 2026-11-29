@@ -181,3 +181,93 @@ fn trust_is_read_as_cursor_reads_it_and_a_cursor_child_needs_macos() {
     assert!(refused.contains("only on macOS"), "{refused}");
     assert_eq!(platform_for("linux"), Platform::Presets);
 }
+
+#[test]
+fn a_first_turn_writes_no_chat_that_existed_at_launch() {
+    // X5d S1: each chat present is denied by name; a new one is not.
+    let fixture = Fixture::new("cursor-existing");
+    let work = fixture.path("home/work");
+    let chats = cursor::chats(&fixture.path("home/.cursor"), &work);
+    std::fs::create_dir_all(chats.join("older")).unwrap();
+    let first = |var: &dyn Fn(&str) -> Option<OsString>| {
+        policy::build(&Inputs {
+            agent: Agent::Cursor,
+            mode: Mode::ReadOnly,
+            directory: &work,
+            private: &fixture.path("private"),
+            home: &fixture.path("home"),
+            stores: &fixture.stores(),
+            var,
+            session: None,
+        })
+    };
+    let policy = first(&unset).unwrap();
+    let older = Rule::Subpath(text(&chats.join("older")).unwrap());
+    assert!(policy.protect.contains(&older));
+    assert!(
+        !policy
+            .protect
+            .iter()
+            .any(|r| matches!(r, Rule::Subpath(p) if p.ends_with("/newer")))
+    );
+    // Continuing names its own chat and denies no other by name.
+    let continued = fixture
+        .build(Agent::Cursor, Mode::ReadOnly, &unset)
+        .unwrap();
+    assert!(!continued.protect.contains(&older));
+    for n in 1..cursor::CHATS_NAMED {
+        std::fs::create_dir(chats.join(format!("c{n}"))).unwrap();
+    }
+    assert!(first(&unset).is_ok(), "{} chats", cursor::CHATS_NAMED);
+    std::fs::create_dir(chats.join("one-more")).unwrap();
+    let refused = first(&unset).unwrap_err();
+    assert!(refused.contains("more than 512 chats"), "{refused}");
+}
+
+#[test]
+fn a_continued_chat_must_still_be_cursors_own() {
+    // X5d S1: a real directory, no link, its database one regular file.
+    let fixture = Fixture::new("cursor-chat-ready");
+    let (home, work) = (fixture.path("home"), fixture.path("home/work"));
+    let dir = cursor::chats(&home.join(".cursor"), &work).join(SESSION);
+    let ready = || cursor::chat_ready(&home, &unset, &work, SESSION);
+    assert!(
+        ready().unwrap_err().contains("is not a real directory"),
+        "absent"
+    );
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(ready().is_err(), "no database");
+    std::fs::write(dir.join("store.db"), "x").unwrap();
+    assert_eq!(ready(), Ok(()));
+    std::fs::hard_link(dir.join("store.db"), fixture.path("private/db")).unwrap();
+    assert!(ready().is_err(), "a database with two names");
+    std::fs::remove_file(fixture.path("private/db")).unwrap();
+    let moved = fixture.path("private/chat");
+    std::fs::rename(&dir, &moved).unwrap();
+    std::os::unix::fs::symlink(&moved, &dir).unwrap();
+    assert!(ready().is_err(), "a link to a chat elsewhere");
+}
+
+#[test]
+fn vibe_and_antigravity_configuration_stays_unwritable_inside_a_workspace() {
+    // X5d S2: a project's .vibe for every child, and a Vibe home or
+    // Antigravity's configuration that lies inside the workspace.
+    let fixture = Fixture::new("vibe-agy");
+    let inside = OsString::from(fixture.path("home/work/vibe-home"));
+    let var = move |name: &str| (name == "VIBE_HOME").then(|| inside.clone());
+    for agent in Agent::ALL {
+        let policy = fixture.build(agent, Mode::Write, &var).unwrap();
+        let project = Rule::Subpath(text(&fixture.path("home/work/.vibe")).unwrap());
+        assert!(policy.protect.contains(&project), "{agent:?}");
+        for root in ["home/work/vibe-home", "home/.gemini/config"] {
+            let root = text(&fixture.path(root)).unwrap();
+            assert!(policy.roots.contains(&root), "{agent:?} {root}");
+        }
+    }
+    let default = fixture.build(Agent::Codex, Mode::Write, &unset).unwrap();
+    assert!(
+        default
+            .roots
+            .contains(&text(&fixture.path("home/.vibe")).unwrap())
+    );
+}
