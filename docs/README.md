@@ -23,7 +23,8 @@ curl -fsS https://neosian.com/install | sh
 ```
 
 Setup connects Claude Code, Codex, OpenCode, Muse Code, Pi and interactive
-Cursor through MCP and hooks. It previews the registrations before `--write`.
+Cursor through MCP and hooks, and Antigravity CLI and Mistral Vibe through
+MCP alone for now. It previews the registrations before `--write`.
 Use the exact path printed by the installer if you chose another install directory.
 Setup shows the running, selected and PATH executables, storage and capture policy.
 `setup --check` inspects registrations and tests MCP with temporary file storage;

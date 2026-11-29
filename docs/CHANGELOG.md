@@ -515,6 +515,36 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   `mcp get`, `mcp list` and the turn are separate processes, so a
   registration changed between them is not seen.
 
+### Antigravity CLI and Mistral Vibe register their memory
+
+- **Two more clients, memory first.** `neosian setup`, `mcp install`,
+  `status`, `setup --check`, `setup --refresh` and `update` know the
+  Antigravity CLI (`agy`, measured 1.5.15) and Mistral Vibe (`vibe`,
+  measured 3.1.5) at the user and the project level. Setup finds a client by
+  its configuration directory (`~/.gemini/config`; `$VIBE_HOME` or
+  `~/.vibe`), never by an executable on PATH, and `--at agy=DIR` or
+  `--at vibe=DIR` names another. Recording and session-start context are not
+  installed yet, and setup, status and the check say so.
+- **One owned entry in each native file.** Antigravity gets
+  `mcpServers.neosian` with `command`, `args` and `disabled: false` in
+  `mcp_config.json`; Vibe gets one `[[mcp_servers]]` element named `neosian`
+  with `transport = "stdio"`, its executable quoted for Vibe's shell-style
+  split and then for TOML. The Vibe element is found by its name, never by
+  its position, and every line outside it keeps its bytes. The entry is
+  neosian's by the receipt or by running this installation; another server's
+  `neosian`, a `neosian-memory` entry, a malformed file, an inline or table
+  form of Vibe's servers and two elements named `neosian` are refused before
+  anything is written. A write that fails puts back what the run wrote, and a
+  user install moves only neosian's own project entry. The refresh keeps the
+  command line word for word, adds only missing members (never Antigravity's
+  `disabled`), connects no new client and lists project files. Neither client
+  had the earlier name, so nothing is moved and `--undo-rename` leaves them.
+- **Not claimed.** Credential-backed registrations (`--url`, Postgres, a
+  credential in the environment) are refused for both: Vibe 3.1.5 passes an
+  MCP server only six variables, and Antigravity's documentation does not
+  say. Everything is tested with literal files and stand-ins; no real
+  `agy mcp list`, `vibe mcp list` or tool call has run.
+
 ### Added
 
 - `neosian records enable` lets a FileStore keep turns written in parts as

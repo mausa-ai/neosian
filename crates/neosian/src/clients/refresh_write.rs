@@ -61,7 +61,7 @@ fn write(part: &Part, context: &Context, created: &mut Vec<PathBuf>) -> Result<(
 
 /// Put back only files this run wrote and that still hold what it wrote, then
 /// remove the directories it created if they are empty.
-fn restore(record: &Record, created: &[PathBuf]) -> Vec<String> {
+pub(super) fn restore(record: &Record, created: &[PathBuf]) -> Vec<String> {
     let mut notes = vec![];
     for written in record.written.iter().rev() {
         let path = &written.path;

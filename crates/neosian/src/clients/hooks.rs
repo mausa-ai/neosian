@@ -89,6 +89,9 @@ pub(super) fn remove(groups: &mut Vec<Value>) {
 }
 
 pub fn installed(target: &Target) -> Option<Vec<String>> {
+    if super::owned::memory_only(&target.client) {
+        return None;
+    }
     if target.plugin {
         let text = fs::read_to_string(&target.path).ok()?;
         let found = PLUGIN.find(&text).ok()??;

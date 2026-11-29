@@ -50,6 +50,11 @@ fn step(context: &Context, step: &Step, from: &str, to: &str, remove: bool) -> R
             super::claude_cli::AFTER_FAILURE,
         )),
         Kind::Toml => writes::toml_file(container, from, to),
+        Kind::Named => {
+            let shown = container.file.display().to_string();
+            let message = text::fill("not_editable", &[("path", &shown)]);
+            Err(Failure::new(message, super::claude_cli::AFTER_FAILURE))
+        }
     }
 }
 

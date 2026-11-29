@@ -50,6 +50,22 @@ fn plan(client: &'static str, context: &Context) -> (Plan, Vec<String>) {
     (plan, refused)
 }
 
+/// A client no release registered under the old key: its entry under
+/// `neosian` has no move to put back, and is listed as staying.
+fn fresh(client: &'static str, context: &Context) -> Option<Value> {
+    let stays: Vec<String> = places::containers(client, context)
+        .into_iter()
+        .filter(|c| {
+            let new = c.entries().ok().and_then(|e| e.new);
+            new.is_some_and(|e| super::ours(c, &e, context))
+        })
+        .map(|c| format!("{} {}", c.file.display(), c.pointer(NEW)))
+        .collect();
+    let label = targets::mcp(client, context, "user").label;
+    (super::installed(client, context) && !stays.is_empty())
+        .then(|| json!({"client": client, "label": label, "refused": [], "stays": stays}))
+}
+
 pub fn run(
     context: &Context,
     only: Option<&str>,
@@ -63,6 +79,10 @@ pub fn run(
         .into_iter()
         .filter(|c| only.is_none_or(|o| o == *c))
     {
+        if !naming::shipped(client) {
+            rows.extend(fresh(client, context));
+            continue;
+        }
         let (plan, refused) = plan(client, context);
         if plan.steps.is_empty() && refused.is_empty() {
             continue;

@@ -34,6 +34,9 @@ pub fn run(
         let registrations = &client["registrations"];
         for kind in ["mcp", "hooks"] {
             let registration = &registrations[kind];
+            if kind == "hooks" && client["recording"].is_string() {
+                continue;
+            }
             let problem = if registration.is_null() {
                 Some("registration is missing or unreadable")
             } else if registration["executable"]["resolved"].is_null() {
@@ -204,6 +207,10 @@ pub fn render_storage(storage: &Value, out: &mut impl Write) -> io::Result<()> {
 pub fn render_registrations(client: &Value, out: &mut impl Write) -> io::Result<()> {
     for kind in ["mcp", "hooks"] {
         let registration = &client["registrations"][kind];
+        if kind == "hooks" && client["recording"].is_string() {
+            writeln!(out, "  {kind:<6}not yet available for this client")?;
+            continue;
+        }
         writeln!(
             out,
             "  {kind:<6}{}",

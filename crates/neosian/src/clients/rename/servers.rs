@@ -31,6 +31,7 @@ fn by_hand(old: &Container, new: &Container) -> bool {
     match old.kind {
         Kind::Json(member) => !super::writes::json_editable(old, member, same),
         Kind::Toml => same,
+        Kind::Named => true,
         Kind::Claude(_) => false,
     }
 }

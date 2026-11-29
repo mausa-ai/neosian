@@ -185,14 +185,18 @@ pub fn mcp(client: &str, context: &Context) -> Option<Part> {
         );
     }
     // Only members this release writes and the entry lacks are added: a value
-    // present may be a person's or the client's choice, and OpenCode's `enabled`
-    // switch is never added.
+    // present may be a person's or the client's choice, and the on/off switches
+    // (OpenCode's `enabled`, Antigravity's `disabled`) are never added.
     let missing: Vec<_> = fields
         .iter()
-        .filter(|(key, _)| *key != "enabled" && existing.get(*key).is_none())
+        .filter(|(key, _)| !["enabled", "disabled"].contains(&key.as_str()))
+        .filter(|(key, _)| existing.get(*key).is_none())
         .collect();
     if missing.is_empty() {
         return Some(part);
+    }
+    if client == "vibe" {
+        return Some(super::vibe::refresh(part, &target, &missing));
     }
     if target.cli.is_some() {
         return Some(part.left_alone(format!(

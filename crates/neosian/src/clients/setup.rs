@@ -3,7 +3,7 @@
 use super::{
     cache_install, codex_skills,
     context::{CLIENTS, Context},
-    diagnostics, files, hooks, mcp, naming, receipt, rename, runner, settings, setup_check,
+    diagnostics, files, hooks, mcp, naming, owned, receipt, rename, runner, settings, setup_check,
     setup_outcome::{Outcome, Ran},
     targets, write_key,
 };
@@ -123,6 +123,16 @@ fn install_pair(args: &Setup, context: &Context, client: &str) -> Value {
             "mcp": grammar(incompatible.unwrap_or_else(|| message.clone())), "hooks": grammar(message)});
         }
     };
+    if owned::memory_only(client) {
+        let mcp = applied(mcp::install(&target, context, &settings, args.write));
+        let mut row = json!({"client": client, "label": target.label, "mcp": mcp,
+            "hooks": null, "recording": owned::RECORDING});
+        if let Some(profile) = settings.profile {
+            row["profile"] = profile;
+            row["profile_support"] = settings::support(client);
+        }
+        return row;
+    }
     if client == "codex" && args.level == "user" {
         let skills = codex_skills::install(context, &args.codex_skills, false);
         if skills["success"] != true {

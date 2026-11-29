@@ -7,7 +7,19 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::repr::repr;
 
-pub const CLIENTS: [&str; 6] = [
+pub const CLIENTS: [&str; 8] = [
+    "claude-code",
+    "codex",
+    "opencode",
+    "muse-code",
+    "cursor",
+    "pi",
+    "agy",
+    "vibe",
+];
+/// The clients `record install` serves: Antigravity CLI and Mistral Vibe
+/// register their memory only in this release.
+pub const RECORDING: [&str; 6] = [
     "claude-code",
     "codex",
     "opencode",
@@ -84,6 +96,8 @@ impl Context {
             "opencode" => ("OPENCODE_CONFIG_DIR", ".config/opencode"),
             "pi" => ("PI_CODING_AGENT_DIR", ".pi/agent"),
             "cursor" => ("", ".cursor"),
+            "agy" => ("", ".gemini/config"),
+            "vibe" => return super::vibe::directory(self),
             "claude-desktop" => {
                 return if cfg!(target_os = "macos") {
                     self.home.join("Library/Application Support/Claude")

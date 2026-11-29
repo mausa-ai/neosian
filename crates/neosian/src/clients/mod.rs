@@ -1,5 +1,6 @@
 //! Client registration and discovery (`shared/client_config.py`, §22.6).
 
+mod agy;
 mod cache_bridge;
 mod cache_install;
 mod cache_shell;
@@ -13,6 +14,7 @@ mod install_output;
 pub mod mcp;
 mod muse;
 pub mod naming;
+mod owned;
 mod probe;
 pub mod receipt;
 mod recording;
@@ -33,4 +35,5 @@ pub mod setup_text;
 pub mod status;
 pub mod statusline;
 pub mod targets;
+mod vibe;
 mod write_key;

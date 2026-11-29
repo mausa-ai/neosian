@@ -181,6 +181,9 @@ frontmatter of its agents, skills and commands hold no `neosian-memory` or
 `neosian-memory`, which keeps working, and the report lists what it found.
 `setup --refresh --rename` moves it anyway. `setup --undo-rename [CLIENT]`
 puts clients back on `neosian-memory` and keeps them there until `--rename`.
+Antigravity CLI (`agy`) and Mistral Vibe (`vibe`) never had the earlier
+name: their entry is written under `neosian`, the refresh never moves it,
+and `--undo-rename` leaves it and says so (`neosian docs agents`).
 OpenCode's `opencode.jsonc` is read with comments and trailing commas allowed,
 and the entry there moves in place with every comment kept. neosian never
 edits a rule, hook, agent or plugin you wrote. `status` says which name each

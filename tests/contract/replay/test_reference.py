@@ -127,6 +127,13 @@ def retained(value: Any) -> Any:
             result["version"] = "<VERSION>"
             result.pop("providers", None)  # v2 retires provider credential inspection.
             result.pop("installation", None)  # Independently checked setup diagnostics.
+            # A1a's Antigravity CLI and Mistral Vibe rows follow the frozen six;
+            # test_setup_agy_vibe.py checks them.
+            result["clients"] = [
+                client
+                for client in result.get("clients", [])
+                if client.get("client") not in {"agy", "vibe"}
+            ]
         if "mcp_registered" in result and "hooks_present" in result:
             result.pop("registrations", None)  # Retain every original status finding.
             if result.get("client") == "codex":

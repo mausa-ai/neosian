@@ -6,7 +6,7 @@
 use super::{
     context::Context,
     files::Failure,
-    naming::{NEW, OLD},
+    naming::{self, NEW, OLD},
     receipt,
     rename::{self, places, text},
     targets::{Document, Target, document, ours_new},
@@ -35,13 +35,20 @@ fn here(target: &Target, context: &Context) -> Vec<places::Container> {
 }
 
 pub fn write_key(target: &Target, context: &Context) -> Result<&'static str, Failure> {
+    let fresh = !naming::shipped(&target.client);
+    let fix = if fresh {
+        "fix_unreadable_native"
+    } else {
+        "fix_unreadable"
+    };
     let document = match document(&target.client, &target.path) {
         Document::Absent => Value::default(),
         Document::Read(value) => value,
-        Document::Unreadable => {
-            return Err(failure("setup_unreadable", &target.path, "fix_unreadable"));
-        }
+        Document::Unreadable => return Err(failure("setup_unreadable", &target.path, fix)),
     };
+    if fresh {
+        return fresh_key(target, context, &document);
+    }
     let old = document.get(target.key).and_then(|s| s.get(OLD)).is_some();
     if let (Err(error), false) = (receipt::load(&target.client, context), old) {
         return Err(Failure::new(error, text::get("fix_receipt")));
@@ -83,6 +90,36 @@ pub fn write_key(target: &Target, context: &Context) -> Result<&'static str, Fai
             .is_some_and(|e| e.get("url").is_none())
     });
     Ok(if old_nearby { OLD } else { NEW })
+}
+
+/// A client no release wrote the old key for (`naming::shipped`): always
+/// `neosian`, never beside another server's `neosian` or beside a
+/// `neosian-memory` entry where the client reads for this directory.
+fn fresh_key(
+    target: &Target,
+    context: &Context,
+    document: &Value,
+) -> Result<&'static str, Failure> {
+    receipt::load(&target.client, context)
+        .map_err(|error| Failure::new(error, text::get("fix_receipt")))?;
+    if ours_new(target, document) == Some(false) {
+        return Err(failure("fresh_taken", &target.path, "setup_taken_fix"));
+    }
+    for container in here(target, context) {
+        let Ok(entries) = container.entries() else {
+            let fix = "fix_unreadable_native";
+            return Err(failure("setup_unreadable", &container.file, fix));
+        };
+        if let Some(entry) = entries.new
+            && !rename::ours(&container, &entry, context)
+        {
+            return Err(failure("fresh_taken", &container.file, "setup_taken_fix"));
+        }
+        if entries.old.is_some_and(|e| e.get("url").is_none()) {
+            return Err(failure("fresh_dual", &container.file, "fresh_dual_fix"));
+        }
+    }
+    Ok(NEW)
 }
 
 /// Whether the entry under `key` in the target's file, as the client reads it

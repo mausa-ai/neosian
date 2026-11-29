@@ -140,6 +140,14 @@ pub fn full(outcome: &Outcome, out: &mut impl Write, err: &mut impl Write) -> io
             )?;
         }
         for kind in ["mcp", "hooks"] {
+            if row[kind].is_null() && row["recording"].is_string() {
+                let label = text(row, "label");
+                writeln!(
+                    out,
+                    "  {kind:<6}not yet available for {label}; this release registers its memory only"
+                )?;
+                continue;
+            }
             writeln!(out, "{}", line(kind, &row[kind], write))?;
         }
         if let Some(skills) = row.get("skills") {
@@ -169,7 +177,9 @@ pub fn full(outcome: &Outcome, out: &mut impl Write, err: &mut impl Write) -> io
         {
             writeln!(out, "  note  {note}")?;
         }
-        if let Some(shadow) = row["mcp"]["mcp_shadowed_by"].as_str() {
+        if let Some(shadow) = row["mcp"]["mcp_shadowed_by"].as_str()
+            && row["client"] == "muse-code"
+        {
             writeln!(
                 err,
                 "note: preserved shared {shadow}; it overrides Muse's user registration"

@@ -13,6 +13,11 @@ fn note(target: &Target, record: bool) -> String {
         ("pi", true) => format!("{level} level: Pi's session extension (Pi 1.0.1 or later)"),
         ("muse-code", _) if !user => "project level: trusted Muse workspace".into(),
         ("pi", false) if !user => "project level: trusted Pi workspace".into(),
+        ("agy", _) if !user => "project level: this workspace's .agents/mcp_config.json".into(),
+        ("vibe", _) if !user => {
+            "project level: this folder's .vibe/config.toml, read only once Vibe trusts the folder"
+                .into()
+        }
         ("claude-desktop", _) => "user level: every Claude Desktop conversation".into(),
         ("opencode", false) => format!(
             "{} (OpenCode reads opencode.json and opencode.jsonc and merges them, the .jsonc last)",
@@ -144,7 +149,9 @@ pub fn render(
     if let Some(note) = payload["note"].as_str() {
         writeln!(err, "note: {note}")?;
     }
-    if let Some(shadow) = payload["mcp_shadowed_by"].as_str() {
+    if let Some(shadow) = payload["mcp_shadowed_by"].as_str()
+        && target.client == "muse-code"
+    {
         writeln!(
             err,
             "note: preserved shared {shadow}; it overrides Muse's user registration"
@@ -166,6 +173,8 @@ pub fn render(
                     files::pretty(&json!({"hooks": payload["hooks"]}))
                 )?;
             }
+        } else if target.client == "vibe" {
+            write!(out, "{}", super::vibe::element(&payload["entry"]))?;
         } else if target.path.extension().is_some_and(|s| s == "toml") {
             let entry = &payload["entry"];
             let args = entry["args"]

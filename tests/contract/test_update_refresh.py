@@ -165,6 +165,41 @@ def test_auto_policy_at_status_refreshes_before_status_runs(binary: Binary) -> N
     assert check.returncode == 0, check.stdout
 
 
+def test_auto_policy_refreshes_antigravity_and_vibe_in_their_native_files(
+    binary: Binary,
+) -> None:
+    """The installed release's refresh reaches the two memory-only clients (A1a):
+    Vibe's entry gains only the member it lacks, as a line under its header,
+    and Antigravity's file stays byte for byte."""
+    host = machine(binary)
+    agy = binary.directory / ".gemini" / "config"
+    agy.mkdir(parents=True)
+    vibe = host.root / "vibe home"
+    vibe.mkdir()
+    homes = {"VIBE_HOME": str(vibe)}
+    result = host.run("setup", "--client=agy", "--client=vibe", "--write", **homes)
+    assert result.returncode == 0, result.stdout + result.stderr
+    config = vibe / "config.toml"
+    config.write_text(config.read_text().replace('transport = "stdio"\n', ""))
+    stripped = config.read_text()
+    registered = (agy / "mcp_config.json").read_bytes()
+    base, patch = package_version().rsplit(".", 1)
+    newer = f"{base}.{int(patch) + 1}"
+    running, extra = installation(host, newer)
+
+    code, status, notes = terminal(
+        [str(running), "status"], host.environment(**extra, **homes), host.project
+    )
+    assert code == 0, status + notes
+    assert "Antigravity CLI: current" in notes and "Mistral Vibe: updated" in notes
+    assert "Restart Mistral Vibe to load these changes." in notes
+    assert (agy / "mcp_config.json").read_bytes() == registered
+    assert config.read_text() == stripped.replace(
+        '[[mcp_servers]]\nname = "neosian"\n',
+        '[[mcp_servers]]\ntransport = "stdio"\nname = "neosian"\n',
+    )
+
+
 @pytest.mark.parametrize("outcome", ["failed", "incomplete"])
 def test_status_still_runs_after_a_refresh_that_did_not_finish(
     binary: Binary, outcome: str

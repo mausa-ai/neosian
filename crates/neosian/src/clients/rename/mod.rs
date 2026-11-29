@@ -9,6 +9,7 @@
 pub mod backup;
 mod claude_cli;
 pub mod jsonedit;
+pub mod named;
 pub mod places;
 pub mod read;
 pub mod report;
@@ -136,7 +137,7 @@ pub fn plan(client: &str, context: &Context) -> Plan {
         found: search::Found::default(),
         hosted: vec![],
     };
-    if !installed(client, context) {
+    if !installed(client, context) || !naming::shipped(client) {
         return plan;
     }
     let receipt_path = receipt::path(client, context);

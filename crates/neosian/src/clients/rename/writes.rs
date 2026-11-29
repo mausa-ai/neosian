@@ -199,6 +199,7 @@ pub(super) fn check(step: &super::Step, from: &str, to: &str) -> Result<(), &'st
         Kind::Json(member) => json_edit(container, member, from, to, step.remove_only)
             .map(|_| ())
             .map_err(reason),
+        Kind::Named => Err("not_editable"),
         Kind::Toml if step.remove_only => Err("toml_both"),
         Kind::Toml => {
             let current = std::fs::read_to_string(path).map_err(|_| "not_editable")?;

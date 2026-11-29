@@ -143,6 +143,9 @@ pub fn undo_text(report: &Value, out: &mut impl Write) -> io::Result<()> {
         if row["back"].is_number() {
             writeln!(out, "{}", text::fill("undone", &[("label", label)]))?;
         }
+        if row["stays"].is_array() {
+            writeln!(out, "{}", text::fill("undo_fresh", &[("label", label)]))?;
+        }
         if let Some(error) = row["error"].as_str() {
             writeln!(
                 out,

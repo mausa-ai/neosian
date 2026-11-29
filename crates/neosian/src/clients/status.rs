@@ -122,6 +122,9 @@ pub(super) fn client_status(client: &str, context: &Context) -> Value {
     if client == "codex" {
         result["skills"] = super::codex_skills::status(context);
     }
+    if super::owned::memory_only(client) {
+        result["recording"] = json!(super::owned::RECORDING);
+    }
     // Which name the client is on, and two of our servers anywhere it reads,
     // this directory's project files included (§40.53 item 4).
     result["name"] = json!(targets::registration(&target).map(|(key, _)| key));
@@ -351,6 +354,8 @@ fn render(status: &Value, out: &mut impl Write) -> io::Result<()> {
             },
             if client["hooks_present"] == true {
                 "hooks present".into()
+            } else if client["recording"].is_string() {
+                "hooks not yet available".into()
             } else {
                 "hooks -".into()
             },

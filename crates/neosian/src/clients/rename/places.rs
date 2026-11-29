@@ -21,6 +21,9 @@ pub enum Kind {
     Json(&'static str),
     /// A Codex `config.toml` (`mcp_servers`).
     Toml,
+    /// A Mistral Vibe `config.toml`: `[[mcp_servers]]` elements read by their
+    /// `name`. No release wrote the old key there, so nothing is moved.
+    Named,
 }
 
 #[derive(Clone, Debug)]
@@ -43,7 +46,7 @@ impl Container {
         match &self.kind {
             Kind::Claude(scope) => scope.pointer(key),
             Kind::Json(member) => jsonedit::join(&[member, key]),
-            Kind::Toml => jsonedit::join(&["mcp_servers", key]),
+            Kind::Toml | Kind::Named => jsonedit::join(&["mcp_servers", key]),
         }
     }
 
@@ -98,6 +101,26 @@ pub fn projects(client: &str, context: &Context) -> Vec<PathBuf> {
             .map(|(k, _)| PathBuf::from(k))
             .collect(),
         "muse-code" => keys(&json(&base.join("trust.json"))),
+        // Vibe's trust list; for Antigravity, no reliable index of its
+        // workspaces is known, so the projects its receipt names.
+        "vibe" => files::read(&base.join("trusted_folders.toml")).unwrap_or_default()["trusted"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| p.as_str().map(PathBuf::from))
+            .collect(),
+        "agy" => crate::clients::receipt::load(client, context).unwrap_or_default()["entries"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e["file"].as_str().map(PathBuf::from))
+            .filter_map(|f| {
+                f.parent()
+                    .filter(|d| d.ends_with(".agents"))?
+                    .parent()
+                    .map(Path::to_path_buf)
+            })
+            .collect(),
         _ => vec![],
     };
     found.push(context.cwd.clone());
@@ -169,6 +192,18 @@ pub fn containers(client: &'static str, context: &Context) -> Vec<Container> {
                 }
             }
             let _ = user;
+        }
+        "agy" | "vibe" => {
+            let kind = if client == "vibe" {
+                Kind::Named
+            } else {
+                Kind::Json("mcpServers")
+            };
+            found.push(at(user, kind.clone(), None));
+            for p in &projects {
+                let file = p.join(crate::clients::owned::relative(client, true, false));
+                found.push(at(file, kind.clone(), Some(p.clone())));
+            }
         }
         "muse-code" | "pi" => {
             found.push(at(user, Kind::Json("mcpServers"), None));

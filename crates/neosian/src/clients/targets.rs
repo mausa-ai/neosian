@@ -36,6 +36,7 @@ pub fn mcp(client: &str, context: &Context, level: &str) -> Target {
         "muse-code" => "Muse Code",
         "cursor" => "Cursor",
         "pi" => "Pi",
+        "agy" | "vibe" => super::owned::label(client),
         _ => unreachable!(),
     };
     let mut target = Target {
@@ -45,7 +46,7 @@ pub fn mcp(client: &str, context: &Context, level: &str) -> Target {
         path: base.clone(),
         evidence: base.clone(),
         migrations: super::rename::backup::migrations(context),
-        key: "mcpServers",
+        key: super::owned::key(client),
         cli: None,
         plugin: false,
         trust: None,
@@ -98,6 +99,8 @@ pub fn mcp(client: &str, context: &Context, level: &str) -> Target {
             base
         })
         .join("mcp.json"),
+        "agy" | "vibe" => (if project { &context.cwd } else { &base })
+            .join(super::owned::relative(client, project, false)),
         _ => unreachable!(),
     };
     target
@@ -170,6 +173,8 @@ pub fn hooks(client: &str, context: &Context, level: &str) -> Target {
             })
             .join("extensions/neosian-record.ts")
         }
+        "agy" | "vibe" => (if project { &context.cwd } else { base })
+            .join(super::owned::relative(client, project, true)),
         _ => unreachable!(),
     };
     target
@@ -203,6 +208,9 @@ impl Document {
 /// duplicate key), and a file it cannot read is `Unreadable`; any other
 /// client keeps its earlier reading, unchanged.
 pub fn document(client: &str, path: &std::path::Path) -> Document {
+    if let Some(read) = super::owned::document(client, path) {
+        return read;
+    }
     if !naming::renamed(client) {
         return files::read(path).map_or(Document::Absent, Document::Read);
     }
@@ -240,12 +248,13 @@ pub fn book(target: &Target) -> receipt::Book {
 }
 
 /// The key a registration is read under: `neosian` when ours, else the old
-/// key, which is ours by name; and its command line.
+/// key, ours by name where a release wrote it; and its command line.
 pub fn registration(target: &Target) -> Option<(&'static str, Vec<String>)> {
     let document = document(&target.client, &target.path).value()?;
     if ours_new(target, &document) == Some(true) {
         return Some((NEW, argv(&document[target.key][NEW])?));
     }
+    naming::shipped(&target.client).then_some(())?;
     Some((OLD, argv(document.get(target.key)?.get(OLD)?)?))
 }
 

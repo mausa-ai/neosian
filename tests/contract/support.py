@@ -62,6 +62,7 @@ class Binary:
             "CODEX_HOME",
             "OPENCODE_CONFIG_DIR",
             "PI_CODING_AGENT_DIR",
+            "VIBE_HOME",
             "XDG_CONFIG_HOME",
             "APPDATA",
             "LOCALAPPDATA",

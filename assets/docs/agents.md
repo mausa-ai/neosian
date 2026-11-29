@@ -36,7 +36,8 @@ See `neosian docs login` for machine credentials and recording controls.
 Setup registers the executable running it, or the binary named by
 `--binary PATH`. The binary also provides the standalone `record
 install` and `mcp install` forms below. MCP installation also supports
-Claude Desktop, which has no recording hooks.
+Claude Desktop, which has no recording hooks. Setup registers memory alone
+for Antigravity CLI and Mistral Vibe; their recording is not available yet.
 
 ```bash
 neosian setup --write                                             # select clients, once per machine
@@ -1169,9 +1170,87 @@ References: Pi's [configuration](https://pi.dev/docs/latest/configuration),
 [MCP](https://pi.dev/docs/latest/mcp) and
 [extensions](https://pi.dev/docs/latest/extensions).
 
+## Antigravity CLI
+
+`neosian setup --client agy --write` registers neosian's memory with the
+Antigravity CLI (`agy`, measured version 1.5.15). The user registration is
+`mcpServers.neosian` in `~/.gemini/config/mcp_config.json`, with `command`,
+`args` and `disabled: false`; `--level project` writes the workspace's
+`.agents/mcp_config.json`. Setup detects the client by the
+`~/.gemini/config` directory, never by an `agy` executable on PATH. No
+variable relocates that directory, so `--at agy=DIR` names another one. An
+empty `mcp_config.json`, which Antigravity leaves behind, reads as no
+servers. Other servers and members survive and the file keeps its mode; it
+is rewritten as two-space JSON in its member order, as for the other JSON
+clients.
+
+The entry is neosian's by the receipt `neosian-registrations.json` in that
+directory, or because it runs this installation's executable. Another
+server named `neosian`, a `neosian-memory` entry (no release wrote one for
+Antigravity) and a file that is not JSON are refused before anything is
+written. A user install moves neosian's own entry out of this directory's
+project file. A project install beside a user entry notes that Antigravity
+keeps whichever of the two starts first. `setup --refresh` and `update`
+keep the command line word for word and never add `disabled`. A fresh
+entry has no move to undo: `setup --undo-rename` says the client stays on
+`neosian`.
+
+Recording and session-start context are not installed yet. Setup, status
+and `setup --check` say so, and the server's instructions carry the memory
+index and the startup blocks. Antigravity loads MCP tools lazily through
+`call_mcp_tool`, or as `mcp_neosian_<tool>` when a tool is eager; approval
+follows your permission rules (`mcp(neosian/<tool>)`). Credential-backed
+registrations (`--url`, Postgres, a profile whose credential is an
+environment variable) are refused, because Antigravity's documentation does
+not say that an MCP server receives its environment. `agy mcp list` shows
+the entry.
+
+How this is known: contracts with literal configuration files and a
+stand-in update. No live Antigravity walkthrough has run yet.
+
+## Mistral Vibe
+
+`neosian setup --client vibe --write` registers neosian's memory with
+Mistral Vibe (`vibe`, measured version 3.1.5). The user registration is one
+`[[mcp_servers]]` element in `$VIBE_HOME/config.toml` (`~/.vibe` by default)
+with `name = "neosian"`, `transport = "stdio"`, `command` and `args`.
+`--level project` writes the folder's `.vibe/config.toml`, which Vibe reads
+only in a folder you have trusted; setup never grants that trust. Setup
+detects the client by its directory, never by a `vibe` executable on PATH.
+Vibe splits a string `command` into words as a shell does, so a path with a
+space is quoted for that split (`command = "'/opt/my tools/neosian'"`)
+before it is quoted for TOML.
+
+The element is found by its `name` on every edit, never by its position.
+Every line outside it stays byte for byte: comments, other servers and their
+subtables, and other tables. A new element goes after the last server, and
+removing it restores the earlier bytes; comments inside a replaced element
+are not kept. An inline `mcp_servers = [...]` array, a
+`[mcp_servers.<name>]` table, two elements named `neosian`, a file that is
+not TOML, another server named `neosian` and a `neosian-memory` element are
+refused before anything is written. Ownership, the user install's move of
+neosian's project element, the refresh and the undo follow the Antigravity
+rules above. Where both levels name `neosian`, Vibe uses the project's
+element in that folder. The refresh adds only a member the element lacks,
+such as `transport`, as a line under its header.
+
+Recording and session-start context are not installed yet. Vibe names the
+tools `mcp_neosian.<tool>` and finds them through `search_tool_functions`;
+headless `vibe -p` denies MCP calls unless the approval policy allows them
+(`--approval-policy auto-approve` or a tool permission). Credential-backed
+registrations are refused: Vibe 3.1.5 passes only HOME, LOGNAME, PATH,
+SHELL, TERM and USER to an MCP server, beside the element's own `env`
+table, and neosian never writes a credential there. `vibe mcp list` shows
+the element.
+
+How this is known: contracts with literal configuration files and a
+stand-in update, and Vibe 3.1.5's installed source for the command split
+and the environment. No live Vibe walkthrough has run yet.
+
 ## The client table
 
-A row exists only while its walkthrough is green on a real install. "Per
+A row exists only while its walkthrough is green on a real install, except
+the rows marked "contract only", whose real walkthrough has not run. "Per
 machine" is the default registration: one run of `neosian setup --write`,
 two project directories, each session in its own `proj:` scope.
 
@@ -1184,6 +1263,8 @@ two project directories, each session in its own `proj:` scope.
 | Cursor | ✓ user MCP, credential names forwarded | ✓ interactive CLI 2026.09.10-fd3934a; `--print` lacks full recording; MCP rounds through `afterMCPExecution` | ✓ one user registration, payload workspace roots | ✓ `sessionStart`, JSON `additional_context` |
 | Muse Code | ✓ user settings or shared project `.mcp.json` | ✓ walkthrough green 2026-09-22 (`muse exec`, 1.3.0); headless `muse exec` can stall on a shell approval no one can give, so a handoff leg says "no shell commands" | ✓ two projects, one user registration; authenticated managed hooks and MCP on the state process | ✓ `SessionStart`, plain stdout; prior turn recalled over MCP; continued and handed off for real 2026-10-03 (1.4.2) |
 | Pi | ✓ native MCP, direct tools (1.0.1) | ✓ print-mode walkthrough green 2026-10-03; extension commits at final settlement | ✓ two projects through one user registration and the state process; `PI_CODING_AGENT_DIR` honored | ✓ named system section, startup and compaction; Claude Code → Pi → Claude Code → Pi with all continuation links verified |
+| Antigravity CLI | contract only: `mcpServers.neosian` in `~/.gemini/config/mcp_config.json` or `.agents/mcp_config.json` (1.5.15) | not yet | contract only: one user registration; no live walkthrough yet | not yet; the server's instructions carry the startup blocks |
+| Mistral Vibe | contract only: a `[[mcp_servers]]` element in `$VIBE_HOME/config.toml` or a trusted `.vibe/config.toml` (3.1.5) | not yet | contract only: one user registration; no live walkthrough yet | not yet; the server's instructions carry the startup blocks |
 
 ## Sessions in another harness
 
