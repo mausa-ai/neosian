@@ -11,8 +11,14 @@ final answer, or adding or dropping whole lines.
 Words in the prompt choose a behavior: the read turn is the default;
 `denied` (a denied write before the answer), `no-commit` (the stream ends
 on the tool call), `changed-session` (the answer names another session),
-`unknown-model` and `no-key` (Vibe's captured failures, exit 1). Like
-Vibe, it leaves a read-only plugin package in its home.
+`unknown-model` and `no-key` (Vibe's captured failures, exit 1),
+`garbled` (a plain-text line after the answer, exit 0), `hold` (a process
+of its own session holds its output open past the answer for 2 seconds).
+It logs what its home held when it started. Like Vibe, it pins its
+plugins in its home's plugin store (a manifest, a blob, the session's
+plugin data), refuses to resume a session whose pins are gone ("pinned
+plugin environment could not be rebuilt", exit 2, seen live), and leaves a
+read-only unpacked plugin package there.
 `sleep:N`, `writes` (benign writes to $STANDIN_WRITES, `$VIBE_HOME`
 expanded).
 """
@@ -111,15 +117,30 @@ def main() -> int:
             sys.stderr.write(said)
             return 1
     home = os.environ["VIBE_HOME"]
+    entry["home"] = sorted(
+        str(p.relative_to(home)) for p in Path(home).rglob("*") if not p.is_dir()
+    )
     session = flag(argv, "--resume") or str(uuid.uuid4())
     journal = Path(home) / "logs" / "session" / "unified" / session
     if "--resume" in argv and not journal.is_dir():
         log(entry | {"resumed": False})
         sys.stderr.write(f"Error: No session {session}\n")
         return 1
+    store = Path(home) / "logs" / "session" / "plugins"
+    pins = [store / "manifests" / "e4.json", store / "blobs" / "e4"]
+    pins.append(store / "data" / session / "vibe" / "state.json")
+    if "--resume" in argv and not all(pin.is_file() for pin in pins):
+        log(entry | {"resumed": False})
+        sys.stderr.write(
+            "Error: The session's pinned plugin environment could not be rebuilt\n"
+        )
+        return 2
+    for pin in pins:
+        pin.parent.mkdir(parents=True, exist_ok=True)
+        pin.write_text("pinned\n")
     journal.mkdir(parents=True, exist_ok=True)
     # Vibe unpacks its bundled plugins read-only into its home (seen live).
-    package = Path(home) / "logs" / "session" / "plugins" / "packages" / "e4"
+    package = store / "packages" / "e4"
     if not package.exists():
         (package / "skills").mkdir(parents=True)
         (package / "skills" / "SKILL.md").write_text("skill\n")
@@ -136,6 +157,13 @@ def main() -> int:
     for line in stream(session, prompt, words):
         sys.stdout.write(json.dumps(line) + "\n")
         sys.stdout.flush()
+    if "garbled" in words:
+        sys.stdout.write("Error: the provider went away\n")
+    if "hold" in words:
+        import subprocess
+
+        sleep = "/bin/sleep"
+        subprocess.Popen([sleep, "2"], stdout=sys.stdout, start_new_session=True)
     return 0
 
 

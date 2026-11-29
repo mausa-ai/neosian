@@ -79,6 +79,8 @@ fn plan(root: &Path, resume: Option<&str>) -> Checked {
         identity: None,
         program: None,
         child_home: None,
+        session_dir: None,
+        wire: super::super::plan::WirePlan::default(),
     }
 }
 

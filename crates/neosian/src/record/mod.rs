@@ -12,6 +12,7 @@
 
 pub mod cli;
 pub mod context;
+mod event;
 mod fingerprint;
 mod generation;
 pub(crate) mod held;
@@ -26,6 +27,9 @@ mod readers;
 pub(crate) mod retry;
 mod settings;
 mod spool;
+// Only the Unix-only `harness-file` verb hands a watched event over.
+#[cfg_attr(not(unix), allow(dead_code))]
+pub mod watched;
 
 /// Whether a profile spool holds closed turns that have not landed (logout).
 pub(crate) use landing::queue::waiting;

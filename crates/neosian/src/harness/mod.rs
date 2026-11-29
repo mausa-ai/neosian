@@ -22,8 +22,12 @@ mod codex;
 mod config;
 mod cursor;
 #[cfg(unix)]
+mod drive;
+#[cfg(unix)]
 mod ending;
 mod events;
+#[cfg(unix)]
+pub mod file;
 #[cfg(unix)]
 mod filing;
 #[cfg(unix)]

@@ -61,6 +61,7 @@ fn the_probe_writes_outside_every_allowance_wherever_temp_lies() {
         var: &unset,
         session: None,
         child_home: None,
+        session_dir: None,
     })
     .unwrap();
     let target = macos::target(&policy, &private, &fixture.path("home")).unwrap();

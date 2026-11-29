@@ -1,7 +1,8 @@
 //! A child as the registry holds it (§40.50 items 2, 6): its harness, mode
-//! and directory, its harness session, its turns, and for a Vibe child the
-//! private home it keeps for its life (Vibe, Muse Code), removed when the child is
-//! forgotten (X6a).
+//! and directory, its harness session, its turns, the private home a Vibe
+//! or Muse Code child keeps for its life, removed when the child is
+//! forgotten (X6a), and the session directory made for a Muse child
+//! (X6c U5).
 
 use serde_json::Value;
 
@@ -25,6 +26,10 @@ pub struct Child {
     pub stopped: bool,
     pub current: Option<Turn>,
     pub limit_seconds: u64,
+    /// The private home made at its first turn (X6a, X6c U10).
+    pub home: Option<std::path::PathBuf>,
+    /// A Muse child's session directory, made at its first turn (X6c U5).
+    pub session_dir: Option<std::path::PathBuf>,
 }
 
 impl Child {
@@ -93,10 +98,14 @@ pub(super) fn filed_as(filed: Option<&Value>, dispositions: &[&str]) -> bool {
 }
 
 impl Drop for Child {
-    /// A forgotten child takes its private home with it (X6a, X6b).
+    /// A forgotten child takes its private home with it (X6a, X6b), and a
+    /// Muse session directory no turn wrote (X6c U5).
     fn drop(&mut self) {
-        if let Some(kind) = super::home::kind(self.agent) {
-            super::home::forget(kind, &self.id);
+        if let Some(home) = &self.home {
+            super::home::forget(home);
+        }
+        if let Some(dir) = &self.session_dir {
+            let _ = std::fs::remove_dir(dir);
         }
     }
 }

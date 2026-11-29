@@ -217,7 +217,7 @@ pub fn rules(
     agent: Agent,
     home: &Path,
     var: &dyn Fn(&str) -> Option<OsString>,
-    (session, child_home): (Option<&str>, Option<&Path>),
+    (session, child_home, session_dir): (Option<&str>, Option<&Path>, Option<&Path>),
     directory: &Path,
 ) -> Result<Rules, String> {
     let client = client(agent);
@@ -235,7 +235,7 @@ pub fn rules(
             let own = super::agy::rules(home, var, directory, session)?;
             (own.allow, own.protect, own.hidden)
         }
-        Agent::Muse => (super::muse::rules(home, var, session)?, vec![], vec![]),
+        Agent::Muse => (super::muse::rules(session_dir)?, vec![], vec![]),
         _ => (vec![], vec![], vec![]),
     };
     if !allow.is_empty() {

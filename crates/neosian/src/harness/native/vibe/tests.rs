@@ -44,7 +44,7 @@ fn read(lines: &[Value]) -> Vec<Said> {
         .iter()
         .flat_map(|l| reader.line(l.as_object().unwrap()))
         .collect();
-    said.extend(reader.finish());
+    said.extend(reader.finish(true));
     said
 }
 
@@ -95,4 +95,43 @@ fn a_mid_turn_answer_another_session_or_turn_does_not_complete() {
     pending[5]["outcome"] = json!(null);
     assert_eq!(read(&pending).last(), Some(&Said::Failed), "not committed");
     assert_eq!(read(&[]), [Said::Failed]);
+}
+
+#[test]
+fn a_turn_completes_only_on_a_clean_end_of_its_stream() {
+    // X6c U7: the output reached its end, and every line was readable.
+    let lines = turn();
+    let mut cut = Reader::default();
+    for line in &lines {
+        cut.line(line.as_object().unwrap());
+    }
+    assert_eq!(cut.finish(false), vec![Said::Failed], "the drain deadline");
+    let mut garbled = Reader::default();
+    for line in &lines {
+        garbled.line(line.as_object().unwrap());
+    }
+    garbled.malformed();
+    assert_eq!(
+        garbled.finish(true),
+        vec![Said::Failed],
+        "a line after the answer"
+    );
+    // Through the capture: plain text, then truncated JSON, after the answer.
+    for tail in ["Error: provider went away\n", "{\"sessionId\": \"75b8"] {
+        let mut capture =
+            crate::harness::capture::Capture::new(crate::harness::adapter::Agent::Vibe);
+        for line in &lines {
+            capture.push(format!("{line}\n").as_bytes());
+        }
+        capture.push(tail.as_bytes());
+        assert!(!capture.finish(true).completed, "{tail}");
+    }
+    let mut clean = crate::harness::capture::Capture::new(crate::harness::adapter::Agent::Vibe);
+    for line in &lines {
+        clean.push(format!("{line}\n\n").as_bytes());
+    }
+    assert!(
+        clean.finish(true).completed,
+        "blank lines are not malformed"
+    );
 }

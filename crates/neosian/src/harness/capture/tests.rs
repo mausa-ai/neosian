@@ -28,7 +28,7 @@ fn tools(captured: Captured) -> Vec<Value> {
 
 #[test]
 fn a_claude_code_turn_is_what_its_hooks_would_have_sent() {
-    let captured = fed(Agent::ClaudeCode, fixtures::claude()).finish();
+    let captured = fed(Agent::ClaudeCode, fixtures::claude()).finish(true);
     assert_eq!(
         captured.session.as_deref(),
         Some("5eab6b3f-d0af-49c3-9c0c-a9b47c2c8ebe")
@@ -52,11 +52,11 @@ fn a_claude_code_turn_is_what_its_hooks_would_have_sent() {
 
 #[test]
 fn codex_and_opencode_answers_are_their_last_message_and_last_step() {
-    let codex = fed(Agent::Codex, fixtures::codex()).finish();
+    let codex = fed(Agent::Codex, fixtures::codex()).finish(true);
     assert!(codex.completed);
     assert_eq!(codex.answer, "done");
     assert_eq!(tools(codex).len(), 2);
-    let opencode = fed(Agent::OpenCode, fixtures::opencode()).finish();
+    let opencode = fed(Agent::OpenCode, fixtures::opencode()).finish(true);
     assert!(opencode.completed);
     assert_eq!(opencode.answer, "Succeeded: created `probe8.txt`.");
     let kept = tools(opencode).len();
@@ -70,7 +70,7 @@ fn codex_and_opencode_answers_are_their_last_message_and_last_step() {
     ] {
         steps.push(format!("{line}\n").as_bytes());
     }
-    assert_eq!(steps.finish().answer, "one\ntwo");
+    assert_eq!(steps.finish(true).answer, "one\ntwo");
 }
 
 #[test]
@@ -82,7 +82,7 @@ fn one_completed_turn_is_one_record_whatever_repeats() {
     lines.push(r#"{"type":"turn.completed","usage":{}}"#);
     lines.push(r#"{"type":"item.completed","item":{"id":"item_9","type":"command_execution","command":"late","aggregated_output":"","exit_code":0}}"#);
     lines.push(r#"{"type":"turn.failed","error":{"message":"late"}}"#);
-    let captured = fed(Agent::Codex, &lines).finish();
+    let captured = fed(Agent::Codex, &lines).finish(true);
     assert!(captured.completed);
     let ids: Vec<Value> = tools(captured)
         .into_iter()
@@ -97,9 +97,9 @@ fn a_failure_before_the_completion_is_a_turn_not_completed() {
     capture.push(b"{\"type\":\"thread.started\",\"thread_id\":\"t-1\"}\n");
     capture.push(b"{\"type\":\"turn.failed\",\"error\":{\"message\":\"quota\"}}\n");
     capture.push(b"{\"type\":\"turn.completed\"}\n");
-    let captured = capture.finish();
+    let captured = capture.finish(true);
     assert!(!captured.completed);
-    let silent = fed(Agent::ClaudeCode, &fixtures::claude()[..8]).finish();
+    let silent = fed(Agent::ClaudeCode, &fixtures::claude()[..8]).finish(true);
     assert!(!silent.completed, "no result line, no completed turn");
 }
 
@@ -113,13 +113,13 @@ fn output_split_anywhere_reads_the_same() {
     for piece in whole.as_bytes().chunks(7) {
         capture.push(piece);
     }
-    let captured = capture.finish();
+    let captured = capture.finish(true);
     assert!(captured.completed);
     assert_eq!(tools(captured).len(), 2);
     // The last line needs no newline.
     let mut capture = Capture::new(Agent::Codex);
     capture.push(fixtures::codex().join("\n").as_bytes());
-    assert!(capture.finish().completed);
+    assert!(capture.finish(true).completed);
 }
 
 #[test]
@@ -139,12 +139,12 @@ fn a_turn_past_its_bound_is_marked_and_keeps_nothing_more() {
             capture.push(b"\n");
         }
     }
-    let wide = wide.finish();
+    let wide = wide.finish(true);
     assert!(!wide.over && wide.completed);
     assert_eq!(tools(wide).len(), 3);
-    let narrow = narrow.finish();
+    let narrow = narrow.finish(true);
     assert!(narrow.over, "the turn passed 2 KiB");
-    let short = short.finish();
+    let short = short.finish(true);
     assert!(short.over, "a line passed 1 KiB");
     assert!(!short.completed, "nothing is read past the bound (X4e P5)");
     let mut said = Capture::bounded(Agent::OpenCode, LINE_BYTES, 100);
@@ -153,13 +153,13 @@ fn a_turn_past_its_bound_is_marked_and_keeps_nothing_more() {
         "w".repeat(101)
     );
     said.push(format!("{text}\n").as_bytes());
-    assert!(said.finish().over, "the answer counts toward the bound");
+    assert!(said.finish(true).over, "the answer counts toward the bound");
 }
 
 #[test]
 fn the_spool_has_no_name_in_the_directory() {
     use std::os::unix::fs::MetadataExt;
-    let captured = fed(Agent::Codex, fixtures::codex()).finish();
+    let captured = fed(Agent::Codex, fixtures::codex()).finish(true);
     let file = captured.tools.expect("spooled");
     let metadata = file.metadata().expect("metadata");
     assert_eq!(metadata.nlink(), 0, "unlinked as soon as it was made");
@@ -192,7 +192,7 @@ fn retained_words_and_waiting_inputs_count_and_are_let_go_past_the_bound() {
         waiting.push(format!("{call}\n").as_bytes());
     }
     assert!(waiting.over && waiting.calls.is_empty() && waiting.pending == 0);
-    assert!(waiting.finish().over);
+    assert!(waiting.finish(true).over);
 }
 
 #[test]
@@ -243,7 +243,7 @@ fn a_call_the_capture_cannot_keep_leaves_the_turn_unfiled() {
         Agent::Pi,
         &lines.iter().map(String::as_str).collect::<Vec<_>>(),
     );
-    let kept = kept.finish();
+    let kept = kept.finish(true);
     assert!(kept.completed && tools(kept).len() == CALLS_KEPT);
     let lines = pi_turn(CALLS_KEPT + 1);
     let dropped = fed(
@@ -251,7 +251,7 @@ fn a_call_the_capture_cannot_keep_leaves_the_turn_unfiled() {
         &lines.iter().map(String::as_str).collect::<Vec<_>>(),
     );
     assert!(
-        !dropped.finish().completed,
+        !dropped.finish(true).completed,
         "never filed with a round missing"
     );
 }
@@ -270,12 +270,12 @@ fn what_a_stateful_reader_holds_counts_toward_the_bound() {
         );
         cursor.push(format!("{started}\n").as_bytes());
     }
-    assert!(cursor.finish().over, "Cursor's started IDs");
+    assert!(cursor.finish(true).over, "Cursor's started IDs");
     // 200 waiting calls hold 1890 bytes in the capture and 1490 in the
     // reader: only both together pass 3000.
     let mut pi = Capture::bounded(Agent::Pi, LINE_BYTES, 3000);
     for line in pi_turn(200).iter().take(201) {
         pi.push(format!("{line}\n").as_bytes());
     }
-    assert!(pi.finish().over, "Pi's open calls");
+    assert!(pi.finish(true).over, "Pi's open calls");
 }

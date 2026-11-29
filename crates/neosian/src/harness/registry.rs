@@ -64,31 +64,9 @@ pub(super) fn available() -> (Vec<&'static str>, Vec<&'static str>) {
     )
 }
 
-/// Turn directories a killed watcher left behind: `neosian-harness-PID-*`
-/// whose PID no longer runs.
-fn remove_stale() {
-    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let pid = name
-            .to_str()
-            .and_then(|name| name.strip_prefix("neosian-harness-"))
-            .and_then(|rest| rest.split('-').next())
-            .and_then(|pid| pid.parse::<i32>().ok());
-        if let Some(pid) = pid
-            && !super::tree::exists(pid)
-            && entry.path().join(super::MARKER).exists()
-        {
-            let _ = std::fs::remove_dir_all(entry.path());
-        }
-    }
-}
-
 impl Registry {
     pub fn new(settings: Settings, pinned: super::selection::Pinned) -> Self {
-        remove_stale();
+        super::home::sweep();
         let here = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/"));
         Self {
             settings,
@@ -191,6 +169,8 @@ impl Registry {
             stopped: false,
             current: None,
             limit_seconds: self.settings.turn_seconds,
+            home: None,
+            session_dir: None,
         };
         if let Err(refusal) = begin::turn(self, memory, naming, &mut child, prompt) {
             return refusal;

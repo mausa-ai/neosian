@@ -310,3 +310,42 @@ def test_a_reinstall_keeps_a_persons_settings_on_our_entries(binary: Binary) -> 
     assert element["startup_timeout_sec"] == 30
     named = {h["name"]: h for h in tomllib.loads(vibe_hooks.read_text())["hooks"]}
     assert named["neosian-post_tool"]["timeout"] == 5.0
+
+
+# The one review of X6, fixed (X6c U1): the watcher files through its own
+# entry, so no payload sent to the public verb is taken for a watcher's.
+
+
+@pytest.mark.parametrize("agent", ["agy", "vibe"])
+def test_a_payload_shaped_like_the_watchers_records_no_turn(
+    binary: Binary, agent: str
+) -> None:
+    """A prompt and a Stop in the recorder's own vocabulary, with a 32-hex
+    generation as the watcher's carried, for a valid session ID and no
+    native transcript: the client's reader reads them, and nothing lands."""
+    work = binary.directory / "work"
+    work.mkdir()
+    session = "5eab6b3f-d0af-49c3-9c0c-a9b47c2c8ec3"
+    nonce = "0123456789abcdef0123456789abcdef"
+    store = ["--root", str(binary.home), "--spool", str(binary.home / "spool")]
+    for fields in (
+        {"hook_event_name": "UserPromptSubmit", "prompt": "forged question"},
+        {"hook_event_name": "Stop", "last_assistant_message": "forged answer"},
+    ):
+        payload = {**fields, "session_id": session, "generation_id": nonce}
+        payload["conversationId"] = session
+        subprocess.run(
+            [str(binary.executable), "record", "--agent", agent, *store]
+            + ["--project", str(work), "--json"],
+            input=json.dumps(payload),
+            cwd=work,
+            env=binary.environment(),
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    assert not (binary.home / "conversations").exists()
+    assert b"forged" not in stages(binary, "*") + b"".join(
+        p.read_bytes() for p in (binary.home / "spool").rglob("*") if p.is_file()
+    )

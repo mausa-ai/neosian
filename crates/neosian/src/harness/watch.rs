@@ -15,20 +15,14 @@
 
 use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
-use std::process::Stdio;
-use std::sync::{Arc, Mutex, PoisonError, mpsc};
-use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use clap::Args;
 
 use super::adapter::{self, Agent, McpServer, Request};
-use super::capture::Capture;
-use super::ending::{self, ignore_sigterm};
-use super::filing;
 use super::plan::{Checked, PLAN_BYTES, WirePlan, check, read_only};
 use super::probe;
-use super::sandbox::{self, Launch, Private};
+use super::sandbox::{self, Private};
 use super::text::say;
 
 /// How long a turn's processes have to end after SIGTERM.
@@ -80,39 +74,6 @@ fn own_server(plan: &Checked) -> io::Result<McpServer> {
     })
 }
 
-/// The turn's record while it runs; the filing takes it out at the end.
-type Recording = Arc<Mutex<Option<Capture>>>;
-
-/// Copy the harness's stream to the watcher's own descriptor `fd` (1 or
-/// 2) as it arrives, written through the descriptor number itself: the
-/// command door holds the standard streams' locks for the watcher's whole
-/// run, and a second descriptor would keep the server's pipe open after the
-/// watcher points 1 and 2 at /dev/null. Standard output also reaches the
-/// turn's record, whole, after it is relayed (X4a).
-fn relay(
-    mut from: impl Read + Send + 'static,
-    fd: i32,
-    record: Option<Recording>,
-) -> JoinHandle<()> {
-    thread::spawn(move || {
-        let mut to = ending::raw(fd);
-        let mut chunk = [0u8; 8192];
-        while let Ok(n) = from.read(&mut chunk) {
-            if n == 0 || to.write_all(&chunk[..n]).is_err() {
-                break;
-            }
-            if let Some(record) = &record
-                && let Some(capture) = record
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .as_mut()
-            {
-                capture.push(&chunk[..n]);
-            }
-        }
-    })
-}
-
 pub fn run(_args: &Watch, err: &mut impl Write) -> io::Result<u8> {
     let mut warned = Vec::new();
     let Some(settings) = super::served(&mut |line: &str| warned.push(line.to_string())) else {
@@ -148,7 +109,11 @@ pub fn run(_args: &Watch, err: &mut impl Write) -> io::Result<u8> {
     let session = plan.resume.as_deref().unwrap_or(&plan.new_session);
     let resume = plan.resume.is_some();
     let private = Private::make()?;
-    let state = (private.path(), plan.child_home.as_deref());
+    let state = (
+        private.path(),
+        plan.child_home.as_deref(),
+        plan.session_dir.as_deref(),
+    );
     let pi = match sandbox::ready(plan.agent, (session, resume), &plan.directory, state) {
         Ok(paths) => paths,
         Err(sentence) => return refuse(err, &sentence),
@@ -164,6 +129,7 @@ pub fn run(_args: &Watch, err: &mut impl Write) -> io::Result<u8> {
         // A Cursor chat or agy conversation is known once announced (X5b).
         session: (!matches!(plan.agent, Agent::Cursor | Agent::Agy) || resume).then_some(session),
         child_home: plan.child_home.as_deref(),
+        session_dir: plan.session_dir.as_deref(),
     };
     let launch = match sandbox::prepare(&turn) {
         Ok(launch) => launch,
@@ -201,97 +167,9 @@ pub fn run(_args: &Watch, err: &mut impl Write) -> io::Result<u8> {
         child_home: plan.child_home.as_deref(),
     };
     match adapter::plan(&request) {
-        Ok(built) => drive(&plan, &launch, &program, &built.argv, &built.env, prompt),
+        Ok(built) => {
+            super::drive::drive(&plan, &launch, &program, (&built.argv, &built.env), prompt)
+        }
         Err(unplanned) => refuse(err, &unplanned.sentence()),
     }
-}
-
-fn drive(
-    plan: &Checked,
-    launch: &Launch,
-    program: &Path,
-    argv: &[String],
-    env: &[(String, String)],
-    prompt: Vec<u8>,
-) -> io::Result<u8> {
-    // Muse reads its prompt only from a regular file: an anonymous one (X6b).
-    let fed = match plan.agent {
-        Agent::Muse => Stdio::from(super::muse::prompt_file(&prompt)?),
-        _ => Stdio::piped(),
-    };
-    let mut harness = launch
-        .command(program, &argv[1..], env)
-        .current_dir(&plan.directory)
-        .stdin(fed)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    // Only now, so the harness keeps the default disposition: the group's
-    // SIGTERM is for everyone but the watcher, which sends it.
-    ignore_sigterm();
-    let asked = prompt.clone();
-    let prompt = plan.agent.stdin(&prompt);
-    if let Some(mut stdin) = harness.stdin.take() {
-        thread::spawn(move || {
-            let _ = stdin.write_all(&prompt);
-        });
-    }
-    let record: Recording = Arc::new(Mutex::new(Some(Capture::new(plan.agent))));
-    let relays = [
-        relay(
-            harness.stdout.take().expect("piped"),
-            1,
-            Some(Arc::clone(&record)),
-        ),
-        relay(harness.stderr.take().expect("piped"), 2, None),
-    ];
-    let (ended, closed) = mpsc::channel::<()>();
-    thread::spawn(move || {
-        let mut sink = [0u8; 256];
-        let mut input = io::stdin();
-        while matches!(input.read(&mut sink), Ok(n) if n > 0) {}
-        let _ = ended.send(());
-    });
-    let own = std::process::id() as i32;
-    let status = loop {
-        if let Some(status) = harness.try_wait()? {
-            break Some(status);
-        }
-        match closed.recv_timeout(Duration::from_millis(20)) {
-            Err(mpsc::RecvTimeoutError::Timeout) => continue,
-            Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => break None,
-        }
-    };
-    let Some(status) = status else {
-        ending::end_tree(&mut harness, own);
-        return Ok(1);
-    };
-    let drained = Instant::now() + Duration::from_millis(500);
-    for handle in relays {
-        while !handle.is_finished() && Instant::now() < drained {
-            thread::sleep(Duration::from_millis(10));
-        }
-    }
-    let code = ending::code(status);
-    // The turn is filed before the answer, so the parent reads it at once,
-    // or is told it waits for its destination (X4a).
-    let captured = record
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .take()
-        .map(Capture::finish);
-    // A stop that reached the watcher before filing begins prevents it;
-    // once the server is told filing began, the turn is recorded (X4e P6).
-    let filed = if matches!(closed.try_recv(), Err(mpsc::TryRecvError::Empty)) {
-        filing::begun(&plan.nonce);
-        filing::file(plan, &asked, captured, code)
-    } else {
-        serde_json::json!({"disposition": "stopped"})
-    };
-    filing::report(&plan.nonce, &filed);
-    // The result first: the exit line, then the server's pipes closed, so
-    // the answer does not wait for what the harness left behind (#431).
-    ending::report(&plan.nonce, code);
-    ending::leftovers(own, &closed);
-    Ok(code)
 }

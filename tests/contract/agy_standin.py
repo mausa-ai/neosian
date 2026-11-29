@@ -10,9 +10,10 @@ conversation ID and the final answer, or adding or dropping whole lines.
 
 Words in the prompt choose a behavior: the read turn is the default;
 `no-result` (no result line), `changed-conversation` (the result names
-another conversation), `bad-model` (the captured failure result, exit 1),
-`sleep:N`, `writes` (benign writes and reads of $STANDIN_WRITES and
-$STANDIN_READS, `$CONVERSATION` expanded). $STANDIN_AUTH chooses the
+another conversation), `bad-model` (the captured failure result, exit 1,
+or exit 0 with `zero`), `sleep:N`, `writes` (benign writes and reads of
+$STANDIN_WRITES and $STANDIN_READS, `$CONVERSATION` expanded to a new
+conversation's file and `$OWN` to the turn's own). $STANDIN_AUTH chooses the
 `models` answer: `in` or `out` (the captured signed-out answer).
 """
 
@@ -59,11 +60,13 @@ def fixtures() -> Path:
     return Path(os.environ["STANDIN_FIXTURES"])
 
 
-def probes(conversation: Path) -> dict[str, str]:
+def probes(conversation: Path, own: Path) -> dict[str, str]:
     results = {}
     for name, path in json.loads(os.environ.get("STANDIN_WRITES", "{}")).items():
+        path = path.replace("$CONVERSATION", str(conversation))
         try:
-            Path(path.replace("$CONVERSATION", str(conversation))).write_text("x\n")
+            with Path(path.replace("$OWN", str(own))).open("a") as handle:
+                handle.write("x\n")
             results[name] = "written"
         except OSError as error:
             results[name] = errno.errorcode.get(error.errno or 0, "error")
@@ -112,7 +115,7 @@ def main() -> int:
         log(entry)
         sys.stdout.write((fixtures() / "agy-bad-model.jsonl").read_text())
         sys.stderr.write("error: invalid model selection\n")
-        return 1
+        return 0 if "zero" in words else 1
     conversation = flag(argv, "--conversation") or str(uuid.uuid4())
     store = Path.home() / ".gemini" / "antigravity-cli" / "conversations"
     database = store / f"{conversation}.db"
@@ -123,7 +126,7 @@ def main() -> int:
     with database.open("a") as handle:
         handle.write(prompt + "\n")
     if "writes" in words:
-        entry["probes"] = probes(store / f"{uuid.uuid4()}.db")
+        entry["probes"] = probes(store / f"{uuid.uuid4()}.db", database)
     log(entry | {"conversation": conversation})
     for word in words:
         if word.startswith("sleep:"):

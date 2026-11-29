@@ -4,13 +4,15 @@
 It logs its argv, its prompt, what kind of file its stdin was, the private
 configuration it found and the variables a child must or must not hold to
 the test's collector, keeps the session under `$XDG_DATA_HOME/muse/sessions/
-YYYY/MM/DD/ID/` as Muse does, and replays the literal lines of live runs
+YYYY/MM/DD/ID/` as Muse does (today's local date for a new session, the
+existing directory of that ID when there is one), and replays the literal lines of live runs
 (`fixtures/harness/muse-read-turn.jsonl` from record/investigation-2026-11-29/
 streams/muse-readonly.jsonl, and `muse-bad-model.jsonl`), changing only the
 stream ID, the prompt and the final text, or dropping whole lines.
 
 Words in the prompt choose a behavior: the read turn is the default;
-`failed` (the captured failed run, exit 1), `no-terminal`, `changed-session`
+`failed` (the captured failed run, exit 1, or exit 0 with `zero`),
+`no-terminal`, `changed-session`
 (the terminal names another session), `no-key` (the captured missing
 credentials, exit 1), `sleep:N`, `writes` (benign writes to $STANDIN_WRITES,
 `$SESSION_DIR` expanded). $STANDIN_AUTH chooses the `usage` answer: `in` or
@@ -53,11 +55,16 @@ def flag(argv: list[str], name: str) -> str | None:
 
 
 def config() -> dict[str, Any]:
-    """What the child's configuration home holds of Muse's."""
+    """What the child's configuration home holds of Muse's: the settings'
+    keys and every field of the sign-in record's providers, or False."""
     base = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "muse"
     settings = base / "settings.json"
     found = json.loads(settings.read_text()) if settings.is_file() else {}
-    return {"settings": sorted(found), "auth": (base / "auth.json").is_file()}
+    auth: Any = False
+    if (base / "auth.json").is_file():
+        providers = json.loads((base / "auth.json").read_text())["providers"]
+        auth = sorted({field for provider in providers.values() for field in provider})
+    return {"settings": sorted(found), "auth": auth}
 
 
 def writes(session_dir: Path) -> dict[str, str]:
@@ -116,9 +123,12 @@ def main() -> int:
         return 1
     session = flag(argv, "--session-id") or ""
     data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
-    day = time.strftime("%Y/%m/%d", time.gmtime())
-    session_dir = data / "muse" / "sessions" / day / session
+    sessions = data / "muse" / "sessions"
+    found = sorted(sessions.glob(f"*/*/*/{session}"))
+    day = time.strftime("%Y/%m/%d", time.localtime())
+    session_dir = found[0] if found else sessions / day / session
     session_dir.mkdir(parents=True, exist_ok=True)
+    entry["sessions"] = [str(p.relative_to(sessions)) for p in found]
     with (session_dir / "session.jsonl").open("a") as handle:
         handle.write(json.dumps({"prompt": prompt}) + "\n")
     if "writes" in words:
@@ -136,7 +146,7 @@ def main() -> int:
     for line in lines:
         sys.stdout.write(json.dumps(line) + "\n")
         sys.stdout.flush()
-    return 1 if "failed" in words else 0
+    return 1 if "failed" in words and "zero" not in words else 0
 
 
 if __name__ == "__main__":

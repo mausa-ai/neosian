@@ -14,9 +14,11 @@ pub(super) struct Fixture {
 impl Fixture {
     pub(super) fn new(name: &str) -> Self {
         let scratch = Scratch::new(name);
-        for dir in ["home/work", "private", "home/.neosian"] {
+        let agy = "home/.gemini/antigravity-cli/conversations";
+        for dir in ["home/work", "private", "home/.neosian", agy] {
             std::fs::create_dir_all(scratch.path().join(dir)).unwrap();
         }
+        std::fs::write(scratch.path().join(agy).join(format!("{SESSION}.db")), "").unwrap();
         std::fs::write(scratch.path().join("home/.neosian/.store.lock"), "\0").unwrap();
         Self { scratch }
     }
@@ -41,6 +43,7 @@ impl Fixture {
             var,
             session: Some(SESSION),
             child_home: Some(&self.path("vibe-home")),
+            session_dir: Some(&self.path("muse-session")),
         })
     }
 
@@ -275,6 +278,7 @@ fn a_link_is_followed_to_where_it_leads_or_refused_when_it_escapes() {
         var: &unset,
         session: None,
         child_home: None,
+        session_dir: None,
     })
     .unwrap();
     assert!(

@@ -4,6 +4,8 @@
 use std::io::Read;
 use std::path::Path;
 
+use serde_json::json;
+
 use super::super::adapter::{Agent, Mode, Request, plan as adapter_plan};
 use super::super::events::Event;
 
@@ -71,6 +73,7 @@ fn both_modes_run_the_planned_argv_with_a_chosen_session_and_no_hooks() {
     assert_eq!(Agent::Muse.stdin(b"x"), b"x");
 }
 
+#[cfg(unix)]
 #[test]
 fn the_prompt_is_an_anonymous_regular_file() {
     let mut file = super::prompt_file(b"Read note.txt").unwrap();
@@ -113,4 +116,37 @@ fn the_display_shows_the_session_deltas_tools_and_the_terminal() {
         Agent::Muse.read(&failed)[1],
         Event::Failure("model `x` does not exist".into())
     );
+}
+
+#[test]
+fn a_keychain_sign_in_is_rebuilt_from_its_metadata_and_other_shapes_are_refused() {
+    // X6c U9: never the original bytes; a token beside a Keychain storage
+    // is not copied, and the person's name and address are not either.
+    let person = json!({"schema_version": 2, "providers": {"meta": {
+        "mechanism": "oauth", "storage": "keychain", "obtained_via": "device_code",
+        "api_base_url": "https://api.example/v1", "user_email": "a@example.org",
+        "user_full_name": "A", "subs_active": true, "access_token": "t0ken"}}});
+    let rebuilt = super::keychain_only(person.to_string().as_bytes()).unwrap();
+    assert_eq!(
+        rebuilt,
+        json!({"schema_version": 2, "providers": {"meta": {"mechanism": "oauth",
+            "storage": "keychain", "obtained_via": "device_code",
+            "api_base_url": "https://api.example/v1"}}})
+    );
+    for refused in [
+        json!({"providers": {"meta": {"storage": "keychain"}}}),
+        json!({"schema_version": "2", "providers": {"meta": {"storage": "keychain"}}}),
+        json!({"schema_version": 2, "providers": {}}),
+        json!({"schema_version": 2, "providers": {"meta": "keychain"}}),
+        json!({"schema_version": 2, "providers": {"meta": {"storage": "file"}}}),
+        json!({"schema_version": 2, "providers": {"meta": {"storage": "keychain", "mechanism": 1}}}),
+        json!({"schema_version": 2, "providers": {"a": {"storage": "keychain"}, "b": {}}}),
+        json!([1]),
+    ] {
+        assert!(
+            super::keychain_only(refused.to_string().as_bytes()).is_err(),
+            "{refused}"
+        );
+    }
+    assert!(super::keychain_only(b"not json").is_err());
 }

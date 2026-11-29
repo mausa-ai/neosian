@@ -140,6 +140,10 @@ mod tests {
             "signin_muse",
             "muse_auth_file",
             "cursor_unverified",
+            "home_refused",
+            "muse_session_dir",
+            "agy_conversation_file",
+            "agy_conversations_unlisted",
         ] {
             let sentence = say(key, &[]);
             assert!(

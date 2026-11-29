@@ -1,7 +1,9 @@
 //! Filing a watched turn (X4a): the watcher, which runs outside any limit
 //! put on the child, hands the turn it captured to the record verb itself,
-//! as the child's own hooks would have, one payload per call: the prompt,
-//! each completed tool call, then Stop with the answer. So the recorder's
+//! as the child's own hooks would have, one event per call: the prompt,
+//! each completed tool call, then Stop with the answer. Each call goes
+//! through `neosian harness-file`, the watcher's own entry, which checks
+//! the plan again and takes the session and project from it (X6c U1). So the recorder's
 //! rules hold unchanged: capture consent and capture off, `record pause`,
 //! the destination and policy the turn is closed under, the keep limit, the
 //! queue and the detached lander, records or the legacy path. The verb runs
@@ -104,33 +106,6 @@ fn existed(plan: &Checked, native: &str) -> Result<bool, String> {
     Ok(link::existed(&store, &scopes, &conversation))
 }
 
-/// The payload for `event`, with the session and the turn's identity. The
-/// record verb reads a Cursor turn in Cursor's own hook vocabulary, so a
-/// Cursor child's payloads are shaped as its hooks would send them (X5b).
-fn payload(plan: &Checked, native: &str, event: &str, mut fields: Value) -> Value {
-    fields["session_id"] = json!(native);
-    fields["hook_event_name"] = json!(event);
-    // The watcher's turn is one generation, as a plugin names its turns.
-    fields["generation_id"] = json!(plan.nonce);
-    if plan.agent == Agent::Cursor {
-        let named = match event {
-            PROMPT_EVENT => "beforeSubmitPrompt",
-            TOOL_EVENT => "postToolUse",
-            RESPONSE_EVENT => "afterAgentResponse",
-            _ => "stop",
-        };
-        fields["hook_event_name"] = json!(named);
-        fields["conversation_id"] = json!(native);
-        if let Some(response) = fields
-            .as_object_mut()
-            .and_then(|f| f.remove("tool_response"))
-        {
-            fields["tool_output"] = response;
-        }
-    }
-    fields
-}
-
 /// File the captured turn, or say why it is not filed. `code` is the
 /// harness's exit status; `captured` is None when nothing was captured.
 pub fn file(plan: &Checked, prompt: &[u8], captured: Option<Captured>, code: u8) -> Value {
@@ -166,10 +141,10 @@ pub fn file(plan: &Checked, prompt: &[u8], captured: Option<Captured>, code: u8)
         }
     }
     let prompt = String::from_utf8_lossy(prompt);
-    let asked = payload(plan, &native, PROMPT_EVENT, json!({"prompt": prompt}));
+    let asked = json!({"prompt": prompt});
     // A hook that fails leaves the next event to try, and so does this; a
     // verb that does not finish is not asked again.
-    match call(plan, &native, &asked) {
+    match call(plan, &native, PROMPT_EVENT, asked) {
         Ok(envelope) => {
             if let Some(refused) = envelope["disposition"]
                 .as_str()
@@ -192,8 +167,7 @@ pub fn file(plan: &Checked, prompt: &[u8], captured: Option<Captured>, code: u8)
         else {
             return failed(&say("record_spool_unreadable", &[]));
         };
-        let tool = payload(plan, &native, TOOL_EVENT, tool);
-        if let Err(Failure::Slow(error)) = call(plan, &native, &tool) {
+        if let Err(Failure::Slow(error)) = call(plan, &native, TOOL_EVENT, tool) {
             return failed(&error);
         }
     }
@@ -201,14 +175,12 @@ pub fn file(plan: &Checked, prompt: &[u8], captured: Option<Captured>, code: u8)
     if plan.agent == Agent::Cursor {
         // Cursor's stop carries no text: its answer is a response event.
         let said = json!({"text": captured.answer});
-        let response = payload(plan, &native, RESPONSE_EVENT, said);
-        if let Err(Failure::Slow(error)) = call(plan, &native, &response) {
+        if let Err(Failure::Slow(error)) = call(plan, &native, RESPONSE_EVENT, said) {
             return failed(&error);
         }
         answer = json!({"status": "completed"});
     }
-    let stopped = payload(plan, &native, STOP_EVENT, answer);
-    match call(plan, &native, &stopped) {
+    match call(plan, &native, STOP_EVENT, answer) {
         Ok(envelope) => json!({
             "disposition": envelope["disposition"],
             "conversation": envelope["conversation_id"],

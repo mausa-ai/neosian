@@ -34,8 +34,6 @@ pub fn parse_payload(text: &str, agent: &str) -> Result<Payload, String> {
     };
     if agent == "cursor" {
         raw = cursor_payload(raw);
-    } else if super::readers::watched(&raw) {
-        // The harness watcher's turn, already reduced (X6a).
     } else if agent == "agy" {
         raw = super::readers::agy::payload(raw);
     } else if agent == "vibe" {
@@ -53,7 +51,7 @@ pub fn parse_payload(text: &str, agent: &str) -> Result<Payload, String> {
 }
 
 /// Cursor's native hook vocabulary, reduced to the recorder's events.
-fn cursor_payload(mut payload: Payload) -> Payload {
+pub(super) fn cursor_payload(mut payload: Payload) -> Payload {
     let event = payload
         .get("hook_event_name")
         .cloned()

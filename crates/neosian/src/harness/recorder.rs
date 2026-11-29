@@ -1,8 +1,10 @@
-//! One call of the record verb for the watcher's filing (X4a): the
-//! running executable's `record` with this server's store selection,
-//! `--project` the child's directory and `--json`, one hook payload on its
-//! standard input, the parent and session in the variables its hooks read,
-//! SIGTERM back to its default, and a bound on how long it may take.
+//! One call of the record verb for the watcher's filing (X4a), through the
+//! watcher's own entry (X6c U1): the running executable's hidden
+//! `harness-file` with the watcher's plan, the session it files under, the
+//! event and its fields on its standard input; it checks the plan again and
+//! runs the record verb with the plan's store selection, `--project` the
+//! child's directory and `--json`, the parent and session from the plan.
+//! SIGTERM is back to its default, and how long it may take is bounded.
 
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
@@ -12,6 +14,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use super::adapter::{PARENT_ENV, SESSION_ENV};
+use super::file::FILE_VERB;
 use super::plan::Checked;
 use super::text::say;
 
@@ -54,31 +57,31 @@ impl Failure {
     }
 }
 
-/// One call of the record verb with `payload` on its standard input: its
-/// JSON envelope, or why it failed.
-pub fn call(plan: &Checked, native: &str, payload: &Value) -> Result<Value, Failure> {
+/// One event of the turn filed under `native`: the record verb's JSON
+/// envelope, or why it failed.
+pub fn call(plan: &Checked, native: &str, event: &str, fields: Value) -> Result<Value, Failure> {
     let exe = std::env::current_exe().map_err(|error| Failure::Failed(error.to_string()))?;
     let mut command = Command::new(exe);
     command
-        .args(["record", "--agent", plan.agent.kind()])
-        .args(&plan.selection)
-        .arg("--project")
-        .arg(&plan.directory)
-        .arg("--json")
+        .arg(FILE_VERB)
         .current_dir(&plan.directory)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .env_remove(super::CHILD_ENV);
-    match plan.parent.as_deref() {
-        Some(parent) => command.env(PARENT_ENV, parent).env(SESSION_ENV, native),
-        None => command.env_remove(PARENT_ENV).env_remove(SESSION_ENV),
-    };
+        .env_remove(super::CHILD_ENV)
+        .env_remove(PARENT_ENV)
+        .env_remove(SESSION_ENV);
     super::ending::restore_sigterm(&mut command);
     let mut child = command
         .spawn()
         .map_err(|error| Failure::Failed(error.to_string()))?;
-    let body = payload.to_string();
+    let body = serde_json::json!({
+        "plan": plan.wire,
+        "session": native,
+        "event": event,
+        "fields": fields,
+    })
+    .to_string();
     let mut stdin = child.stdin.take();
     let writer = thread::spawn(move || {
         if let Some(stdin) = stdin.as_mut() {

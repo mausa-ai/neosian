@@ -25,14 +25,17 @@ mod cursor_tests;
 #[cfg(test)]
 mod hardening_tests;
 #[cfg(test)]
+mod homes_tests;
+#[cfg(test)]
 mod launch_tests;
 mod macos;
-mod muse;
+pub mod muse;
 pub mod pi;
 #[cfg(test)]
 mod pi_tests;
 mod policy;
 mod private;
+mod profile;
 mod state;
 mod store;
 #[cfg(test)]
@@ -98,7 +101,7 @@ pub fn admit(
     selection: &[String],
     directory: &Path,
     session: Option<&str>,
-    child_home: Option<&Path>,
+    (child_home, session_dir): (Option<&Path>, Option<&Path>),
 ) -> Result<Admitted, String> {
     if platform() == Platform::Presets {
         return Ok(Admitted {
@@ -117,6 +120,7 @@ pub fn admit(
         selection,
         session,
         child_home,
+        session_dir,
     };
     let (launch, credential) = confine(&turn, Path::new(macos::FACILITY))?;
     // A child of these kinds has no MCP at all: it never had the store to lose.
@@ -143,8 +147,10 @@ pub struct Turn<'a> {
     pub selection: &'a [String],
     /// The session the turn starts or continues, which names Pi's state.
     pub session: Option<&'a str>,
-    /// A Vibe child's private home, its only state (X6a).
+    /// A Vibe or Muse child's private home (X6a).
     pub child_home: Option<&'a Path>,
+    /// A Muse child's session directory, its only state (X6c U5).
+    pub session_dir: Option<&'a Path>,
 }
 
 /// How one turn's harness is started.
@@ -186,6 +192,7 @@ fn confine(turn: &Turn, facility: &Path) -> Result<(Launch, bool), String> {
         var: &var,
         session: turn.session,
         child_home: turn.child_home,
+        session_dir: turn.session_dir,
     })?;
     let profile = policy.profile();
     let target = macos::target(&policy, turn.private, &home)

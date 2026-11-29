@@ -123,16 +123,21 @@ def test_send_continues_only_a_conversation_its_own_watcher_filed(
 
 
 @macos
-@pytest.mark.parametrize("words", ["no-result", "changed-conversation", "bad-model"])
+@pytest.mark.parametrize(
+    "words", ["no-result", "changed-conversation", "bad-model", "bad-model zero"]
+)
 def test_a_turn_without_a_successful_result_of_its_conversation_is_not_filed(
     binary: Binary, harnesses: Harnesses, words: str
 ) -> None:
+    """`bad-model zero`: the failure result with exit 0, so the stream
+    reader alone keeps the turn from being filed (X6c U11)."""
     session = Session(binary, env(harnesses))
     done = start(session, words)
     assert done["record"] is None, done
+    assert not (binary.home / "conversations").exists()
     if words == "bad-model":
         assert done["state"] == "failed" and "invalid model selection" in done["error"]
-    else:
+    elif words != "bad-model zero":
         assert "the harness did not complete it" in notes(done)
         assert stored(binary.home, done["conversation"]) == []
     session.close()
@@ -171,6 +176,8 @@ def test_the_child_writes_a_new_conversation_and_reads_no_integration(
         path.write_text('{"mcpServers": {"x": {"command": "/bin/echo"}}}\n')
     writes = {
         "conversation": "$CONVERSATION",
+        "own": "$OWN",
+        "stray": str(home / "conversations" / "notes.txt"),
         "older": str(older),
         "brain": str(home / "brain" / "probe.txt"),
         "settings": str(home / "settings.json"),
@@ -187,6 +194,8 @@ def test_the_child_writes_a_new_conversation_and_reads_no_integration(
     [run] = turns(harnesses)
     assert run["probes"] == {
         "conversation": "written",
+        "own": "written",
+        "stray": "EPERM",
         "older": "EPERM",
         "brain": "EPERM",
         "settings": "EPERM",
@@ -199,6 +208,28 @@ def test_the_child_writes_a_new_conversation_and_reads_no_integration(
         "project_mcp": "EPERM",
     }
     assert all(run["env"][name] is None for name in TOKENS)
+
+
+@macos
+def test_a_continued_conversation_writes_its_own_file_alone(
+    binary: Binary, harnesses: Harnesses
+) -> None:
+    """X6c U4: a continued conversation's child writes its file and journal
+    names only, and is refused when that file has another name."""
+    home = agy_home(harnesses)
+    writes = {"conversation": "$CONVERSATION", "own": "$OWN"}
+    session = Session(binary, env(harnesses, STANDIN_WRITES=json.dumps(writes)))
+    first = start(session, "first question", mode="write")
+    native = first["session"]
+    recorded(session, "h1", "1")
+    session.harness(command="send", child="h1", prompt="writes")
+    recorded(session, "h1", "2")
+    assert turns(harnesses)[-1]["probes"] == {"conversation": "EPERM", "own": "written"}
+    database = home / "conversations" / f"{native}.db"
+    os.link(database, binary.directory / "twin.db")
+    is_error, said = session.call("harness", command="send", child="h1", prompt="x")
+    assert is_error and "not a single regular file" in said, said
+    session.close()
 
 
 @pytest.mark.skipif(CONFINED, reason="off macOS only")

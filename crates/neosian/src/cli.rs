@@ -122,6 +122,10 @@ enum Command {
     #[cfg(unix)]
     #[command(name = "harness-watch", hide = true)]
     HarnessWatch(crate::harness::watch::Watch),
+    /// One event of a watched turn, filed by its watcher (X6c U1).
+    #[cfg(unix)]
+    #[command(name = "harness-file", hide = true)]
+    HarnessFile(crate::harness::file::File),
     /// Land the closed turns queued under a home (§40.54 item 17.3).
     #[command(name = "record-land", hide = true)]
     RecordLand(crate::record::landing::verb::Land),
@@ -256,6 +260,8 @@ where
         Command::Serve(args) => serve::cli::run(&args, &mut out, &mut err),
         #[cfg(unix)]
         Command::HarnessWatch(args) => crate::harness::watch::run(&args, &mut err),
+        #[cfg(unix)]
+        Command::HarnessFile(args) => crate::harness::file::run(&args, &mut out, &mut err),
         Command::RecordLand(args) => crate::record::landing::verb::run(&args, &mut out, &mut err),
         Command::LoginSnapshot(args) => crate::login::import::run(&args, &mut out, &mut err),
     };

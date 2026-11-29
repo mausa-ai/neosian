@@ -36,12 +36,40 @@ pub(super) fn cursor(child: &Child) -> Result<(), String> {
     Ok(())
 }
 
+/// A Muse child's session directory (X6c U5): made at its first turn,
+/// outside the child, where Muse would put it; the one made then, checked
+/// again, for a later turn.
+pub(super) fn session_dir(child: &mut Child, session: &str) -> Result<Option<PathBuf>, String> {
+    use super::sandbox::muse;
+    if child.agent != adapter::Agent::Muse {
+        return Ok(None);
+    }
+    let home = adapter::home().and_then(|home| home.canonicalize().ok());
+    let home = home.ok_or_else(|| say("sandbox_home", &[]))?;
+    let var = |name: &str| std::env::var_os(name);
+    let dir = match &child.session_dir {
+        Some(dir) => muse::validate(&home, &var, dir, session)?,
+        None => muse::make(&home, &var, session)?,
+    };
+    child.session_dir = Some(dir.clone());
+    Ok(Some(dir))
+}
+
 /// A Vibe or Muse Code child's private home: made new at its first turn,
-/// kept after (X6a, X6b).
-pub(super) fn home(child: &Child) -> Result<Option<PathBuf>, String> {
-    if child.turns == 0 {
-        super::home::make(child.agent, &child.id)
-    } else {
-        super::home::kept(child.agent, &child.id)
+/// kept after (X6a, X6b). Before a later turn's sign-in probe, Muse's is
+/// made fresh, so the probe never reads what a child wrote (X6c U2).
+pub(super) fn home(child: &mut Child) -> Result<Option<PathBuf>, String> {
+    match &child.home {
+        None if child.turns == 0 => {
+            child.home = super::home::make(child.agent)?;
+            Ok(child.home.clone())
+        }
+        None => Ok(None),
+        Some(home) => {
+            if child.agent == adapter::Agent::Muse {
+                super::home::renew(child.agent, home, None)?;
+            }
+            Ok(Some(home.clone()))
+        }
     }
 }

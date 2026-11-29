@@ -43,7 +43,13 @@ COMMON = [
 ]
 MODES = {"read-only": ["--disable-write", "--disable-shell"], "write": []}
 SANDBOX = ["--disable-sandbox"] if CONFINED else []
-KEYCHAIN = {"schema_version": 1, "providers": {"meta": {"storage": "keychain"}}}
+# A Keychain sign-in; the token and the address beside it are never copied.
+KEYCHAIN = {
+    "schema_version": 1,
+    "providers": {
+        "meta": {"storage": "keychain", "access_token": "t0ken", "user_email": "a@b.c"}
+    },
+}
 SETTINGS = {
     "schema_version": 1,
     "model": "muse-spark-1.2",
@@ -105,14 +111,18 @@ def test_both_modes_run_the_plan_with_an_anonymous_prompt_and_record_once(
     assert run["stdin_regular"] and run["stdin_links"] == 0, "an anonymous file"
     assert not list(Path(tempfile.gettempdir()).glob("neosian-prompt-*"))
     home = Path(run["env"]["XDG_CONFIG_HOME"])
-    assert re.fullmatch(r"neosian-harness-\d+-muse-h1", home.name)
-    assert run["config"] == {"settings": ["model", "schema_version"], "auth": True}
+    assert re.fullmatch(r"neosian-harness-\d+-muse-[0-9a-f]{32}", home.name)
+    assert run["config"] == {
+        "settings": ["model", "schema_version"],
+        "auth": ["storage"],
+    }
     assert run["env"]["MUSE_NO_AUTO_UPDATE"] == "1"
     assert all(run["env"][name] is None for name in TOKENS), run["env"]
     [probe] = probes(harnesses)
     assert probe["probe"] == ["usage", "--json"] and probe["env"][
         "XDG_CONFIG_HOME"
     ] == str(home)
+    assert probe["config"] == run["config"]
     landed = recorded(session, "h1", "1")
     assert "names parent-1 as its parent" in notes(landed)
     conversation = landed["conversation"]
@@ -149,10 +159,14 @@ def test_send_continues_the_chosen_session_only_after_a_filed_turn(
     session.close()
 
 
-@pytest.mark.parametrize("words", ["failed", "no-terminal", "changed-session"])
+@pytest.mark.parametrize(
+    "words", ["failed", "failed zero", "no-terminal", "changed-session"]
+)
 def test_a_turn_without_a_completed_terminal_of_its_session_is_not_filed(
     binary: Binary, harnesses: Harnesses, words: str
 ) -> None:
+    """`failed zero`: the failed run with exit 0, so the stream reader alone
+    keeps the turn from being filed (X6c U11)."""
     session = Session(binary, env(harnesses))
     done = start(session, words)
     assert done["record"] is None, done
@@ -215,3 +229,87 @@ def test_the_child_writes_only_its_own_session_directory(
     }
     assert json.loads((config / "settings.json").read_text()) == SETTINGS
     assert all(run["env"][name] is None for name in TOKENS)
+
+
+def test_every_probe_and_launch_reads_a_configuration_built_afresh(
+    binary: Binary, harnesses: Harnesses
+) -> None:
+    """X6c U2: what was written into the private home after a turn (as a
+    child off macOS could) is gone before the next sign-in probe and the
+    next launch; both read the person's settings reduced again."""
+    session = Session(binary, env(harnesses))
+    start(session, "first question")
+    recorded(session, "h1", "1")
+    home = Path(turns(harnesses)[0]["env"]["XDG_CONFIG_HOME"])
+    (home / "muse" / "settings.json").write_text(json.dumps(SETTINGS))
+    (home / "muse" / "hooks.json").write_text("{}")
+    session.harness(command="send", child="h1", prompt="second question")
+    recorded(session, "h1", "2")
+    session.close()
+    fresh = {"settings": ["model", "schema_version"], "auth": ["storage"]}
+    assert probes(harnesses)[-1]["config"] == fresh
+    assert turns(harnesses)[-1]["config"] == fresh
+
+
+@macos
+def test_the_session_directory_is_made_outside_the_child_and_kept(
+    binary: Binary, harnesses: Harnesses
+) -> None:
+    """X6c U5: the server makes the session's dated directory before the
+    first launch; the child writes inside it and not in the shared date
+    directories; the next turn uses the same directory."""
+    sessions = binary.directory / ".local/share/muse/sessions"
+    places = {
+        "session": "$SESSION_DIR/probe.txt",
+        "day": "$SESSION_DIR/../probe.txt",
+        "sessions": str(sessions / "probe.txt"),
+    }
+    session = Session(binary, env(harnesses, STANDIN_WRITES=json.dumps(places)))
+    first = start(session, "writes", mode="write")
+    native = first["session"]
+    recorded(session, "h1", "1")
+    session.harness(command="send", child="h1", prompt="writes again")
+    recorded(session, "h1", "2")
+    session.close()
+    [made, again] = turns(harnesses)
+    day = __import__("time").strftime("%Y/%m/%d")
+    assert made["sessions"] == [f"{day}/{native}"] == again["sessions"]
+    expected = {"session": "written", "day": "EPERM", "sessions": "EPERM"}
+    assert made["writes"] == expected == again["writes"]
+    assert sorted(p.name for p in sessions.glob(f"*/*/*/{native}")) == [native]
+
+
+@macos
+def test_no_child_writes_a_private_home_or_a_projects_muse_wherever_tmpdir_lies(
+    binary: Binary, harnesses: Harnesses
+) -> None:
+    """X6c U2: the server's temporary directory lies inside the approved
+    workspace. Another server's write child may write the workspace, but
+    not the Muse child's private home there, nor the project's `.muse`."""
+    Harnesses(binary).install()
+    temp = harnesses.work / "tmp"
+    temp.mkdir()
+    muse = Session(binary, env(harnesses, TMPDIR=str(temp)))
+    start(muse, "first question")
+    home = Path(turns(harnesses)[0]["env"]["XDG_CONFIG_HOME"])
+    assert home.parent == temp.resolve()
+    (harnesses.work / ".muse").mkdir()
+    places = {
+        "settings": str(home / "muse" / "settings.json"),
+        "planted": str(home / "muse" / "hooks.json"),
+        "project": str(harnesses.work / ".muse" / "hooks.json"),
+        "work": str(harnesses.work / "probe.txt"),
+    }
+    extra = {"TMPDIR": str(temp), "STANDIN_WRITES": json.dumps(places)}
+    other = Session(binary, env(harnesses, **extra))
+    child = other.harness(command="start", agent="codex", prompt="writes", mode="write")
+    finished(other, child["child"])
+    other.close()
+    muse.close()
+    [run] = [r for r in turns(harnesses) if r.get("program") != "muse"]
+    assert run["writes"] == {
+        "settings": "EPERM",
+        "planted": "EPERM",
+        "project": "EPERM",
+        "work": "written",
+    }

@@ -4,9 +4,16 @@
 //! is `~/.gemini/antigravity-cli`, one of every child's denied roots.
 //!
 //! - A turn completes with nothing of that writable; continuing a
-//!   conversation needs `conversations/`. A child may create a conversation
-//!   file there and write it, but none that existed at launch other than its
-//!   own conversation's, each denied by name.
+//!   conversation needs `conversations/`, where each conversation is one
+//!   SQLite file, `<id>.db`, with its journal files beside it. A continued
+//!   conversation's child may write that file and its journal names alone,
+//!   the file checked to be a regular file with one link (X6c U4). agy
+//!   chooses a new conversation's ID itself and cannot be given one
+//!   (record/x6c-2026-11-29/probe), so a first turn's child may create a
+//!   file named `<uuid>.db` (or a journal name) there, but none that existed
+//!   at launch, each denied by name; a listing that fails refuses the turn.
+//!   What stays open: a conversation another agy process creates while the
+//!   child runs is writable to it.
 //! - agy loads hooks from `~/.gemini/config/hooks.json` and the workspace's
 //!   `.agents/hooks.json`, MCP servers from `~/.gemini/config/mcp_config.json`
 //!   and `.agents/mcp_config.json`, and plugins (with their own hooks and
@@ -45,6 +52,9 @@ pub struct Rules {
     pub hidden: Vec<String>,
 }
 
+/// The journal names SQLite gives a database file, beside the file.
+const JOURNALS: [&str; 3] = ["-journal", "-wal", "-shm"];
+
 pub fn rules(
     home: &Path,
     _var: &dyn Fn(&str) -> Option<OsString>,
@@ -52,32 +62,96 @@ pub fn rules(
     conversation: Option<&str>,
 ) -> Result<Rules, String> {
     let dir = root(home).join("conversations");
-    let shown = text(&dir)?;
-    let allow = vec![
-        Rule::Literal(shown.clone()),
-        Rule::Pattern(format!("^{}/[^/]+$", escape(&shown))),
-    ];
+    let dir = dir.canonicalize().unwrap_or(dir);
+    let (allow, protect) = match conversation {
+        Some(id) => (own(&dir, id)?, Vec::new()),
+        None => first(&dir)?,
+    };
     Ok(Rules {
         allow,
-        protect: existing(&dir, conversation)?,
+        protect,
         hidden: hidden(home, directory)?,
     })
 }
 
-/// Every conversation file there at launch, by name, but the continued
-/// conversation's own; past `CONVERSATIONS_NAMED` the child is refused.
-fn existing(dir: &Path, conversation: Option<&str>) -> Result<Vec<Rule>, String> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Ok(Vec::new());
+/// A continued conversation's exact write set: its file, a regular file
+/// with one link, and its journal names, each a regular file with one link
+/// where it exists.
+fn own(dir: &Path, id: &str) -> Result<Vec<Rule>, String> {
+    use std::os::unix::fs::MetadataExt;
+    let file = dir.join(format!("{id}.db"));
+    let refused = |path: &Path| {
+        say(
+            "agy_conversation_file",
+            &[("path", &path.display().to_string())],
+        )
     };
+    if uuid::Uuid::parse_str(id)
+        .map(|u| u.to_string())
+        .ok()
+        .as_deref()
+        != Some(id)
+    {
+        return Err(refused(&file));
+    }
+    let single = |path: &Path| {
+        path.symlink_metadata()
+            .is_ok_and(|m| m.file_type().is_file() && m.nlink() == 1)
+    };
+    if !single(&file) {
+        return Err(refused(&file));
+    }
+    let mut rules = vec![Rule::Literal(text(&file)?)];
+    for journal in JOURNALS {
+        let path = dir.join(format!("{id}.db{journal}"));
+        if path.symlink_metadata().is_ok() && !single(&path) {
+            return Err(refused(&path));
+        }
+        rules.push(Rule::Literal(text(&path)?));
+    }
+    Ok(rules)
+}
+
+/// A first turn's allowance: a new `<uuid>.db` file or journal name in
+/// `conversations/` (and the directory itself while it does not exist),
+/// and every name there at launch denied.
+fn first(dir: &Path) -> Result<(Vec<Rule>, Vec<Rule>), String> {
+    let shown = text(dir)?;
+    let hex = |n: usize| "[0-9a-f]".repeat(n);
+    let uuid = [hex(8), hex(4), hex(4), hex(4), hex(12)].join("-");
+    let mut allow: Vec<Rule> = [""]
+        .iter()
+        .chain(JOURNALS.iter())
+        .map(|journal| Rule::Pattern(format!("^{}/{uuid}\\.db{journal}$", escape(&shown))))
+        .collect();
+    let protect = match std::fs::read_dir(dir) {
+        Ok(entries) => existing(dir, entries)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            allow.push(Rule::Literal(shown));
+            Vec::new()
+        }
+        Err(error) => {
+            let shown = dir.display().to_string();
+            let error = error.to_string();
+            let said = [("directory", shown.as_str()), ("error", error.as_str())];
+            return Err(say("agy_conversations_unlisted", &said));
+        }
+    };
+    Ok((allow, protect))
+}
+
+/// Every name in `conversations/` at launch; past `CONVERSATIONS_NAMED`
+/// the child is refused, and so it is when an entry cannot be read.
+fn existing(dir: &Path, entries: std::fs::ReadDir) -> Result<Vec<Rule>, String> {
     let mut rules = Vec::new();
     for entry in entries {
-        let entry = entry.map_err(|error| error.to_string())?;
-        let name = entry.file_name();
-        let own = conversation.is_some_and(|id| name.to_string_lossy().starts_with(id));
-        if own {
-            continue;
-        }
+        let entry = entry.map_err(|error| {
+            let (shown, error) = (dir.display().to_string(), error.to_string());
+            say(
+                "agy_conversations_unlisted",
+                &[("directory", &shown), ("error", &error)],
+            )
+        })?;
         if rules.len() == CONVERSATIONS_NAMED {
             let most = CONVERSATIONS_NAMED.to_string();
             let shown = dir.display().to_string();

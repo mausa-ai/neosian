@@ -29,6 +29,9 @@ pub struct Policy {
     /// Every client's own directory, denied after the allowances, and the
     /// harness's state entries allowed again after them (X4f Q5).
     pub roots: Vec<String>,
+    /// Every private home in the temporary directory, Vibe's and Muse's,
+    /// denied with the roots wherever that directory lies (X6c U2).
+    pub homes: Vec<Rule>,
     pub state: Vec<Rule>,
     pub protect: Vec<Rule>,
     /// Existing lock files a store reader opens for writing: data writes
@@ -56,6 +59,8 @@ pub struct Inputs<'a> {
     pub session: Option<&'a str>,
     /// A Vibe child's private home (X6a).
     pub child_home: Option<&'a Path>,
+    /// A Muse child's session directory, made and checked outside it (X6c U5).
+    pub session_dir: Option<&'a Path>,
 }
 
 /// The devices every process writes in normal use (the investigation's
@@ -72,7 +77,7 @@ const DEVICE_PATTERNS: [&str; 2] = ["^/dev/fd/[0-9]+$", "^/dev/ttys[0-9]+$"];
 /// Places in the child's directory that configure a harness or Git, so a
 /// `write` child cannot plant code that a later session runs. Listed in
 /// both modes; in `read-only` the directory is not writable anyway.
-const PROJECT_DIRS: [&str; 8] = [
+const PROJECT_DIRS: [&str; 9] = [
     ".git/hooks",
     ".claude",
     ".codex",
@@ -81,6 +86,7 @@ const PROJECT_DIRS: [&str; 8] = [
     ".pi",
     ".cursor",
     ".vibe",
+    ".muse",
 ];
 const PROJECT_FILES: [&str; 4] = [
     ".git/config",
@@ -161,13 +167,14 @@ pub fn build(inputs: &Inputs) -> Result<Policy, String> {
         .chain(DEVICE_PATTERNS.iter().map(|p| Rule::Pattern(p.to_string())))
         .collect();
     allow.push(Rule::Subpath(text(&private)?));
-    let named = (inputs.session, inputs.child_home);
+    let named = (inputs.session, inputs.child_home, inputs.session_dir);
     let own = state::rules(inputs.agent, &home, inputs.var, named, &directory)?;
     allow.extend(own.allow.iter().cloned());
     let mut roots = Vec::new();
     for root in state::roots(&home, inputs.var) {
         roots.push(text(&root)?);
     }
+    let homes = homes()?;
     if inputs.mode == Mode::Write {
         allow.push(Rule::Subpath(text(&directory)?));
     }
@@ -206,6 +213,7 @@ pub fn build(inputs: &Inputs) -> Result<Policy, String> {
         mode: inputs.mode,
         allow,
         roots,
+        homes,
         state: own.allow,
         protect,
         locks,
@@ -213,6 +221,19 @@ pub fn build(inputs: &Inputs) -> Result<Policy, String> {
         env,
         unset: inputs.stores.unset.clone(),
     })
+}
+
+/// Every private home a server makes in this temporary directory
+/// (`home.rs`), as patterns: no child writes one, its own included, but
+/// where its own state is allowed again after the roots (Vibe's logs).
+fn homes() -> Result<Vec<Rule>, String> {
+    let temp = std::env::temp_dir();
+    let temp = canonical_dir(&temp, "sandbox_path")?;
+    let prefix = escape(&text(&temp.join(super::super::home::PREFIX))?);
+    Ok(["vibe", "muse"]
+        .iter()
+        .map(|kind| Rule::Pattern(format!("^{prefix}[0-9]+-{kind}-[0-9a-f]+(/.*)?$")))
+        .collect())
 }
 
 /// A lock file named canonically, only when it exists as a regular file
@@ -242,56 +263,4 @@ fn guarded(path: &Path, dir: bool) -> Result<Vec<Rule>, String> {
         rules.push(rule(&target)?);
     }
     Ok(rules)
-}
-
-fn filter(rule: &Rule) -> String {
-    match rule {
-        Rule::Literal(path) => format!("(literal \"{path}\")"),
-        Rule::Subpath(path) => format!("(subpath \"{path}\")"),
-        Rule::Pattern(pattern) => format!("(regex #\"{pattern}\")"),
-    }
-}
-
-impl Policy {
-    /// The macOS sandbox profile: everything allowed but writes, then the
-    /// allowances, then the protected places, which win because a later
-    /// rule takes precedence, then data writes to the lock files, then the
-    /// places no child reads; preference writes through cfprefsd closed.
-    pub fn profile(&self) -> String {
-        let mut out = String::from("(version 1)\n(allow default)\n(deny file-write*)\n");
-        let roots: Vec<Rule> = self.roots.iter().cloned().map(Rule::Subpath).collect();
-        for (verb, rules) in [
-            ("allow", &self.allow),
-            ("deny", &roots),
-            ("allow", &self.state),
-            ("deny", &self.protect),
-        ] {
-            if rules.is_empty() {
-                continue;
-            }
-            out.push_str(&format!("({verb} file-write*"));
-            for rule in rules {
-                out.push_str("\n  ");
-                out.push_str(&filter(rule));
-            }
-            out.push_str(")\n");
-        }
-        for (verb, places, filter) in [
-            ("allow file-write-data", &self.locks, "literal"),
-            ("deny file-read*", &self.hidden, "subpath"),
-        ] {
-            if !places.is_empty() {
-                out.push_str(&format!("({verb}"));
-                for place in places {
-                    out.push_str(&format!("\n  ({filter} \"{place}\")"));
-                }
-                out.push_str(")\n");
-            }
-        }
-        out.push_str(
-            "(deny mach-lookup (global-name \"com.apple.cfprefsd.agent\") \
-             (global-name \"com.apple.cfprefsd.daemon\"))\n",
-        );
-        out
-    }
 }

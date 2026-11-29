@@ -25,6 +25,10 @@ use super::text::say;
 pub const UPDATE_OFF: &str = "MUSE_NO_AUTO_UPDATE";
 /// The settings a child keeps of the person's: never hooks or MCP servers.
 const KEPT: [&str; 4] = ["schema_version", "provider", "model", "reasoning_effort"];
+/// The fields a child's copy of a Keychain sign-in keeps, each a string
+/// (X6c U9): how the sign-in was made and where, never a token or the
+/// person's name or address.
+const SIGNIN: [&str; 4] = ["mechanism", "storage", "obtained_via", "api_base_url"];
 
 fn shown(path: &Path) -> Result<String, Unplanned> {
     path.to_str()
@@ -138,10 +142,45 @@ fn config() -> Option<std::path::PathBuf> {
     base.or(home).map(|base| base.join("muse"))
 }
 
+/// The sign-in record a child gets, rebuilt from the person's (X6c U9):
+/// `schema_version` (an integer) and, for each provider, only the `SIGNIN`
+/// fields, when every provider keeps its credential in the Keychain. Any
+/// other shape, or a sign-in kept in the file, is refused; nothing else of
+/// the file is ever copied.
+pub fn keychain_only(auth: &[u8]) -> Result<Value, String> {
+    let refused = || say("muse_auth_file", &[]);
+    let parsed: Value = serde_json::from_slice(auth).map_err(|_| refused())?;
+    let version = parsed.get("schema_version").filter(|v| v.is_u64());
+    let providers = parsed.get("providers").and_then(Value::as_object);
+    let (Some(version), Some(providers)) = (version, providers) else {
+        return Err(refused());
+    };
+    let mut kept = Map::new();
+    for (name, provider) in providers {
+        let provider = provider.as_object().ok_or_else(refused)?;
+        if provider.get("storage") != Some(&json!("keychain")) {
+            return Err(refused());
+        }
+        let mut fields = Map::new();
+        for field in SIGNIN {
+            match provider.get(field) {
+                Some(Value::String(value)) => drop(fields.insert(field.into(), json!(value))),
+                None => {}
+                Some(_) => return Err(refused()),
+            }
+        }
+        kept.insert(name.clone(), Value::Object(fields));
+    }
+    if kept.is_empty() {
+        return Err(refused());
+    }
+    Ok(json!({"schema_version": version, "providers": kept}))
+}
+
 /// A Muse child's private configuration filled in its new home: the
 /// person's settings less everything but the model choice (so no hooks and
-/// no MCP servers), and their sign-in record when every provider keeps its
-/// credential in the Keychain, so the file holds none. A sign-in kept in the
+/// no MCP servers), and their sign-in metadata when every provider keeps
+/// its credential in the Keychain (`keychain_only`). A sign-in kept in the
 /// file is never copied: the child is refused.
 #[cfg(unix)]
 pub fn fill(home: &Path) -> Result<(), String> {
@@ -170,20 +209,8 @@ pub fn fill(home: &Path) -> Result<(), String> {
     let Some(auth) = read("auth.json") else {
         return Ok(());
     };
-    let providers = parsed(&auth)
-        .get("providers")
-        .and_then(Value::as_object)
-        .cloned();
-    let keychain = providers.is_some_and(|all| {
-        !all.is_empty()
-            && all
-                .values()
-                .all(|p| p.get("storage") == Some(&json!("keychain")))
-    });
-    if !keychain {
-        return Err(say("muse_auth_file", &[]));
-    }
-    std::fs::write(dir.join("auth.json"), auth).map_err(failed)
+    let rebuilt = keychain_only(&auth)?;
+    std::fs::write(dir.join("auth.json"), rebuilt.to_string()).map_err(failed)
 }
 
 #[cfg(test)]

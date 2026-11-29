@@ -82,7 +82,7 @@ def test_both_modes_run_the_plan_with_a_private_home_and_record_once(
     home = Path(run["env"]["VIBE_HOME"])
     temp = Path(tempfile.gettempdir()).resolve()
     assert home.parent == temp and re.fullmatch(
-        r"neosian-harness-\d+-vibe-h1", home.name
+        r"neosian-harness-\d+-vibe-[0-9a-f]{32}", home.name
     )
     assert home.stat().st_mode & 0o777 == 0o700
     assert run["env"]["VIBE_ENABLE_MCP"] == "false"
@@ -127,7 +127,9 @@ def test_send_resumes_only_a_session_its_own_watcher_filed(
     session.close()
 
 
-@pytest.mark.parametrize("words", ["no-commit", "changed-session", "unknown-model"])
+@pytest.mark.parametrize(
+    "words", ["no-commit", "changed-session", "unknown-model", "garbled", "hold"]
+)
 def test_a_turn_without_a_committed_answer_of_its_session_is_not_filed(
     binary: Binary, harnesses: Harnesses, words: str
 ) -> None:
@@ -170,6 +172,9 @@ def test_the_child_writes_only_its_private_home(
     gemini.mkdir(parents=True)
     places = {
         "private": "$VIBE_HOME/logs/probe.txt",
+        "private_hooks": "$VIBE_HOME/hooks.toml",
+        "private_config": "$VIBE_HOME/config.toml",
+        "private_plugins": "$VIBE_HOME/plugins",
         "own_config": str(own / "config.toml"),
         "own_hooks": str(own / "hooks.toml"),
         "project_vibe": str(project / "hooks.toml"),
@@ -183,6 +188,9 @@ def test_the_child_writes_only_its_private_home(
     [run] = turns(harnesses)
     assert run["writes"] == {
         "private": "written",
+        "private_hooks": "EPERM",
+        "private_config": "EPERM",
+        "private_plugins": "EPERM",
         "own_config": "EPERM",
         "own_hooks": "EPERM",
         "project_vibe": "EPERM",
@@ -190,3 +198,38 @@ def test_the_child_writes_only_its_private_home(
         "work": "written" if mode == "write" else "EPERM",
     }
     assert (own / "config.toml").read_text() == 'active_model = "mine"\n'
+
+
+def test_each_launch_starts_from_a_fresh_home_keeping_only_its_session(
+    binary: Binary, harnesses: Harnesses
+) -> None:
+    """X6c U3: what a turn left in the private home (a hook, a configuration,
+    a plugin, as a child off macOS could write them) is gone at the next
+    launch; only the continued session's own directory and the plugin pins
+    Vibe needs to resume it survive, never an unpacked plugin package."""
+    session = Session(binary, env(harnesses))
+    first = start(session, "first question")
+    native = first["session"]
+    recorded(session, "h1", "1")
+    home = Path(turns(harnesses)[0]["env"]["VIBE_HOME"])
+    for planted in (
+        "hooks.toml",
+        "config.toml",
+        "plugins/p/hooks.toml",
+        "logs/session/plugins/packages/planted/hooks.toml",
+        "logs/session/unified/other/meta.json",
+    ):
+        (home / planted).parent.mkdir(parents=True, exist_ok=True)
+        (home / planted).write_text("planted\n")
+    session.harness(command="send", child="h1", prompt="second question")
+    recorded(session, "h1", "2")
+    session.close()
+    second = turns(harnesses)[-1]
+    kept = [
+        ".neosian-harness-child",
+        "logs/session/plugins/blobs/e4",
+        f"logs/session/plugins/data/{native}/vibe/state.json",
+        "logs/session/plugins/manifests/e4.json",
+        f"logs/session/unified/{native}/turns.jsonl",
+    ]
+    assert second["home"] == kept, second["home"]

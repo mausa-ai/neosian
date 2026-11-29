@@ -51,6 +51,10 @@ pub struct WirePlan {
     /// A Vibe child's private home, which the watcher checks again (X6a).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub child_home: Option<String>,
+    /// A Muse child's session directory, which the watcher checks again
+    /// (X6c U5).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_dir: Option<String>,
 }
 
 /// A plan whose every field was checked.
@@ -71,6 +75,10 @@ pub struct Checked {
     pub identity: Option<String>,
     pub program: Option<PathBuf>,
     pub child_home: Option<PathBuf>,
+    pub session_dir: Option<PathBuf>,
+    /// The plan as it came, with the session and nonce it was given: what
+    /// the watcher's own filing entry checks again (X6c U1).
+    pub wire: WirePlan,
 }
 
 /// An http(s) URL with no whitespace and no user information (#432): a
@@ -142,6 +150,7 @@ pub fn read_only(token: &str) -> String {
 /// Check a plan as the watcher reads it, with the tool's own rules.
 pub fn check(plan: WirePlan, home: Option<&Path>, listed: &[PathBuf]) -> Result<Checked, String> {
     let bad = |field: &str| say("watch_bad_field", &[("field", field)]);
+    let mut wire = plan.clone();
     let Some(home) = home.filter(|home| !home.as_os_str().is_empty()) else {
         return Err(bad("HOME"));
     };
@@ -198,6 +207,12 @@ pub fn check(plan: WirePlan, home: Option<&Path>, listed: &[PathBuf]) -> Result<
     {
         return Err(bad("child_home"));
     }
+    let session_dir = plan.session_dir.map(PathBuf::from);
+    if session_dir.as_ref().is_some_and(|dir| !dir.is_absolute())
+        || session_dir.is_some() != (agent == Agent::Muse)
+    {
+        return Err(bad("session_dir"));
+    }
     let directory = Path::new(&plan.directory);
     if !directory.is_absolute() {
         return Err(bad("directory"));
@@ -206,6 +221,8 @@ pub fn check(plan: WirePlan, home: Option<&Path>, listed: &[PathBuf]) -> Result<
     let directory = adapter::place(None, directory, Some(home), listed)
         .or_else(|_| adapter::place(Some(&plan.directory), directory, Some(home), listed))
         .map_err(|_| bad("directory"))?;
+    wire.new_session = Some(new_session.clone());
+    wire.nonce = Some(nonce.clone());
     Ok(Checked {
         agent,
         mode,
@@ -220,6 +237,8 @@ pub fn check(plan: WirePlan, home: Option<&Path>, listed: &[PathBuf]) -> Result<
         identity: plan.identity,
         program,
         child_home,
+        session_dir,
+        wire,
     })
 }
 

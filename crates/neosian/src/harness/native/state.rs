@@ -49,11 +49,20 @@ impl Reader {
         }
     }
 
+    /// A nonblank line that is not a JSON object: a Vibe turn is then not
+    /// complete (X6c U7); the other streams complete on a terminal event.
+    pub fn malformed(&mut self) -> Vec<Said> {
+        if let Self::Vibe(reader) = self {
+            reader.malformed();
+        }
+        Vec::new()
+    }
+
     /// What the end of the stream says: only Vibe's completion is known
-    /// then (X6a).
-    pub fn finish(&mut self) -> Vec<Said> {
+    /// then (X6a), and only when the output reached its end (X6c U7).
+    pub fn finish(&mut self, eof: bool) -> Vec<Said> {
         match self {
-            Self::Vibe(reader) => reader.finish(),
+            Self::Vibe(reader) => reader.finish(eof),
             _ => Vec::new(),
         }
     }

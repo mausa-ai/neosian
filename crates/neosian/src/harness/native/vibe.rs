@@ -9,7 +9,10 @@
 //!   completed mid-turn, before more tool calls. The turn completed only
 //!   when the stream ended with a committed, completed assistant message
 //!   (hook notices aside), nothing contradicted; that message is the answer.
-//!   The watcher also needs exit 0.
+//!   The stream must end cleanly (X6c U7): its output reached its end, not
+//!   the watcher's drain deadline, and every nonblank line was a JSON
+//!   object (all of Vibe's are, in every live capture). The watcher also
+//!   needs exit 0.
 
 use serde_json::{Map, Value};
 
@@ -69,12 +72,18 @@ impl Reader {
         said
     }
 
+    /// A line that is not a JSON object: the stream cannot be read whole.
+    pub fn malformed(&mut self) {
+        self.broken = true;
+    }
+
     /// At the end of the stream: whether the turn completed, and its answer.
-    pub fn finish(&mut self) -> Vec<Said> {
+    /// `eof` says the output reached its end.
+    pub fn finish(&mut self, eof: bool) -> Vec<Said> {
         match self
             .last
             .take()
-            .filter(|_| !self.broken && self.session.is_some())
+            .filter(|_| eof && !self.broken && self.session.is_some())
         {
             Some(answer) => vec![Said::Answer(answer), Said::Completed],
             None => vec![Said::Failed],

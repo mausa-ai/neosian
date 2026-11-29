@@ -204,9 +204,10 @@ records the turn. Writes are refused unless the policy allows them:
 | path | `read-only` | `write` |
 |---|---|---|
 | the turn's private temporary directory (`TMPDIR`; `CLAUDE_CODE_TMPDIR` for Claude Code) | write | write |
-| the harness's own session state: Claude Code `~/.claude/projects`; Codex's databases, `sessions`, `cache`, `tmp` and the like in `~/.codex`; OpenCode's database, `log`, `snapshot` and `shell` in `~/.local/share/opencode`; Pi only the child's own session directory, `sessions/neosian-harness/<session>` in Pi's agent directory (or below `PI_CODING_AGENT_SESSION_DIR`); Cursor its chat, `meta.json`, `store.db`, `store.db-wal` and `store.db-shm` in `chats/<MD5 of the directory>/<chat>` of its configuration directory (on a first turn, whose chat Cursor names, a new chat of that directory: every chat there at launch is denied by name, at most 512, and a directory with more refuses the child), and the creation of the directory's own folder in `projects` of its data directory, nothing in it; Vibe only the child's private Vibe home (below); Antigravity only a new file in `~/.gemini/antigravity-cli/conversations`, every file there at launch denied by name but the continued conversation's own, at most 2048; Muse Code only its own session's directory, `<data>/sessions/YYYY/MM/DD/<session>` of Muse's data directory (`XDG_DATA_HOME/muse` or `~/.local/share/muse`), since neosian names the session, and the date directories on the way | write | write |
+| the harness's own session state: Claude Code `~/.claude/projects`; Codex's databases, `sessions`, `cache`, `tmp` and the like in `~/.codex`; OpenCode's database, `log`, `snapshot` and `shell` in `~/.local/share/opencode`; Pi only the child's own session directory, `sessions/neosian-harness/<session>` in Pi's agent directory (or below `PI_CODING_AGENT_SESSION_DIR`); Cursor its chat, `meta.json`, `store.db`, `store.db-wal` and `store.db-shm` in `chats/<MD5 of the directory>/<chat>` of its configuration directory (on a first turn, whose chat Cursor names, a new chat of that directory: every chat there at launch is denied by name, at most 512, and a directory with more refuses the child), and the creation of the directory's own folder in `projects` of its data directory, nothing in it; Vibe only `logs` in the child's private Vibe home (below); Antigravity, continuing a conversation, only that conversation's file `<id>.db` in `~/.gemini/antigravity-cli/conversations` (a regular file with one link, else the child is refused) and its journal names `<id>.db-journal`, `-wal` and `-shm`, and on a first turn, whose conversation agy names and cannot be told, a new file named `<uuid>.db` or one of its journal names there, every name there at launch denied, at most 2048 (a listing that fails refuses the child); Muse Code only inside its own session's directory, `<data>/sessions/YYYY/MM/DD/<session>` of Muse's data directory (`XDG_DATA_HOME/muse` or `~/.local/share/muse`), which the server makes before the first turn at today's local date and keeps for the later turns, never `sessions` or the date directories themselves | write | write |
 | the child's directory | read | write |
-| in the directory: `.git/hooks`, `.git/config`, `.claude`, `.codex`, `.opencode`, `.agents`, `.pi`, `.cursor`, `.vibe`, `.mcp.json`, `opencode.json`, `opencode.jsonc` | read | read |
+| in the directory: `.git/hooks`, `.git/config`, `.claude`, `.codex`, `.opencode`, `.agents`, `.pi`, `.cursor`, `.vibe`, `.muse`, `.mcp.json`, `opencode.json`, `opencode.jsonc` | read | read |
+| every child's private home in the server's temporary directory (`neosian-harness-<server>-vibe-*` and `-muse-*`), wherever that directory lies, an approved workspace included, but a Vibe child's own `logs` | read | read |
 | for an Antigravity child, every hook, MCP and plugin configuration agy loads: `~/.gemini/config/hooks.json`, `mcp_config.json` and `plugins`, and in the child's directory and every ancestor `.agents/hooks.json`, `.agents/mcp_config.json` and `.agents/plugins`, each also where a link leads | no read | no read |
 | for a Cursor child, every MCP, hook and plugin file Cursor loads: `~/.cursor/mcp.json`, `hooks.json`, `plugins` and `managed` (and the same in a moved configuration directory), `/Library/Application Support/Cursor/hooks.json`, `~/.claude/settings.json` and `~/.claude/plugins`, and in the child's directory and every ancestor `.cursor/mcp.json`, `.cursor/hooks.json`, `.cursor/settings.json`, `.claude/settings.json` and `.claude/settings.local.json`, each also where a link leads | no read | no read |
 | the rest of Pi's agent directory (`PI_CODING_AGENT_DIR` or `~/.pi/agent`): `auth.json`, `models-store.json`, `models.json`, `settings.json`, `trust.json`, `mcp.json`, `mcp-auth.json`, `mcp.log`, extensions, packages, the install and every other session | read | read |
@@ -241,18 +242,39 @@ Cursor child starts only in a directory Cursor already trusts (its own
 marker, or an ancestor's below your home directory), and is otherwise
 refused with the instruction to run `cursor-agent` there once and trust it.
 A Vibe child runs with a private Vibe home that the server makes at its
-first turn, `neosian-harness-<server>-vibe-<child>` in the temporary
-directory, mode 0700, holding the child marker (which the policy keeps), and
-removes when the child is forgotten (a stopped child pushed out of the list,
-or the server ending); the watcher refuses any other directory. So none of
-your Vibe hooks, MCP servers, plugins, trusted folders, model settings or
-`.env` load in the child, and `VIBE_ENABLE_MCP=false` is set besides. A
-Muse Code child gets such a home as its `XDG_CONFIG_HOME`, read-only to it:
-a `muse` directory holding your Muse settings less everything but the
-model choice (so no hooks and no MCP servers), and your sign-in record
-`auth.json` copied only when it keeps the credential in the Keychain (it
-then holds none); a sign-in kept in the file refuses the child, since
-neosian copies no credential. The policy also closes preference writes through
+first turn, `neosian-harness-<server>-vibe-<random>` in the temporary
+directory, mode 0700, holding the child marker, and removes when the child
+is forgotten (a stopped child pushed out of the list, or the server ending);
+a home whose making fails is removed at once, and a server killed outright
+leaves homes the next server sweeps, read-only folders included. The
+watcher refuses any other directory. So none of your Vibe hooks, MCP
+servers, plugins, trusted folders, model settings or `.env` load in the
+child, and `VIBE_ENABLE_MCP=false` is set besides. The child may write only
+`logs` there, never `hooks.toml`, `config.toml` or the plugin folders, and
+before every launch the watcher empties the home but the marker and, when
+the child continues a session, what Vibe needs to resume it: the session's
+own directory `logs/session/unified/<session>`, and the plugin store its
+session pins, `logs/session/plugins/manifests` and `blobs` and the
+session's `data` (without them Vibe refuses to resume: "the session's
+pinned plugin environment could not be rebuilt", seen live). The unpacked
+plugin packages go, so Vibe rebuilds each from the store and checks it
+against its digest; what one turn wrote anywhere else never reaches the
+next, and a home holding anything else that cannot be removed refuses the
+turn. What stays open: a write child that writes a whole plugin of its own
+into that store and pins its session to it would have the next turn of the
+same child load it, under the same policy and with no more than the child
+itself may do. A Muse Code
+child gets such a home as its `XDG_CONFIG_HOME`, read-only to it and built
+afresh before every sign-in check and every launch: a `muse` directory
+holding your Muse settings less everything but the model choice (so no
+hooks and no MCP servers), and your sign-in record `auth.json` rebuilt from
+its metadata alone (`schema_version` and, for each provider, `mechanism`,
+`storage`, `obtained_via` and `api_base_url`) when every provider keeps its
+credential in the Keychain; a sign-in kept in the file, or a record of
+another shape, refuses the child, since neosian copies no credential. No
+child may write any private home, wherever the temporary directory lies.
+Off macOS nothing keeps a child from writing a private home; making it
+afresh before each check and launch is what holds there. The policy also closes preference writes through
 `cfprefsd`. A refused write reaches the child as "Operation not permitted",
 and appears in `events` when the harness reports the failed tool.
 
@@ -375,7 +397,7 @@ What each does not guarantee:
 | Mistral Vibe `write` | `--auto-approve` runs any command, outside the directory too, under the policy on macOS. |
 | Muse Code, either mode | The arguments of Muse's tool calls are not on its standard output, so a Muse child's record holds each call's name and result but not its arguments. Your Muse model choice applies; your hooks, MCP servers and other settings do not. Its bundled plugins stay. Off macOS Muse's own sandbox bounds its shell, and `read-only` is Muse's `--disable-write --disable-shell`. |
 | Muse Code `write` | Its shell runs any command, outside the directory too, under the policy on macOS (seen live: a shell command wrote in the directory). |
-| Antigravity, either mode | The deny list covers the tools named; whether other write tools fall under `write_file(*)` is not checked, and on macOS the policy holds whatever they are. `read_file` reaches any file you can read. agy keeps its own conversation files, transcripts and logs; under the policy only a new conversation file is writable, so its transcripts and logs are not kept for a child's turn. Your agy sign-in and model apply. The sign-in check, `agy models`, runs outside the child and may check for an agy update (seen live: it rewrote `updater/update_status.json`; `AGY_CLI_DISABLE_AUTO_UPDATE` is set and did not stop that check). |
+| Antigravity, either mode | The deny list covers the tools named; whether other write tools fall under `write_file(*)` is not checked, and on macOS the policy holds whatever they are. `read_file` reaches any file you can read. agy keeps its own conversation files, transcripts and logs; under the policy only the child's own conversation file is writable (on a first turn, a new one: agy names it and cannot be told the name, so a conversation another agy process creates while the child runs is writable to the child too), so its transcripts and logs are not kept for a child's turn. Your agy sign-in and model apply. The sign-in check, `agy models`, runs outside the child and may check for an agy update (seen live: it rewrote `updater/update_status.json`; `AGY_CLI_DISABLE_AUTO_UPDATE` is set and did not stop that check). |
 | Antigravity `write` | `--dangerously-skip-permissions` runs any action, outside the directory too, under the policy. agy's shell tool builds itself in `~/.gemini/antigravity-cli/bin`, which stays unwritable, so a shell command may fail (seen in the investigation, where agy then used its file tools); the live write turn here used `write_file`. |
 | Pi, either mode | Pi has no sandbox of its own and asks for no approval. `read` reaches any file you can read, outside the directory too. Pi's own session file is written in either mode. Your Pi sign-in, model and provider settings in its agent directory apply. Off macOS nothing else bounds the child: `read-only` is Pi's built-in tool list, not a filesystem boundary. |
 | Pi `write` | `bash` runs any command, outside the directory too; off macOS no filesystem policy bounds it. |
@@ -391,7 +413,12 @@ Each turn runs under a watcher, a neosian process outside the child. The
 watcher reads the harness's own headless output as it relays it and, when
 the harness completes the turn, records it through `neosian record`, as the
 child's hooks would have: the prompt, each completed tool call with its input
-and result, then the answer. So the turn follows the recorder's rules
+and result, then the answer. It hands each of them over through an entry of
+its own (the hidden `neosian harness-file`), which checks the watcher's plan
+again and takes the session and the project from it; whatever reaches
+`neosian record` itself, for any client, goes through that client's ordinary
+hook readers (Antigravity's and Vibe's read their own files), so no payload
+sent to it is taken for a watcher's. So the turn follows the recorder's rules
 exactly: capture consent and capture off, `neosian record pause`, the keep
 limit, and the store and policy the turn was closed under, through the same
 queue and lander as any hook's turn. The recorder writes to the store this
@@ -411,14 +438,19 @@ text of its `result`; Vibe's prompt, each settled tool call with its input
 and output (a denied one included), and its last assistant message;
 Antigravity's prompt, each settled tool step with its parameters and its
 output (a summary for `read_file`) or error, and the `response` of its
-`result`. A Vibe turn is complete only when the stream ends with a
+`result`. A Vibe turn is complete only when the stream ends cleanly with a
 committed, completed assistant message of its session and turn and Vibe
 exits 0 (Vibe prints no result, and commits assistant messages mid-turn
-too); an Antigravity turn only with a `SUCCESS` result of its conversation
+too): its output must reach its end, not the watcher's half-second wait
+after Vibe exits, and a line that is not JSON leaves the turn incomplete;
+an Antigravity turn only with a `SUCCESS` result of its conversation
 after every tool step it started settled; Muse Code's prompt, each tool
 result with the tool's name (not its arguments), and the `text` of its
 `run.terminal.completed`, which with exit 0 alone completes a Muse turn
 (`run.terminal.failed`, another session ID or no terminal event does not).
+A Muse turn is the run its session linked (`session.run.linked`): a tool
+result or terminal event of another run, or on another stream, is not this
+turn's.
 A Cursor turn is complete only with a `result` that
 says `success` under the chat its first event named, after every tool call
 it started completed. A Pi turn is complete only when Pi settles it

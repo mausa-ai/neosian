@@ -5,7 +5,7 @@ use std::path::Path;
 
 use super::super::adapter::Agent;
 use super::super::text::say;
-use super::{Launch, cursor, pi, store, vibe};
+use super::{Launch, cursor, muse, pi, store, vibe};
 
 /// A launch with the harness's own preset: unchanged for Claude Code,
 /// Codex and OpenCode; a Cursor or Antigravity child is refused; a Pi or
@@ -41,17 +41,26 @@ pub fn ready(
     agent: Agent,
     (session, resume): (&str, bool),
     directory: &Path,
-    (private, child_home): (&Path, Option<&Path>),
+    (private, child_home, session_dir): (&Path, Option<&Path>, Option<&Path>),
 ) -> Result<Option<super::super::pi::Paths>, String> {
+    let home = super::super::adapter::home().and_then(|home| home.canonicalize().ok());
+    let home = home.ok_or_else(|| say("sandbox_home", &[]));
+    let var = |name: &str| std::env::var_os(name);
     if let Some(kind) = super::super::home::kind(agent) {
-        return vibe::validate(kind, child_home, private).map(|_| None);
+        // Made fresh before the launch, a continued Vibe session's own
+        // state alone kept (X6c U2, U3); Muse's session directory checked.
+        let child_home = vibe::validate(kind, child_home, private)?;
+        super::super::home::renew(agent, &child_home, resume.then_some(session))?;
+        if agent == Agent::Muse {
+            let dir = session_dir.ok_or_else(|| say("muse_session_dir", &[("directory", "")]))?;
+            muse::validate(&home?, &var, dir, session)?;
+        }
+        return Ok(None);
     }
     if !matches!(agent, Agent::Pi | Agent::Cursor) {
         return Ok(None);
     }
-    let home = super::super::adapter::home().and_then(|home| home.canonicalize().ok());
-    let home = home.ok_or_else(|| say("sandbox_home", &[]))?;
-    let var = |name: &str| std::env::var_os(name);
+    let home = home?;
     match agent {
         Agent::Pi => pi::prepare(&home, &var, session, resume, directory).map(Some),
         _ if resume => cursor::chat_ready(&home, &var, directory, session).map(|()| None),

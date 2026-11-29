@@ -59,7 +59,7 @@ pub fn run(
             err,
         );
     }
-    let payload = match payload {
+    let payload = match payload.or_else(|| super::watched::payload(args)) {
         Some(payload) => payload,
         None => {
             let mut input = String::new();
@@ -301,7 +301,7 @@ fn process(
         return Ok(envelope);
     }
     let record = crate::profile::filter::record(&payload, &policy);
-    let parent = super::settings::harness_parent(native);
+    let parent = super::watched::parent(args, native);
     let recorder = Recorder {
         agent: &args.agent,
         native,
@@ -317,7 +317,7 @@ fn process(
         return Ok(envelope);
     }
     // A client reader sees every call; it filters what it files.
-    let reader = super::readers::reads(&args.agent, &payload);
+    let reader = super::readers::reads(&args.agent, args.watched.is_some());
     if record.is_none() && !reader {
         envelope.disposition = "excluded";
         return Ok(envelope);

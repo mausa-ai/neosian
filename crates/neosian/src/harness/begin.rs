@@ -104,15 +104,17 @@ pub fn turn(
     // A Cursor chat or agy conversation is known once announced (X5b, X6a).
     let announced = matches!(child.agent, Agent::Cursor | Agent::Agy);
     let known = !announced || child.session.is_some();
-    // A Vibe child's private home is made at its first turn (X6a).
+    // A Vibe child's private home is made at its first turn (X6a), and a
+    // Muse child's session directory outside it (X6c U5).
     let child_home = ready::home(child).map_err(Outcome::fail)?;
+    let session_dir = ready::session_dir(child, &session).map_err(Outcome::fail)?;
     let admitted = super::sandbox::admit(
         child.agent,
         child.mode,
         &store,
         &child.directory,
         known.then_some(session.as_str()),
-        child_home.as_deref(),
+        (child_home.as_deref(), session_dir.as_deref()),
     )
     .map_err(Outcome::fail)?;
     // One client executable for the status, the metadata and the turn, and
@@ -192,6 +194,7 @@ pub fn turn(
         home: super::selection::home().map(|home| home.display().to_string()),
         program: Some(program.display().to_string()),
         child_home: child_home.map(|home| home.display().to_string()),
+        session_dir: session_dir.map(|dir| dir.display().to_string()),
     };
     // A new session has no turns; a continued one is read now, so the
     // turns that land during this one can be told apart.

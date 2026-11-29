@@ -483,8 +483,9 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   and a moved configuration directory, the enterprise hooks file, Claude
   Code's settings and plugins, and each ancestor's `.cursor` and `.claude`
   files), so it loads no integration and has no MCP tool. The project's
-  `.cursor` and `.vibe` stay read-only for every child, and so do Vibe's
-  home and Antigravity's `~/.gemini/config` when they lie in a workspace. The workspace must already be
+  `.cursor`, `.vibe` and `.muse` stay read-only for every child, and so do
+  Vibe's home, Antigravity's `~/.gemini/config` and every child's private
+  home when they lie in a workspace. The workspace must already be
   trusted by Cursor, since the trust marker stays unwritable. Sign-in is
   checked with `cursor-agent models`, never `status`, which calls a stale
   sign-in signed in; Cursor's in-turn authentication line gives the same
@@ -497,20 +498,29 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   prompt on standard input, `--approval-policy ask --enabled-tools
   read_file` in `read-only` and `--auto-approve` in `write`, a private Vibe
   home the server makes for the child (mode 0700 in the temporary
-  directory, removed when the child is forgotten) and `VIBE_ENABLE_MCP=false`;
+  directory under a random name, removed when the child is forgotten, and
+  emptied before every launch but what Vibe needs to resume the session:
+  its directory and the plugin store it pins, never an unpacked plugin)
+  and `VIBE_ENABLE_MCP=false`;
   `send` adds `--resume`. `agent="agy"` (macOS only) runs `agy
   --input-format stream-json --output-format stream-json` with the prompt as
   one `user` line, agy's deny rules in `read-only` and
   `--dangerously-skip-permissions` in `write`; `send` adds `--conversation`.
-  Under the policy a Vibe child writes only its private home and an
-  Antigravity child only a new conversation file, and may read none of
+  Under the policy a Vibe child writes only its private home's `logs`
+  (never its hooks, configuration or plugins) and an Antigravity child only
+  its continued conversation's file and journal names, or on a first turn a
+  new conversation file (agy names it; a conversation another agy process
+  creates meanwhile stays writable to the child), and may read none of
   agy's hook, MCP or plugin files. A Vibe turn is filed when its stream ends
-  with a committed answer of its session, an Antigravity turn on a
-  `SUCCESS` result; a session continues only after the child's own watcher
-  filed a turn. Antigravity's sign-in is checked with `agy models`; Vibe's
-  missing key shows in the turn and gives the same kind of instruction.
-  The recorder files the watcher's turn of these two clients directly,
-  never through their hook readers. Both ran live as children on macOS
+  cleanly (its output at its end, every line JSON) with a committed answer
+  of its session, an Antigravity turn on a `SUCCESS` result; a session
+  continues only after the child's own watcher filed a turn. Antigravity's
+  sign-in is checked with `agy models`; Vibe's missing key shows in the turn
+  and gives the same kind of instruction. The watcher files every child's
+  turn through an entry of its own, the hidden `neosian harness-file`, which
+  checks its plan again and takes the session and project from it; what
+  reaches `neosian record --agent agy|vibe` always goes through the hook
+  readers. Both ran live as children on macOS
   (Vibe 3.1.5, Antigravity 1.5.20): recorded, linked, continued, read-only
   refused, write wrote only in the directory, planted hooks and servers did
   not run.
@@ -519,15 +529,18 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   an anonymous file on standard input (Muse reads no pipe; the file has no
   name anywhere), hooks off (`-c hooks={}`), a private configuration home
   without MCP servers (the person's settings less everything but the model,
-  and their sign-in record only when it keeps the credential in the
-  Keychain), an untrusted workspace, and the approval judge and reminder
+  and their sign-in record's metadata only, rebuilt from an allow-list, when
+  it keeps the credential in the Keychain; built afresh before every sign-in
+  check and launch), an untrusted workspace, and the approval judge and reminder
   agents off. `read-only` adds `--disable-write --disable-shell`; both modes
   use approval `never`, so nothing waits on a person; on macOS Muse's own
   sandbox is off and the policy is the boundary. neosian names the session
   and continues it with the same flag after the child's own watcher filed a
-  turn. Under the policy the child writes only its own session's directory.
-  A turn is filed on `run.terminal.completed` with exit 0, with each tool's
-  name and result (Muse prints no arguments). Sign-in is checked with `muse
+  turn. Under the policy the child writes only inside its own session's
+  directory, which the server makes before the first turn at the local date
+  Muse would use. A turn is filed on its linked run's
+  `run.terminal.completed` with exit 0, with each tool's name and result
+  (Muse prints no arguments). Sign-in is checked with `muse
   usage --json`. Ran live on macOS (Muse Code 1.4.25): recorded, linked,
   continued, read-only refused, write wrote with the file tool and the
   shell, planted hooks and server inactive. Claude Desktop is now the one
