@@ -6,6 +6,7 @@
 use std::os::unix::net::UnixListener;
 use std::path::Path;
 
+use super::policy::{Rule, escape, text};
 use super::tests::{Fixture, SESSION, unset};
 use super::*;
 
@@ -115,4 +116,45 @@ fn a_resumed_chat_has_its_persistent_session_root_made_first() {
     ] {
         assert!(dir.is_dir(), "{dir:?}");
     }
+}
+
+#[test]
+fn a_cursor_child_writes_its_worker_socket_and_a_resumed_chat_its_claim_lock() {
+    let fixture = Fixture::new("cursor-live");
+    let data = fixture.path(&format!("home/{}", "d".repeat(84)));
+    std::fs::create_dir_all(&data).unwrap();
+    let directory = fixture.path("home/work");
+    let worker = super::cursor_run::worker_dir(&data, &fixture.private(), &directory);
+    assert!(worker.starts_with(fixture.private()), "{worker:?}");
+    let long = data.clone().into_os_string();
+    let var = move |name: &str| (name == cursor::DATA_VAR).then(|| long.clone());
+    let first = fixture.build(Agent::Cursor, Mode::ReadOnly, &var).unwrap();
+    let named = |rule: &Rule| match rule {
+        Rule::Literal(p) | Rule::Subpath(p) | Rule::Pattern(p) => p.clone(),
+    };
+    assert!(
+        first
+            .state
+            .iter()
+            .all(|r| !named(r).contains("worker.sock"))
+    );
+    assert!(first.state.iter().all(|r| !named(r).contains("/tmp/")));
+    // The fixture continues a chat: its claim lock below its own root.
+    let lock = fixture.path(&format!("persist/claim-locks/{}.lock", tests::SESSION));
+    assert!(first.state.contains(&Rule::Subpath(text(&lock).unwrap())));
+    let abandoned = format!(
+        "^{}\\.abandoned-[0-9a-f]+(/.*)?$",
+        escape(&text(&lock).unwrap())
+    );
+    assert!(first.state.contains(&Rule::Pattern(abandoned)));
+    assert!(
+        !first
+            .state
+            .iter()
+            .any(|r| matches!(r, Rule::Subpath(p) if p.ends_with("claim-locks")))
+    );
+    assert_eq!(
+        super::cursor_run::rules(&fixture.path("persist"), "not-a-uuid"),
+        Ok(Vec::new())
+    );
 }

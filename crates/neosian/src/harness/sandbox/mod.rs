@@ -22,7 +22,8 @@ pub mod cursor;
 mod cursor_run;
 #[cfg(test)]
 mod cursor_tests;
-#[cfg(test)]
+// A Cursor child exists on macOS alone, and these tests rest on its paths.
+#[cfg(all(test, target_os = "macos"))]
 mod cursor_worker_tests;
 #[cfg(test)]
 mod hardening_tests;
