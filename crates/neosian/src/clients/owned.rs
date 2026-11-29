@@ -7,6 +7,7 @@
 use super::{
     agy,
     context::Context,
+    edit::{Edit, same},
     files::{self, Failure},
     hooks, mcp,
     naming::NEW,
@@ -16,7 +17,6 @@ use super::{
     vibe, write_key,
 };
 use serde_json::{Value, json};
-use std::path::PathBuf;
 
 pub const CLIENTS: [&str; 2] = ["agy", "vibe"];
 
@@ -122,7 +122,7 @@ fn credentials(target: &Target, settings: &Settings) -> Result<(), Failure> {
     ))
 }
 
-fn with_entry(target: &Target, entry: &Value) -> Result<(Option<String>, String), Failure> {
+fn with_entry(target: &Target, entry: &Value) -> Result<(Edit, Value), Failure> {
     if target.client == "vibe" {
         vibe::with_entry(target, entry)
     } else {
@@ -130,7 +130,7 @@ fn with_entry(target: &Target, entry: &Value) -> Result<(Option<String>, String)
     }
 }
 
-fn without(target: &Target) -> Result<Option<String>, Failure> {
+fn without(target: &Target) -> Result<Option<Edit>, Failure> {
     if target.client == "vibe" {
         vibe::without(target)
     } else {
@@ -138,9 +138,9 @@ fn without(target: &Target) -> Result<Option<String>, Failure> {
     }
 }
 
-/// The project file and its text without our entry, when a user install
-/// moves it; and the other level's file, when it is only reported.
-type Levels = (Option<(PathBuf, String)>, Option<String>);
+/// The edit of the project file without our entry, when a user install moves
+/// it; and the other level's file, when it is only reported.
+type Levels = (Option<Edit>, Option<String>);
 
 /// What the other level's registration means for this one: at the user level
 /// our entry in this directory's project file is moved here; ours at the user
@@ -156,12 +156,12 @@ fn levels(target: &Target, context: &Context) -> Result<Levels, Failure> {
             "user"
         },
     );
-    if other.path == target.path || targets::registered(&other).is_none() {
+    // A project file that links to the user file is the same target.
+    if same(context, &other.path, &target.path) || targets::registered(&other).is_none() {
         return Ok((None, None));
     }
     if target.level == "user" && write_key::ours_at(&other, NEW) {
-        let text = without(&other)?.unwrap_or_default();
-        return Ok((Some((other.path.clone(), text)), None));
+        return Ok((without(&other)?, None));
     }
     Ok((None, Some(other.path.display().to_string())))
 }
@@ -189,26 +189,24 @@ pub fn install(
     write: bool,
 ) -> Result<Value, Failure> {
     credentials(target, settings)?;
-    let (prior, text) = with_entry(target, entry)?;
+    let (change, written) = with_entry(target, entry)?;
     write_key::write_key(target, context)?;
     let (displaced, shadowed) = levels(target, context)?;
     let created = write && !target.path.exists();
     if write {
         let pointer = targets::pointer(target, NEW);
         atomically(|| {
-            if prior.as_deref() != Some(text.as_str()) {
-                files::write_text(&target.path, &text)?;
+            change.write()?;
+            if let Some(displaced) = &displaced {
+                displaced.write()?;
             }
-            if let Some((path, text)) = &displaced {
-                files::write_text(path, text)?;
-            }
-            receipt::record(&target.client, context, &target.path, &pointer, entry)
+            receipt::record(&target.client, context, &target.path, &pointer, &written)
         })?;
     }
     Ok(
         json!({"success": true, "client": target.client, "label": target.label, "level": target.level,
-        "config_path": target.path, "servers_key": target.key, "server_name": NEW, "entry": entry,
-        "displaced": displaced.map(|(path, _)| path), "mcp_shadowed_by": shadowed,
+        "config_path": target.path, "servers_key": target.key, "server_name": NEW, "entry": written,
+        "displaced": displaced.map(|edit| edit.path), "mcp_shadowed_by": shadowed,
         "written": write, "created": created, "apply": null, "note": note(target, shadowed.as_ref())}),
     )
 }

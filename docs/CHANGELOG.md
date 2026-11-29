@@ -454,7 +454,8 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   standard input only. `send` continues the session by its exact file, which
   must be the only one naming the session, a regular file with one link and
   a header naming the session and the child's directory; an absent,
-  ambiguous or replaced file refuses. On macOS the child may write only that
+  ambiguous or replaced file refuses, and so does a session whose first turn
+  the child's own watcher did not file. On macOS the child may write only that
   session directory of Pi's state; Pi's agent directory (sign-in, models,
   settings, trust, MCP files, extensions, packages, the install, other
   sessions) stays read-only, and the project's `.pi` stays read-only for
@@ -472,15 +473,18 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   `--mode ask` in `read-only` or `--force` in `write`, the prompt on
   standard input only. The first turn takes the chat Cursor announces;
   `send` adds `--resume <chat>` only for a chat whose turn the child's own
-  watcher filed. Under the policy the child may write only its chat (its
+  watcher filed and that is still a real directory holding one `store.db`
+  with one link. Under the policy the child may write only its chat (its
   `meta.json` and SQLite `store.db` with `-wal` and `-shm`; on a first turn
-  any chat of that directory) and create its directory's project folder;
+  a new chat only, every chat of that directory at launch denied by name, at
+  most 512) and create its directory's project folder;
   Cursor's configuration and data directories stay unwritable, and it may
   read none of the MCP, hook and plugin files Cursor loads (`~/.cursor`
   and a moved configuration directory, the enterprise hooks file, Claude
   Code's settings and plugins, and each ancestor's `.cursor` and `.claude`
   files), so it loads no integration and has no MCP tool. The project's
-  `.cursor` stays read-only for every child. The workspace must already be
+  `.cursor` and `.vibe` stay read-only for every child, and so do Vibe's
+  home and Antigravity's `~/.gemini/config` when they lie in a workspace. The workspace must already be
   trusted by Cursor, since the trust marker stays unwritable. Sign-in is
   checked with `cursor-agent models`, never `status`, which calls a stale
   sign-in signed in; Cursor's in-turn authentication line gives the same
@@ -514,6 +518,26 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   record verb option that keeps the store apart from `--project`); Codex's
   `mcp get`, `mcp list` and the turn are separate processes, so a
   registration changed between them is not seen.
+
+### Antigravity and Vibe after the review
+
+- **Only what the profile keeps is staged.** Both readers apply the capture
+  filter before anything of a callback is kept between hooks; Antigravity
+  keeps a prompt's SHA-256 and length, not its text; Vibe keeps no candidate
+  answer. Stage files count against `[record] keep_bytes` and are charged
+  before they grow, and an ended turn's stage keeps no content.
+- **Filing survives an interrupted hook.** A stage is marked ended, and a
+  prompt filed, only after the recorder took it; the next callback finishes
+  an interrupted filing from what the open span holds, never twice.
+- **A Vibe failure notice drops nothing by itself.** `turn_failed` names no
+  turn, so it only wakes the reader; a turn is dropped on evidence for that
+  same turn, or when the next turn begins without its commit.
+- **Setup keeps what is yours.** A reinstall keeps an owned Antigravity
+  entry's `disabled`, tool lists and timeouts (`disabled: false` only on a
+  new entry), the hook group's `"enabled": false`, and the members you added
+  to Vibe's elements. A user install moves project hooks only when each is
+  neosian's. A project file that links to the user file is one file, and
+  every file is written only over the bytes setup read.
 
 ### Mistral Vibe records its sessions
 

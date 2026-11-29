@@ -61,7 +61,31 @@ fn call(step: u64) -> Call {
         args: json!({"Path": "note.txt"}),
         step,
         error: String::new(),
+        kept: true,
     }
+}
+
+/// The window read against a prompt's text, as the reader's digest check does.
+fn turn_for(window: &[u8], user: u64, prompt: &str, calls: &[Call]) -> Result<Turn, String> {
+    turn(window, user, &|request| request == prompt.trim(), calls)
+}
+
+fn read_for(
+    home: &std::path::Path,
+    native: &str,
+    given: &str,
+    user: u64,
+    prompt: &str,
+    calls: &[Call],
+) -> Result<Turn, String> {
+    read(
+        home,
+        native,
+        given,
+        user,
+        &|request| request == prompt.trim(),
+        calls,
+    )
 }
 
 fn answer() -> Value {
@@ -71,14 +95,14 @@ fn answer() -> Value {
 #[test]
 fn the_window_from_the_user_step_gives_each_output_and_the_answer() {
     let text = transcript(3, answer());
-    let read = turn(text.as_bytes(), 3, PROMPT, &[call(6)]).unwrap();
+    let read = turn_for(text.as_bytes(), 3, PROMPT, &[call(6)]).unwrap();
     assert_eq!(read.outputs, ["1: banana split"]);
     assert_eq!(read.answer, "banana");
     let failed = Call {
         error: "exit status 1".into(),
         ..call(6)
     };
-    let read = turn(text.as_bytes(), 3, PROMPT, &[failed]).unwrap();
+    let read = turn_for(text.as_bytes(), 3, PROMPT, &[failed]).unwrap();
     assert_eq!(read.outputs, ["error: exit status 1\n1: banana split"]);
 }
 
@@ -86,7 +110,7 @@ fn the_window_from_the_user_step_gives_each_output_and_the_answer() {
 fn an_ambiguous_incomplete_or_mismatched_window_is_a_gap() {
     let text = transcript(3, answer());
     let gap = |text: &str, user, prompt, calls: &[Call]| {
-        turn(text.as_bytes(), user, prompt, calls).unwrap_err()
+        turn_for(text.as_bytes(), user, prompt, calls).unwrap_err()
     };
     assert!(gap(&text, 3, "another prompt", &[call(6)]).contains("prompt"));
     assert!(gap(&text, 4, PROMPT, &[call(6)]).contains("prompt"));
@@ -126,19 +150,19 @@ fn only_the_canonical_file_is_read() {
     scratch.plant(path.strip_prefix(home).unwrap().to_str().unwrap(), &text);
     let given = format!("~/{}", path.strip_prefix(home).unwrap().display());
     assert_eq!(
-        read(home, native, &given, 3, PROMPT, &[call(6)])
+        read_for(home, native, &given, 3, PROMPT, &[call(6)])
             .unwrap()
             .answer,
         "banana"
     );
     let given = path.display().to_string();
-    assert!(read(home, native, &given, 3, PROMPT, &[call(6)]).is_ok());
+    assert!(read_for(home, native, &given, 3, PROMPT, &[call(6)]).is_ok());
     scratch.plant("elsewhere.jsonl", &text);
     let foreign = home.join("elsewhere.jsonl").display().to_string();
     assert!(
-        read(home, native, &foreign, 3, PROMPT, &[call(6)])
+        read_for(home, native, &foreign, 3, PROMPT, &[call(6)])
             .unwrap_err()
             .contains("other than")
     );
-    assert!(read(home, "another-id", &given, 3, PROMPT, &[call(6)]).is_err());
+    assert!(read_for(home, "another-id", &given, 3, PROMPT, &[call(6)]).is_err());
 }

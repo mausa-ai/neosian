@@ -6,6 +6,7 @@
 
 use super::{
     context::{Context, absolute, expand, shell_join},
+    edit::Edit,
     files::{FIX, Failure},
     naming::{NEW, OLD},
     refresh_parts::Part,
@@ -124,18 +125,64 @@ pub(super) fn text(path: &Path) -> Result<Option<String>, Failure> {
     }
 }
 
-/// The file's text and the text with our element set to `entry`.
-pub fn with_entry(target: &Target, entry: &Value) -> Result<(Option<String>, String), Failure> {
-    let prior = text(&target.path)?;
-    let edited = named::put(prior.as_deref().unwrap_or(""), ARRAY, NEW, &element(entry))
-        .map_err(|reason| refused(&target.path, reason))?;
-    Ok((prior, edited))
+/// The members of the element named `name` beyond `ours`, as TOML lines and
+/// as JSON: what a person added to an element of ours stays on a reinstall
+/// (review finding 10); comments inside the element do not.
+pub(super) fn added(source: &str, array: &str, name: &str, ours: &[&str]) -> (String, Value) {
+    let table = source.parse::<toml::Table>().unwrap_or_default();
+    let items = table.get(array).and_then(toml::Value::as_array);
+    let found = items
+        .into_iter()
+        .flatten()
+        .filter_map(toml::Value::as_table)
+        .find(|t| t.get("name").and_then(toml::Value::as_str) == Some(name));
+    let (mut lines, mut value) = (String::new(), json!({}));
+    for (key, item) in found.into_iter().flatten() {
+        if !ours.contains(&key.as_str()) {
+            lines.push_str(&format!("{key} = {item}\n"));
+            value[key] = serde_json::to_value(item).unwrap_or_default();
+        }
+    }
+    (lines, value)
 }
 
-/// The file's text without our element.
-pub fn without(target: &Target) -> Result<Option<String>, Failure> {
-    let prior = text(&target.path)?.unwrap_or_default();
-    named::remove(&prior, ARRAY, NEW).map_err(|reason| refused(&target.path, reason))
+/// The edit setting our element to `entry`, and the element as written (in
+/// the read form) with the members a person added to it.
+pub fn with_entry(target: &Target, entry: &Value) -> Result<(Edit, Value), Failure> {
+    let prior = text(&target.path)?;
+    let source = prior.as_deref().unwrap_or("");
+    let ours = ["name", "transport", "command", "args"];
+    let (lines, extra) = added(source, ARRAY, NEW, &ours);
+    let body = element(entry) + &lines;
+    let edited =
+        named::put(source, ARRAY, NEW, &body).map_err(|reason| refused(&target.path, reason))?;
+    let mut written = entry.clone();
+    for (key, value) in extra.as_object().into_iter().flatten() {
+        written[key] = value.clone();
+    }
+    let path = target.path.clone();
+    Ok((
+        Edit {
+            path,
+            read: prior,
+            text: edited,
+        },
+        written,
+    ))
+}
+
+/// The edit removing our element; `None` when the file holds none.
+pub fn without(target: &Target) -> Result<Option<Edit>, Failure> {
+    let prior = text(&target.path)?;
+    let source = prior.clone().unwrap_or_default();
+    let removed =
+        named::remove(&source, ARRAY, NEW).map_err(|reason| refused(&target.path, reason))?;
+    let path = target.path.clone();
+    Ok(removed.map(|text| Edit {
+        path,
+        read: prior,
+        text,
+    }))
 }
 
 /// The refresh of an entry that lacks members this release writes: only those

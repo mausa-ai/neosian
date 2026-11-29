@@ -2,8 +2,9 @@
 //! where its hooks do not carry a turn whole, as the recorder's events.
 
 pub mod agy;
-mod agy_window;
+pub mod agy_window;
 mod bounded;
+mod stage;
 pub mod vibe;
 mod vibe_journal;
 

@@ -8,6 +8,7 @@ mod cache_shell;
 mod codex_skills;
 pub mod context;
 mod diagnostics;
+mod edit;
 pub mod files;
 pub mod hooks;
 pub mod install;

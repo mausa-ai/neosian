@@ -69,10 +69,12 @@ pub fn committed(
         .ok_or("the session directory's CURRENT names no generation")?;
     let at = directory.join("generations").join(generation);
     let finished = &whole(vibe_home, &at.join("checkpoint.json"))?["turn"];
-    if finished["turn_id"] == turn
-        && finished["type"] == "terminal"
-        && finished["outcome"]["type"] == "completed"
-    {
+    let own = finished["turn_id"] == turn && finished["type"] == "terminal";
+    // Terminal evidence for this turn that is not a completion drops it.
+    if own && finished["outcome"]["type"] != "completed" {
+        return Err("the turn ended without completing".into());
+    }
+    if own {
         let answer = texts(&finished["outcome"]["output"]);
         return match answer.is_empty() {
             true => Err("the turn finished without an answer".into()),

@@ -1183,7 +1183,12 @@ variable relocates that directory, so `--at agy=DIR` names another one. An
 empty `mcp_config.json`, which Antigravity leaves behind, reads as no
 servers. Other servers and members survive and the file keeps its mode; it
 is rewritten as two-space JSON in its member order, as for the other JSON
-clients.
+clients. Running setup again rewrites only the entry's `command` and `args`:
+a `disabled`, `enabledTools`, `disabledTools`, `tools` or timeout you set
+stays, and `disabled: false` is written only with a new entry. A project
+file that links to the user file is one file to setup, and every file is
+written only over the bytes setup read from it: a client that changed it
+meanwhile keeps its change, and setup refuses.
 
 The entry is neosian's by the receipt `neosian-registrations.json` in that
 directory, or because it runs this installation's executable. Another
@@ -1205,9 +1210,11 @@ command in it is a `neosian record` line; another program's hook named
 `neosian`, another hook already running `neosian record`, and a file that is
 not a JSON object are refused before anything is written. One level per
 client: a user install moves the group out of this directory's project
-file, and a project install beside the user group is refused. The refresh
-adds an event the group lacks, with the registered command word for word,
-and keeps everything else, `"enabled": false` included.
+file only when the whole group is neosian's (a hook of yours inside it
+refuses the move and changes nothing), and a project install beside the
+user group is refused. Setup and the refresh rewrite only the four events
+of the group, with the registered command word for word, and keep
+everything else, `"enabled": false` included.
 
 A session is recorded turn by turn as `agy:<conversation id>`. Antigravity
 runs a hook in its configuration directory, so the project comes from the
@@ -1215,7 +1222,13 @@ payload's absolute `cwd` (else its one workspace, else `/user` alone). The
 first `PreInvocation` of a generation (`invocationNum` 0) opens the turn
 with `lastUserInput`; its `initialNumSteps` identifies the generation, so a
 repeated callback opens nothing and the same text in a later turn is a new
-turn. `PostToolUse` stages the call's id, name, arguments, step and error.
+turn. Of the prompt only a SHA-256 and a length are kept, to check the
+transcript later. `PostToolUse` stages the call's step and, as the profile's
+capture filter keeps them, its id, name, arguments and error; a call the
+filter drops keeps only its step. What is staged is charged to the keep limit
+before it is written, an ended turn's stage keeps nothing but its watermark,
+and a filing a hook did not finish is finished at the next callback without
+filing anything twice.
 Its output and the final answer are not in any payload, so a `Stop` that
 ends the turn (`NO_TOOL_CALL`, `fullyIdle`, no continuation, no error) reads
 them from this session's own transcript,
@@ -1301,16 +1314,19 @@ never blocks Vibe. The elements are found by name like the MCP element; every
 other line of the file keeps its bytes. Another program's element under one
 of these names, another element already running `neosian record`, and a file
 that is not TOML are refused before anything is written. One level per
-client, as for Antigravity; the refresh adds an element the file lacks, with
-the registered command word for word.
+client, as for Antigravity, and a user install moves the project elements
+only when each is neosian's; the refresh adds an element the file lacks, with
+the registered command word for word. Running setup again keeps the members
+you added to neosian's elements (a `timeout`, a `description`) and to its
+`[[mcp_servers]]` element (a `startup_timeout_sec`, say).
 
 A session is recorded turn by turn as `vibe:<session id>`, in the project of
 the session's folder, where Vibe runs its hooks. `pre_agent` files the
 prompt once per `turn_id`. `post_tool` runs only for a tool whose body ran
 and is filed at once, once per `tool_call_id`, with `tool_output_text` (what
 the model saw) or `error: <tool_error>` for a failed call. `post_agent` gives
-only a candidate answer, which a later hook can reject, so it is kept and
-never filed. The turn closes when it is shown committed in the session's own
+only a candidate answer, which a later hook can reject, so it is never kept
+or filed. The turn closes when it is shown committed in the session's own
 directory, `$VIBE_HOME/logs/session/unified/<id>/`, which the payload's
 `transcript_path` must name: `CURRENT` names the generation; its
 `checkpoint.json` names the last finished turn with its output once Vibe has
@@ -1319,9 +1335,14 @@ segment holds, for the turn's own `turn/start` command, the turn's assistant
 message appended with `outcome: committed` and then `receipt_succeeded`. The
 answer filed is that committed message, never the candidate, so a rejected
 candidate followed by a retry records the retry's answer once. neosian looks
-at `notification` (`turn_completed`), at `session_end`, and at the next
+at `notification` (`turn_completed` and `turn_failed`, both only wake-ups,
+since neither names its turn), at `session_end`, and at the next
 `pre_agent`, which closes a committed turn whose notification was lost and
-drops one never shown committed. No component below `VIBE_HOME` may be a
+drops one never shown committed. A turn is otherwise dropped only when the
+checkpoint names that same turn as ended without completing. The stage
+keeps the turn's id, the filed tool rounds' ids and, until it is filed, the
+prompt as the capture filter keeps it; it is charged to the keep limit, and
+an interrupted filing is finished at the next callback. No component below `VIBE_HOME` may be a
 symbolic link; the journal is read back from its end to the turn's
 reservation, at most 16 MiB, and every other file whole within 1 MiB.
 `meta.json`, the history chunks and older turns are never read. Profile
@@ -1330,7 +1351,7 @@ and the lander apply as for every client, all checked before the session
 directory is read.
 
 What records nothing, said on stderr ("this Vibe turn is not recorded:
-..."): a turn never shown committed, a failed turn (`turn_failed`), a session
+..."): a turn never shown committed or shown ended without completing, a session
 directory elsewhere, linked or missing, a journal past the bound, and a
 subagent's callbacks (`parent_session_id` set), which are never recorded as a
 session of their own. Not recorded at all: denied or cancelled tool calls

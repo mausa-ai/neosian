@@ -13,12 +13,13 @@
 
 use super::{
     context::{Context, shell_join},
+    edit::{Edit, same},
     files::{self, Failure},
     hooks, owned, receipt,
     refresh_parts::{Change, Part},
     rename::named,
     targets::{self, Target},
-    vibe::{quoted, refused, text},
+    vibe::{added, quoted, refused, text},
 };
 use serde_json::{Value, json};
 
@@ -104,9 +105,11 @@ pub fn installed(target: &Target) -> Option<Vec<String>> {
     shlex::split(element["command"].as_str()?)
 }
 
-/// The file's text and the text with our elements set, refused where a name
-/// is another program's or another element runs our command.
-fn with_hooks(target: &Target, wanted: &[Element]) -> Result<(Option<String>, String), Failure> {
+/// The edit setting our elements, refused where a name is another program's
+/// or another element runs our command. An element already there keeps the
+/// members a person added (`timeout`, `description`, ...); `wanted` gains
+/// them for the receipt (review finding 10).
+fn with_hooks(target: &Target, wanted: &mut [Element]) -> Result<Edit, Failure> {
     let (prior, items) = present(target)?;
     let shown = target.path.display();
     let book = targets::book(target);
@@ -132,17 +135,54 @@ fn with_hooks(target: &Target, wanted: &[Element]) -> Result<(Option<String>, St
             ));
         }
     }
-    let mut edited = prior.clone().unwrap_or_default();
-    for element in wanted {
-        edited = named::put(&edited, ARRAY, &element.name, &element.body)
+    let source = prior.clone().unwrap_or_default();
+    let mut edited = source.clone();
+    for element in wanted.iter_mut() {
+        let ours: Vec<&str> = element
+            .value
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(k, _)| k.as_str())
+            .collect();
+        let (lines, extra) = added(&source, ARRAY, &element.name, &ours);
+        for (key, value) in extra.as_object().into_iter().flatten() {
+            element.value[key] = value.clone();
+        }
+        let body = format!("{}{lines}", element.body);
+        edited = named::put(&edited, ARRAY, &element.name, &body)
             .map_err(|reason| refused(&target.path, reason))?;
     }
-    Ok((prior, edited))
+    let path = target.path.clone();
+    Ok(Edit {
+        path,
+        read: prior,
+        text: edited,
+    })
 }
 
-/// The file's text without our elements; `None` when it holds none.
-fn without(target: &Target) -> Result<Option<String>, Failure> {
-    let mut edited = text(&target.path)?.unwrap_or_default();
+/// The edit removing our elements; `None` when the file holds none. Every
+/// element under one of our names must be ours: one now running another
+/// program's command refuses the move, and nothing changes (finding 4).
+fn without(target: &Target) -> Result<Option<Edit>, Failure> {
+    let (prior, items) = present(target)?;
+    let reserved = names();
+    let book = targets::book(target);
+    for item in &items {
+        let name = item["name"].as_str().unwrap_or_default();
+        let recorded = receipt::owns_in(&book, &target.path, &pointer(name), item);
+        if reserved.iter().any(|r| r == name) && !(recorded || carries(item)) {
+            let message = format!(
+                "the hook {name} in {} is no longer neosian's, so the neosian hooks there are not moved",
+                target.path.display()
+            );
+            return Err(Failure::new(
+                message,
+                "remove the neosian hooks there by hand, then run setup again",
+            ));
+        }
+    }
+    let mut edited = prior.clone().unwrap_or_default();
     let mut removed = false;
     for name in names() {
         if let Some(shorter) =
@@ -152,7 +192,12 @@ fn without(target: &Target) -> Result<Option<String>, Failure> {
             removed = true;
         }
     }
-    Ok(removed.then_some(edited))
+    let path = target.path.clone();
+    Ok(removed.then_some(Edit {
+        path,
+        read: prior,
+        text: edited,
+    }))
 }
 
 pub fn install(
@@ -162,8 +207,8 @@ pub fn install(
     write: bool,
 ) -> Result<Value, Failure> {
     files::evidence(target)?;
-    let wanted = elements(command);
-    let (prior, text) = with_hooks(target, &wanted)?;
+    let mut wanted = elements(command);
+    let change = with_hooks(target, &mut wanted)?;
     let level = if target.level == "user" {
         "project"
     } else {
@@ -171,7 +216,7 @@ pub fn install(
     };
     let other = targets::hooks(&target.client, context, level);
     let mut displaced = None;
-    if other.path != target.path && installed(&other).is_some() {
+    if !same(context, &other.path, &target.path) && installed(&other).is_some() {
         if target.level == "project" {
             let message = format!(
                 "Mistral Vibe already carries the neosian hooks at the user level ({}); both would record",
@@ -182,16 +227,14 @@ pub fn install(
                 "keep the user hooks, or remove the neosian hooks there by hand",
             ));
         }
-        displaced = Some((other.path.clone(), without(&other)?.unwrap_or_default()));
+        displaced = without(&other)?;
     }
     let created = write && !target.path.exists();
     if write {
         owned::atomically(|| {
-            if prior.as_deref() != Some(text.as_str()) {
-                files::write_text(&target.path, &text)?;
-            }
-            if let Some((path, text)) = &displaced {
-                files::write_text(path, text)?;
+            change.write()?;
+            if let Some(displaced) = &displaced {
+                displaced.write()?;
             }
             for element in &wanted {
                 let at = pointer(&element.name);
@@ -204,7 +247,7 @@ pub fn install(
     Ok(
         json!({"success": true, "client": target.client, "label": target.label, "level": target.level,
         "config_path": target.path, "hooks": hooks, "plugin": null, "command": command,
-        "displaced": displaced.map(|(path, _)| path), "written": write, "created": created,
+        "displaced": displaced.map(|edit| edit.path), "written": write, "created": created,
         "trust_hint": (target.level == "project").then_some(TRUST)}),
     )
 }

@@ -116,7 +116,7 @@ pub fn append(settings: &Settings, spool: &Spool, id: &str, record: &Record) -> 
 
 /// The home whose limit binds the spool tree `tree`: the parent of a
 /// `spool/` or `profile-spool/`, else the neosian home.
-fn home_of(tree: &Path) -> Option<PathBuf> {
+pub fn home_of(tree: &Path) -> Option<PathBuf> {
     let own = tree
         .file_name()
         .is_some_and(|name| name == "spool" || name == "profile-spool");

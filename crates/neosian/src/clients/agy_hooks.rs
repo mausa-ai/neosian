@@ -12,6 +12,7 @@
 use super::{
     agy,
     context::Context,
+    edit::{Edit, same},
     files::{self, Failure},
     hooks, owned, receipt,
     refresh_parts::{Change, Part},
@@ -74,9 +75,11 @@ fn ours(target: &Target, hook: &Value) -> bool {
         || (!lines.is_empty() && lines.iter().all(|c| hooks::carries(c)))
 }
 
-/// The file's text and the text with our group set to `hook`, refused
-/// where the name is another program's or another hook runs our command.
-fn with_group(target: &Target, hook: &Value) -> Result<(Option<String>, String), Failure> {
+/// The edit setting our group to `hook`, and the group as written, refused
+/// where the name is another program's or another hook runs our command. A
+/// group already there keeps every member but the four events this release
+/// writes, `"enabled": false` included (review finding 10).
+fn with_group(target: &Target, hook: &Value) -> Result<(Edit, Value), Failure> {
     let (prior, mut document) = agy::load(&target.path)?;
     let shown = target.path.display();
     if let Some(found) = document.get(NAME)
@@ -102,17 +105,53 @@ fn with_group(target: &Target, hook: &Value) -> Result<(Option<String>, String),
             "remove that hook's neosian record line, then run setup again",
         ));
     }
-    document[NAME] = hook.clone();
-    Ok((prior, files::pretty(&document)))
+    let mut written = document
+        .get(NAME)
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    for (event, handlers) in hook.as_object().expect("the template is an object") {
+        written.insert(event.clone(), handlers.clone());
+    }
+    document[NAME] = Value::Object(written.clone());
+    let text = files::pretty(&document);
+    let path = target.path.clone();
+    Ok((
+        Edit {
+            path,
+            read: prior,
+            text,
+        },
+        Value::Object(written),
+    ))
 }
 
-/// The file's text without our group; `None` when it holds none.
-fn without(target: &Target) -> Result<Option<String>, Failure> {
-    let (_, mut document) = agy::load(&target.path)?;
+/// The edit removing our group; `None` when the file holds none. A group
+/// that is not wholly ours (a foreign handler beside the recorder, not the
+/// group the receipt records) is refused, and nothing changes (finding 4).
+fn without(target: &Target) -> Result<Option<Edit>, Failure> {
+    let (prior, mut document) = agy::load(&target.path)?;
+    if let Some(found) = document.get(NAME)
+        && !ours(target, found)
+    {
+        let message = format!(
+            "the neosian hook in {} also holds hooks that are not neosian's, so it is not moved",
+            target.path.display()
+        );
+        return Err(Failure::new(
+            message,
+            "remove the neosian hook there by hand, then run setup again",
+        ));
+    }
     let removed = document
         .as_object_mut()
         .and_then(|members| members.shift_remove(NAME));
-    Ok(removed.map(|_| files::pretty(&document)))
+    let path = target.path.clone();
+    Ok(removed.map(|_| Edit {
+        path,
+        read: prior,
+        text: files::pretty(&document),
+    }))
 }
 
 pub fn install(
@@ -122,8 +161,7 @@ pub fn install(
     write: bool,
 ) -> Result<Value, Failure> {
     files::evidence(target)?;
-    let hook = group(command);
-    let (prior, text) = with_group(target, &hook)?;
+    let (change, hook) = with_group(target, &group(command))?;
     let level = if target.level == "user" {
         "project"
     } else {
@@ -131,7 +169,7 @@ pub fn install(
     };
     let other = targets::hooks(&target.client, context, level);
     let mut displaced = None;
-    if other.path != target.path && installed(&other).is_some() {
+    if !same(context, &other.path, &target.path) && installed(&other).is_some() {
         if target.level == "project" {
             let message = format!(
                 "Antigravity CLI already carries the neosian hooks at the user level ({}); both would record",
@@ -142,16 +180,14 @@ pub fn install(
                 "keep the user hooks, or remove the neosian hook there by hand",
             ));
         }
-        displaced = Some((other.path.clone(), without(&other)?.unwrap_or_default()));
+        displaced = without(&other)?;
     }
     let created = write && !target.path.exists();
     if write {
         owned::atomically(|| {
-            if prior.as_deref() != Some(text.as_str()) {
-                files::write_text(&target.path, &text)?;
-            }
-            if let Some((path, text)) = &displaced {
-                files::write_text(path, text)?;
+            change.write()?;
+            if let Some(displaced) = &displaced {
+                displaced.write()?;
             }
             let pointer = super::rename::jsonedit::join(&[NAME]);
             receipt::record(&target.client, context, &target.path, &pointer, &hook)
@@ -160,7 +196,7 @@ pub fn install(
     Ok(
         json!({"success": true, "client": target.client, "label": target.label, "level": target.level,
         "config_path": target.path, "hooks": hook, "plugin": null, "command": command,
-        "displaced": displaced.map(|(path, _)| path), "written": write, "created": created,
+        "displaced": displaced.map(|edit| edit.path), "written": write, "created": created,
         "trust_hint": null}),
     )
 }

@@ -1,7 +1,8 @@
 //! What a home's spool trees keep (DESIGN §40.54 items 17.2 and 17.7;
 //! ruling D12 of the T1e1 plan): one scan, at every record a hook appends
 //! while `[record] keep_bytes` is set, of the bytes of every open span
-//! (`<id>.jsonl`) and every closed turn (`pending/<id>/<n>.jsonl`,
+//! (`<id>.jsonl`), every client reader's stage (`<id>.agy`, `<id>.vibe`) and
+//! every closed turn (`pending/<id>/<n>.jsonl`,
 //! `held/<id>/<n>.jsonl`) in the home's `spool/`, `profile-spool/` and the
 //! hook's own tree: a directory listing per conversation and a stat per
 //! file, no file read and no total kept between hooks.
@@ -72,11 +73,11 @@ pub fn scan(trees: &[PathBuf]) -> io::Result<(u64, Vec<Conversation>)> {
     let mut found: BTreeMap<(PathBuf, String), Vec<Closed>> = BTreeMap::new();
     for tree in trees {
         for entry in listing(tree)? {
-            if entry
-                .file_name()
-                .to_str()
-                .is_some_and(|name| name.ends_with(".jsonl"))
-            {
+            if entry.file_name().to_str().is_some_and(|name| {
+                [".jsonl", ".agy", ".vibe"]
+                    .iter()
+                    .any(|s| name.ends_with(s))
+            }) {
                 total += stat(&entry.path())?.map_or(0, |metadata| metadata.len());
             }
         }

@@ -5,6 +5,7 @@
 //! `mcp_config.json` behind, which reads as no servers.
 
 use super::{
+    edit::Edit,
     files::{self, FIX, Failure},
     naming::NEW,
     targets::Target,
@@ -25,8 +26,11 @@ pub fn load(path: &Path) -> Result<(Option<String>, Value), Failure> {
     files::load_text(path)
 }
 
-/// The file's text and the text with our entry set to `entry`.
-pub fn with_entry(target: &Target, entry: &Value) -> Result<(Option<String>, String), Failure> {
+/// The edit setting our entry to `entry`, and the entry as written. An entry
+/// already there keeps every member but its `command` and `args`: a person's
+/// `disabled`, `enabledTools`, `disabledTools`, `tools` or timeout stays, and
+/// `disabled: false` is written only with a new entry (review finding 10).
+pub fn with_entry(target: &Target, entry: &Value) -> Result<(Edit, Value), Failure> {
     let (prior, mut document) = load(&target.path)?;
     if document.get(target.key).is_none() {
         document[target.key] = json!({});
@@ -41,16 +45,40 @@ pub fn with_entry(target: &Target, entry: &Value) -> Result<(Option<String>, Str
             FIX,
         ));
     };
-    servers.insert(NEW.into(), entry.clone());
-    Ok((prior, files::pretty(&document)))
+    let written = match servers.get(NEW).and_then(Value::as_object) {
+        Some(present) => {
+            let mut kept = present.clone();
+            for key in ["command", "args"] {
+                kept.insert(key.into(), entry[key].clone());
+            }
+            Value::Object(kept)
+        }
+        None => entry.clone(),
+    };
+    servers.insert(NEW.into(), written.clone());
+    let text = files::pretty(&document);
+    let path = target.path.clone();
+    Ok((
+        Edit {
+            path,
+            read: prior,
+            text,
+        },
+        written,
+    ))
 }
 
-/// The file's text without our entry; `None` when it holds none.
-pub fn without(target: &Target) -> Result<Option<String>, Failure> {
-    let (_, mut document) = load(&target.path)?;
+/// The edit removing our entry; `None` when the file holds none.
+pub fn without(target: &Target) -> Result<Option<Edit>, Failure> {
+    let (prior, mut document) = load(&target.path)?;
     let removed = document
         .get_mut(target.key)
         .and_then(Value::as_object_mut)
         .and_then(|servers| servers.shift_remove(NEW));
-    Ok(removed.map(|_| files::pretty(&document)))
+    let path = target.path.clone();
+    Ok(removed.map(|_| Edit {
+        path,
+        read: prior,
+        text: files::pretty(&document),
+    }))
 }

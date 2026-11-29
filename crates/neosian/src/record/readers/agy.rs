@@ -12,35 +12,27 @@
 //! is written under the session lock, and the caller has already checked
 //! capture consent and pause, so no transcript is opened before that.
 
+pub use super::agy_window::project;
 use super::agy_window::{self, Call};
+use super::stage::{self, output_of, record_of, text};
 use crate::conversation::Error;
-use crate::conversation::message::falsy;
 use crate::profile::model::Capture;
-use crate::pyfmt::py_str;
 use crate::record::land::{Landed, discard, land as file, only};
 use crate::record::payload::{
-    PROMPT_EVENT, Payload, Record, SESSION_START_EVENT, STOP_EVENT, TOOL_EVENT, reduce_payload,
+    PROMPT_EVENT, Payload, Record, SESSION_START_EVENT, STOP_EVENT, TOOL_EVENT,
 };
 use crate::record::settings::Settings;
 use crate::record::spool::Spool;
-use crate::store::fileio::atomic_write;
 use crate::store::grammar::Actor;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// A callback the recorder does not track (a later `PreInvocation`,
 /// `PreToolUse`, `PostInvocation`).
 const IGNORED: &str = "AgyCallback";
 const GAP: &str = "neosian: this Antigravity turn is not recorded";
-
-fn text(payload: &Payload, key: &str) -> String {
-    payload
-        .get(key)
-        .filter(|v| !falsy(v))
-        .map_or_else(String::new, py_str)
-}
 
 /// The native payload in the recorder's vocabulary; the native keys stay.
 pub fn payload(mut raw: Payload) -> Payload {
@@ -70,64 +62,84 @@ pub fn payload(mut raw: Payload) -> Payload {
     raw
 }
 
-/// The session's project: the payload's absolute working directory (the
-/// hook itself runs in the configuration directory), else its one
-/// workspace, else `/`.
-pub fn project(payload: &Payload) -> PathBuf {
-    let cwd = payload
-        .get("cwd")
-        .and_then(Value::as_str)
-        .map(PathBuf::from);
-    let workspaces = payload.get("workspacePaths").and_then(Value::as_array);
-    let single = workspaces
-        .filter(|w| w.len() == 1)
-        .and_then(|w| w[0].as_str())
-        .map(PathBuf::from);
-    [cwd, single]
-        .into_iter()
-        .flatten()
-        .find(|p| p.is_absolute())
-        .unwrap_or_else(|| PathBuf::from("/"))
-}
-
-/// The open generation: its watermark, prompt, staged calls, and whether a
-/// Stop has ended it (a repeated Stop files nothing).
+/// The open generation (review findings 3 and 7): its watermark; the
+/// prompt's SHA-256 and length, which the Stop checks the transcript's user
+/// step against (the text is never kept); the filtered prompt record while
+/// its filing is pending; the filtered staged calls; whether a terminal Stop
+/// began filing (`closing`) and whether the turn has ended (`closed`, after
+/// which nothing but the watermark is kept).
 #[derive(Default, Serialize, Deserialize)]
 struct Stage {
     generation: Option<u64>,
-    prompt: String,
+    digest: String,
+    length: usize,
+    pending: Option<Record>,
+    closing: bool,
     closed: bool,
     calls: Vec<Call>,
 }
 
-fn stage_file(settings: &Settings, id: &str) -> PathBuf {
-    settings.spool.join(format!("{id}.agy"))
-}
-
-/// An unreadable stage is no stage: the next first call starts afresh.
-fn load(path: &Path) -> Stage {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
-}
-
-fn save(path: &Path, stage: &Stage) -> io::Result<()> {
-    atomic_write(path, &serde_json::to_string(stage)?, false)
-}
-
-/// The record the recorder keeps of a payload: the profile's filter when
-/// one applies, else the plain reduction.
-fn record_of(payload: &Payload, policy: Option<&Capture>) -> Option<Record> {
-    match policy {
-        Some(policy) => crate::profile::filter::record(payload, policy),
-        None => reduce_payload(payload).1,
-    }
+fn digest(prompt: &str) -> String {
+    crate::clients::receipt::sha256(prompt.trim().as_bytes())
 }
 
 fn gap(err: &mut dyn Write, reason: &str) -> Landed {
     let _ = writeln!(err, "{GAP}: {reason}");
     only("not_recorded")
+}
+
+/// One hook call's place: settings, spool, span id, writer, payload, policy.
+struct Here<'a> {
+    settings: &'a Settings,
+    spool: &'a Spool,
+    id: &'a str,
+    actor: &'a Actor,
+    payload: &'a Payload,
+    policy: Option<&'a Capture>,
+    path: PathBuf,
+}
+
+impl Here<'_> {
+    fn save(&self, stage: &Stage) -> io::Result<bool> {
+        stage::save(self.settings, self.id, &self.path, stage)
+    }
+
+    /// The turn ended: only its watermark stays, so a repeat files nothing.
+    fn end(&self, stage: &mut Stage) -> io::Result<()> {
+        *stage = Stage {
+            generation: stage.generation,
+            closed: true,
+            ..Stage::default()
+        };
+        self.save(stage).map(|_| ())
+    }
+
+    fn file(&self, event: &str, record: &Record) -> Result<Landed, Error> {
+        file(
+            self.settings,
+            self.spool,
+            self.id,
+            self.actor,
+            event,
+            record,
+        )
+    }
+
+    /// Files the pending prompt unless the span already holds it; marks it
+    /// filed only after the write.
+    fn prompt(&self, stage: &mut Stage) -> Result<Option<Landed>, Error> {
+        let Some(record) = stage.pending.clone() else {
+            return Ok(None);
+        };
+        let landed = if stage::holds(self.spool, self.id, "prompt", None)? {
+            None
+        } else {
+            Some(self.file(PROMPT_EVENT, &record)?)
+        };
+        stage.pending = None;
+        self.save(stage)?;
+        Ok(landed)
+    }
 }
 
 /// One Antigravity hook call (the span's id, the writer, the event and the
@@ -139,8 +151,18 @@ pub fn land(
     policy: Option<&Capture>,
     err: &mut dyn Write,
 ) -> Result<Landed, Error> {
-    let path = stage_file(settings, id);
-    let mut stage = load(&path);
+    let path = stage::file(settings, id, "agy");
+    let here = Here {
+        settings,
+        spool,
+        id,
+        actor,
+        payload,
+        policy,
+        path,
+    };
+    let mut stage: Stage = stage::load(&here.path);
+    let open = stage.generation.is_some() && !stage.closed;
     match event {
         PROMPT_EVENT => {
             let count = payload.get("initialNumSteps").and_then(Value::as_u64);
@@ -148,122 +170,121 @@ pub fn land(
                 return Ok(gap(err, "the first model call names no step count"));
             };
             if stage.generation == Some(generation) {
-                return Ok(only("duplicate"));
+                return Ok(here
+                    .prompt(&mut stage)?
+                    .unwrap_or_else(|| only("duplicate")));
             }
             // An open span is an earlier turn that never completed.
             if spool.file(id).try_exists()? {
                 spool.clear(id)?;
                 let _ = writeln!(err, "{GAP}: the earlier turn did not complete");
             }
+            let prompt = text(payload, "prompt");
             stage = Stage {
                 generation: Some(generation),
-                prompt: text(payload, "prompt"),
+                digest: digest(&prompt),
+                length: prompt.trim().chars().count(),
+                pending: record_of(payload, policy),
                 ..Stage::default()
             };
-            save(&path, &stage)?;
-            match record_of(payload, policy) {
-                Some(record) => file(settings, spool, id, actor, PROMPT_EVENT, &record),
-                None => Ok(only("excluded")),
+            if !here.save(&stage)? {
+                return Ok(gap(err, "the keep limit left no room for the turn"));
             }
+            Ok(here.prompt(&mut stage)?.unwrap_or_else(|| only("excluded")))
         }
         TOOL_EVENT => {
-            if stage.generation.is_none() || stage.closed {
+            if !open || stage.closing {
                 return Ok(gap(err, "a tool call came outside an open turn"));
             }
-            let call = Call {
-                id: text(payload, "tool_use_id"),
-                name: text(payload, "tool_name"),
-                args: payload.get("tool_input").cloned().unwrap_or(Value::Null),
-                step: payload
-                    .get("stepIdx")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(u64::MAX),
-                error: text(payload, "error"),
+            here.prompt(&mut stage)?;
+            let step = payload
+                .get("stepIdx")
+                .and_then(Value::as_u64)
+                .unwrap_or(u64::MAX);
+            if stage.calls.iter().any(|c| c.step == step) {
+                return Ok(only("duplicate"));
+            }
+            // The filter runs before anything of the call is kept; an error
+            // is kept only as the filter keeps a tool's output.
+            let call = match record_of(payload, policy) {
+                Some(record) => Call {
+                    id: text(&record, "id"),
+                    name: text(&record, "name"),
+                    args: record.get("input").cloned().unwrap_or(Value::Null),
+                    step,
+                    error: output_of(&text(payload, "error"), policy),
+                    kept: true,
+                },
+                None => Call {
+                    step,
+                    ..Call::default()
+                },
             };
-            if !stage.calls.contains(&call) {
-                stage.calls.push(call);
-                save(&path, &stage)?;
+            stage.calls.push(call);
+            if !here.save(&stage)? {
+                discard(settings, spool, id)?;
+                here.end(&mut stage)?;
+                return Ok(gap(err, "the keep limit left no room for the turn"));
             }
             Ok(only("staged"))
         }
-        STOP_EVENT => stop(
-            settings,
-            spool,
-            (id, actor),
-            payload,
-            policy,
-            &path,
-            stage,
-            err,
-        ),
+        STOP_EVENT if !open => Ok(only("duplicate")),
+        STOP_EVENT => stop(&here, stage, err),
         _ => Ok(only("ignored")),
     }
 }
 
-/// Why this Stop does not end the turn, when it does not.
-fn not_terminal(payload: &Payload) -> Option<String> {
-    let reason = text(payload, "terminationReason");
-    if payload.get("continuationActive") != Some(&json!(false)) {
-        return Some("a Stop hook continued this turn".into());
-    }
-    if reason != "NO_TOOL_CALL" {
-        return Some(format!("it ended with {reason:?}, not a completed answer"));
-    }
-    if payload.get("fullyIdle") != Some(&json!(true)) {
-        return Some("background work was still running at its stop".into());
-    }
-    let error = text(payload, "error");
-    (!error.is_empty()).then(|| format!("it stopped on an error: {error}"))
-}
-
-#[allow(clippy::too_many_arguments)]
-fn stop(
-    settings: &Settings,
-    spool: &Spool,
-    (id, actor): (&str, &Actor),
-    payload: &Payload,
-    policy: Option<&Capture>,
-    path: &Path,
-    mut stage: Stage,
-    err: &mut dyn Write,
-) -> Result<Landed, Error> {
-    let Some(generation) = stage.generation.filter(|_| !stage.closed) else {
+/// A terminal Stop: the window is read and checked, the stage marked
+/// `closing`, each kept call filed with its output and then the answer, and
+/// only then the turn ended. A Stop that finds `closing` from an interrupted
+/// one finishes it: what the span holds is not filed again, and a span
+/// already closed into the queue means the turn was filed.
+fn stop(here: &Here, mut stage: Stage, err: &mut dyn Write) -> Result<Landed, Error> {
+    let generation = stage.generation.expect("an open generation");
+    here.prompt(&mut stage)?;
+    let resumed = stage.closing;
+    if resumed && !here.spool.file(here.id).try_exists()? {
+        here.end(&mut stage)?;
         return Ok(only("duplicate"));
-    };
-    let native = text(payload, "session_id");
+    }
+    let native = text(here.payload, "session_id");
     let home = std::env::home_dir().ok_or_else(|| io::Error::other("no home directory"))?;
-    let read = match not_terminal(payload) {
+    let (want, length) = (stage.digest.clone(), stage.length);
+    let verify = |request: &str| request.chars().count() == length && digest(request) == want;
+    let read = match agy_window::not_terminal(here.payload) {
         Some(why) => Err(why),
         None => agy_window::read(
             &home,
             &native,
-            &text(payload, "transcriptPath"),
+            &text(here.payload, "transcriptPath"),
             generation - 1,
-            &stage.prompt,
+            &verify,
             &stage.calls,
         ),
     };
-    // Ended once: a repeated Stop files nothing, and the next turn starts clean.
-    stage.closed = true;
-    save(path, &stage)?;
     let turn = match read {
         Ok(turn) => turn,
         Err(reason) => {
-            discard(settings, spool, id)?;
+            discard(here.settings, here.spool, here.id)?;
+            here.end(&mut stage)?;
             return Ok(gap(err, &reason));
         }
     };
+    stage.closing = true;
+    here.save(&stage)?;
     for (call, output) in stage.calls.iter().zip(turn.outputs) {
-        let round = json!({"hook_event_name": TOOL_EVENT, "session_id": native,
-            "tool_use_id": call.id, "tool_name": call.name, "tool_input": call.args,
-            "tool_response": output});
-        if let Some(record) = record_of(round.as_object().expect("object"), policy) {
-            file(settings, spool, id, actor, TOOL_EVENT, &record)?;
+        if !call.kept || (resumed && stage::holds(here.spool, here.id, "tool", Some(&call.id))?) {
+            continue;
         }
+        let record = json!({"kind": "tool", "id": call.id, "name": call.name,
+            "input": call.args, "response": output_of(&output, here.policy)});
+        here.file(TOOL_EVENT, record.as_object().expect("an object"))?;
     }
     let end = json!({"hook_event_name": STOP_EVENT, "session_id": native,
         "last_assistant_message": turn.answer, "status": "completed"});
-    let record = record_of(end.as_object().expect("object"), policy)
+    let record = record_of(end.as_object().expect("object"), here.policy)
         .ok_or_else(|| io::Error::other("a stop always reduces"))?;
-    file(settings, spool, id, actor, STOP_EVENT, &record)
+    let landed = here.file(STOP_EVENT, &record)?;
+    here.end(&mut stage)?;
+    Ok(landed)
 }
