@@ -31,6 +31,7 @@ from __future__ import annotations
 import errno
 import json
 import os
+import shlex
 import socket
 import subprocess
 import sys
@@ -89,11 +90,12 @@ def writes(home: str) -> dict[str, str]:
 MINIMAL_ENV = ("HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER")
 
 
-def serve(entry: dict[str, Any], cwd: str, write: bool) -> dict[str, Any]:
-    """Start the registered server as the client would, with the client's
-    minimal environment and the entry's own, list its tools, and with
-    `write` try to create a memory document: the tool names and the write's
-    answer."""
+def serve(entry: dict[str, Any], cwd: str, write: str | None) -> dict[str, Any]:
+    """Start the registered server as the client would (a string command
+    split as Vibe splits it, with `shlex`), with the client's minimal
+    environment and the entry's own, list its tools, and with `write` try
+    to create that memory document by name, whatever the client allows:
+    the tool names, the write's answer and the server's stderr."""
     env = {k: os.environ[k] for k in MINIMAL_ENV if k in os.environ}
     env |= entry.get("env", {})
     calls = (
@@ -102,7 +104,7 @@ def serve(entry: dict[str, Any], cwd: str, write: bool) -> dict[str, Any]:
                 "name": "memory",
                 "arguments": {
                     "command": "create",
-                    "path": "/user/from-child.md",
+                    "path": write,
                     "file_text": "from a child\n",
                 },
             }
@@ -118,7 +120,7 @@ def serve(entry: dict[str, Any], cwd: str, write: bool) -> dict[str, Any]:
         for n, call in enumerate(calls)
     ]
     command = entry["command"]
-    argv = [command] if isinstance(command, str) else list(command)
+    argv = shlex.split(command) if isinstance(command, str) else list(command)
     done = subprocess.run(
         [*argv, *entry.get("args", [])],
         input="".join(json.dumps(line) + "\n" for line in lines),
@@ -133,7 +135,7 @@ def serve(entry: dict[str, Any], cwd: str, write: bool) -> dict[str, Any]:
     tools = sorted(
         t["name"] for t in answers.get(2, {}).get("result", {}).get("tools", [])
     )
-    found: dict[str, Any] = {"tools": tools}
+    found: dict[str, Any] = {"tools": tools, "stderr": done.stderr[-2000:]}
     if write:
         result = answers.get(3, {}).get("result", {})
         found["write"] = {
@@ -192,8 +194,12 @@ def main() -> int:
     entry["tool_permissions"] = (
         tomllib.loads(config.read_text()).get("tools", {}) if config.is_file() else {}
     )
-    if servers and ("probe" in words or "probe-write" in words):
-        entry["served"] = serve(servers[0], os.getcwd(), "probe-write" in words)
+    # `probe` lists the server's tools; `probe-write` also writes
+    # /user/from-child.md, `write-at:<path>` that path.
+    at = [word.split(":", 1)[1] for word in words if word.startswith("write-at:")]
+    write = at[0] if at else ("/user/from-child.md" if "probe-write" in words else None)
+    if servers and ("probe" in words or write):
+        entry["served"] = serve(servers[0], os.getcwd(), write)
     session = flag(argv, "--resume") or str(uuid.uuid4())
     journal = Path(home) / "logs" / "session" / "unified" / session
     if "--resume" in argv and not journal.is_dir():

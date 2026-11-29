@@ -32,7 +32,7 @@ fn the_session_directory_is_the_childs_own_below_the_agent_directory() {
     let moved = |name: &str| (name == pi::SESSION_VAR).then(|| OsString::from(&moved_to));
     let dir = pi::session_dir(&home, &moved, SESSION).unwrap();
     assert_eq!(dir, moved_to.join("neosian-harness").join(SESSION));
-    let outside = fixture.path("private");
+    let outside = fixture.private();
     let away = |name: &str| (name == pi::SESSION_VAR).then(|| OsString::from(&outside));
     let refused = pi::session_dir(&home, &away, SESSION).unwrap_err();
     assert!(refused.contains("pi's own state"), "{refused}");
@@ -76,18 +76,18 @@ fn a_new_session_gets_a_new_directory_and_a_continued_one_its_exact_file() {
     ] {
         std::fs::write(&file, body).unwrap();
         if link {
-            std::fs::hard_link(&file, fixture.path("private/alias")).unwrap();
+            std::fs::hard_link(&file, fixture.private().join("alias")).unwrap();
         }
         assert!(continued(&dir).unwrap_err().contains("is not the one"));
     }
-    std::fs::remove_file(fixture.path("private/alias")).unwrap();
+    std::fs::remove_file(fixture.private().join("alias")).unwrap();
     std::fs::remove_file(&file).unwrap();
-    std::fs::write(fixture.path("private/real"), header(SESSION, &work)).unwrap();
-    symlink(fixture.path("private/real"), &file).unwrap();
+    std::fs::write(fixture.private().join("real"), header(SESSION, &work)).unwrap();
+    symlink(fixture.private().join("real"), &file).unwrap();
     assert!(continued(&dir).unwrap_err().contains("is not the one"));
     // The directory itself replaced by a link.
     std::fs::remove_dir_all(&dir).unwrap();
-    symlink(fixture.path("private"), &dir).unwrap();
+    symlink(fixture.private(), &dir).unwrap();
     assert!(continued(&dir).unwrap_err().contains("is not in"));
 }
 

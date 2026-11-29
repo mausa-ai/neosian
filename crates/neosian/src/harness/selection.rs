@@ -6,6 +6,9 @@
 //! server resolved them when it started. A profile rebound since, while the
 //! server stayed open, refuses the launch, and its turn is not filed; the
 //! capture consent of the moment still governs, as the recorder reads it.
+//! The identity also holds the profile's mounts and history selection, and
+//! a child's own neosian server is given its digest: the server resolves
+//! the profile by name and refuses to open another selection (X7c Y4).
 
 use std::path::{Path, PathBuf};
 
@@ -49,8 +52,9 @@ fn absolute(path: &Path) -> PathBuf {
     std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Where a profile's turns and memory go: its workspace and each source's
-/// endpoint, without the capture policy, which may change at any time.
+/// Where a profile's turns and memory go: its workspace, each source's
+/// endpoint, its mounts and its history selection, without the capture
+/// policy, which may change at any time.
 pub fn identity(profile: &crate::profile::resolve::Resolved) -> String {
     let endpoints: std::collections::BTreeMap<&String, _> = profile
         .bindings
@@ -61,8 +65,30 @@ pub fn identity(profile: &crate::profile::resolve::Resolved) -> String {
         "profile": profile.name,
         "workspace": profile.profile.workspace_id,
         "endpoints": endpoints,
+        "mounts": profile.profile.mounts,
+        "history": profile.profile.history,
     })
     .to_string()
+}
+
+/// The digest a child's server is given of the parent's profile identity.
+pub fn digest(identity: &str) -> String {
+    crate::clients::receipt::sha256(identity.as_bytes())
+}
+
+/// A child's server's check (X7c Y4): with a digest, the selection it
+/// resolved must be a profile whose identity has exactly that digest.
+pub fn expected(selected: &Selection, wanted: Option<&str>) -> Result<(), String> {
+    let Some(wanted) = wanted else {
+        return Ok(());
+    };
+    match selected {
+        Selection::Profile(profile) if digest(&identity(profile)) == wanted => Ok(()),
+        Selection::Profile(profile) => {
+            Err(say("child_store_changed", &[("profile", &profile.name)]))
+        }
+        _ => Err(say("child_store_changed", &[("profile", "(none)")])),
+    }
 }
 
 /// The server's neosian home as an absolute path, which the watcher and

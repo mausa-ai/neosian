@@ -25,17 +25,8 @@ use std::path::Path;
 
 use super::adapter::{Agent, Mode, READ_ONLY_TOOLS, SERVER_KEY};
 use super::plan::{Checked, read_only};
+pub use super::server::{ChildServer, vibe_tool};
 use super::text::say;
-
-/// neosian's own server as one child's configuration registers it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ChildServer {
-    pub command: String,
-    pub args: Vec<String>,
-    pub env: Vec<(String, String)>,
-    /// The tools the child may call without asking; None for all of them.
-    pub tools: Option<Vec<&'static str>>,
-}
 
 /// The one server a Vibe child registers, or None: another agent, or a
 /// store reached with a credential.
@@ -45,16 +36,7 @@ pub fn server(plan: &Checked, private: &Path) -> std::io::Result<Option<ChildSer
     }
     let exe = std::env::current_exe()?;
     let exe = exe.canonicalize().unwrap_or(exe);
-    let mut args = vec!["mcp".to_string()];
-    args.extend(plan.selection.iter().cloned());
-    for mount in &plan.mounts {
-        let token = match plan.mode {
-            Mode::ReadOnly => read_only(mount),
-            Mode::Write => mount.clone(),
-        };
-        args.extend(["--mount".to_string(), token]);
-    }
-    args.extend(["--actor".to_string(), format!("mcp:{}", plan.agent.kind())]);
+    let args = args(plan, plan.mode);
     let mut env = vec![(super::CHILD_ENV.to_string(), "1".to_string())];
     if let Some(home) = super::selection::home() {
         env.push((
@@ -78,6 +60,33 @@ pub fn server(plan: &Checked, private: &Path) -> std::io::Result<Option<ChildSer
     }))
 }
 
+/// A child's own neosian server's arguments (#431, X7c): the parent's
+/// pinned selection, never a profile found again from the child's
+/// directory; with a profile, the digest of its identity, which the server
+/// checks against what it resolves; each mount read-only in `read-only`
+/// mode, where the server itself also opens every mount read-only and
+/// refuses every tool that changes state, whatever the client allows.
+pub fn args(plan: &Checked, mode: Mode) -> Vec<String> {
+    let mut args = vec!["mcp".to_string()];
+    args.extend(plan.selection.iter().cloned());
+    for mount in &plan.mounts {
+        let token = match mode {
+            Mode::ReadOnly => read_only(mount),
+            Mode::Write => mount.clone(),
+        };
+        args.extend(["--mount".to_string(), token]);
+    }
+    args.push("--pinned".to_string());
+    if let Some(identity) = &plan.identity {
+        args.extend(["--identity".to_string(), super::selection::digest(identity)]);
+    }
+    if mode == Mode::ReadOnly {
+        args.push("--read-only".to_string());
+    }
+    args.extend(["--actor".to_string(), format!("mcp:{}", plan.agent.kind())]);
+    args
+}
+
 /// The server written into the child's private home, made fresh just
 /// before (`home.rs`): Vibe's `config.toml`, with each allowed tool's
 /// permission `always` in `read-only` mode. Nothing is written without a
@@ -96,16 +105,13 @@ pub fn register(agent: Agent, home: &Path, server: Option<&ChildServer>) -> Resu
     }
 }
 
-/// Vibe names an MCP tool `<server>_<tool>`.
-pub fn vibe_tool(tool: &str) -> String {
-    format!("{SERVER_KEY}_{tool}")
-}
-
 fn vibe_config(server: &ChildServer) -> Result<String, String> {
     let mut entry = toml::Table::new();
     entry.insert("name".into(), SERVER_KEY.into());
     entry.insert("transport".into(), "stdio".into());
-    entry.insert("command".into(), server.command.clone().into());
+    // Vibe splits a string command as a POSIX shell would (X7c Y3).
+    let command = crate::clients::context::shell_join(std::slice::from_ref(&server.command));
+    entry.insert("command".into(), command.into());
     let args: Vec<toml::Value> = server.args.iter().map(|a| a.clone().into()).collect();
     entry.insert("args".into(), args.into());
     let env: toml::Table = server

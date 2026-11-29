@@ -266,7 +266,7 @@ fn what_a_stateful_reader_holds_counts_toward_the_bound() {
     cursor.push(format!("{init}\n").as_bytes());
     for id in 0..200 {
         let started = format!(
-            r#"{{"type":"tool_call","subtype":"started","call_id":"call-{id:040}","session_id":"{chat}"}}"#
+            r#"{{"type":"tool_call","subtype":"started","call_id":"call-{id:040}","tool_call":{{"readToolCall":{{"args":{{}}}}}},"session_id":"{chat}"}}"#
         );
         cursor.push(format!("{started}\n").as_bytes());
     }

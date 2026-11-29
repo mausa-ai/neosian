@@ -201,10 +201,26 @@ pub fn forget(home: &Path) {
 /// behind: `neosian-harness-PID-*` holding the marker, whose PID no longer
 /// runs, removed as a forgotten child's home is (X6c U10).
 pub fn sweep() {
-    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+    sweep_in(&std::env::temp_dir());
+    // A Cursor child's short private directory (X7c Y1), the user's own.
+    let short = Path::new(super::sandbox::SHORT_PARENT);
+    if short.canonicalize().ok() != std::env::temp_dir().canonicalize().ok() {
+        sweep_in(short);
+    }
+}
+
+fn sweep_in(parent: &Path) {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(entries) = std::fs::read_dir(parent) else {
         return;
     };
     for entry in entries.flatten() {
+        let own = entry
+            .metadata()
+            .is_ok_and(|m| m.uid() == super::sandbox::uid());
+        if !own {
+            continue;
+        }
         let name = entry.file_name();
         let pid = name
             .to_str()

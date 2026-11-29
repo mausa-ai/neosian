@@ -52,40 +52,33 @@ fn cursors_worker_directory_is_named_as_cursor_names_it() {
     );
 }
 
-// A Cursor child exists on macOS alone, and the fixture's home is long only
-// there (the temporary directory is short on Linux).
-#[cfg(target_os = "macos")]
+/// X7c Y7: the fixture owns its persist root and its short private
+/// directory, and chooses a data directory too long for Cursor's first two
+/// candidates on every platform, so the worker falls in that private
+/// directory and the policy names no worker place and nothing in `/tmp`.
 #[test]
 fn a_cursor_child_writes_its_worker_socket_and_a_resumed_chat_its_claim_lock() {
     let fixture = Fixture::new("cursor-live");
-    let first = fixture
-        .build(Agent::Cursor, Mode::ReadOnly, &unset)
-        .unwrap();
-    // The fixture's home is long, so Cursor falls back to /tmp/.cursor.
-    let fallback = Path::new("/tmp/.cursor")
-        .canonicalize()
-        .unwrap_or("/private/tmp/.cursor".into());
-    let socket = |rule: &Rule| matches!(rule, Rule::Literal(p) if p.ends_with("/worker.sock") && p.starts_with(&*fallback.to_string_lossy()));
-    assert!(first.state.iter().any(socket), "{:?}", first.state);
+    let data = fixture.path(&format!("home/{}", "d".repeat(84)));
+    std::fs::create_dir_all(&data).unwrap();
+    let directory = fixture.path("home/work");
+    let worker = super::cursor_run::worker_dir(&data, &fixture.private(), &directory);
+    assert!(worker.starts_with(fixture.private()), "{worker:?}");
+    let long = data.clone().into_os_string();
+    let var = move |name: &str| (name == cursor::DATA_VAR).then(|| long.clone());
+    let first = fixture.build(Agent::Cursor, Mode::ReadOnly, &var).unwrap();
+    let named = |rule: &Rule| match rule {
+        Rule::Literal(p) | Rule::Subpath(p) | Rule::Pattern(p) => p.clone(),
+    };
     assert!(
         first
             .state
-            .contains(&Rule::Literal(text(&fallback).unwrap()))
+            .iter()
+            .all(|r| !named(r).contains("worker.sock"))
     );
-    // The fixture continues a chat: its claim lock below /tmp, and no other.
-    let locks = std::path::PathBuf::from("/tmp")
-        .canonicalize()
-        .unwrap()
-        .join(format!(
-            "cursor-agent-persist-{}/claim-locks",
-            super::cursor_run::root()
-                .display()
-                .to_string()
-                .rsplit('-')
-                .next()
-                .unwrap()
-        ));
-    let lock = locks.join(format!("{}.lock", tests::SESSION));
+    assert!(first.state.iter().all(|r| !named(r).contains("/tmp/")));
+    // The fixture continues a chat: its claim lock below its own root.
+    let lock = fixture.path(&format!("persist/claim-locks/{}.lock", tests::SESSION));
     assert!(first.state.contains(&Rule::Subpath(text(&lock).unwrap())));
     let abandoned = format!(
         "^{}\\.abandoned-[0-9a-f]+(/.*)?$",
@@ -99,7 +92,7 @@ fn a_cursor_child_writes_its_worker_socket_and_a_resumed_chat_its_claim_lock() {
             .any(|r| matches!(r, Rule::Subpath(p) if p.ends_with("claim-locks")))
     );
     assert_eq!(
-        super::cursor_run::rules(&super::cursor_run::root(), "not-a-uuid"),
+        super::cursor_run::rules(&fixture.path("persist"), "not-a-uuid"),
         Ok(Vec::new())
     );
 }
@@ -115,6 +108,49 @@ fn the_persistent_session_state_is_made_closed_and_refused_when_open() {
     }
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(super::cursor_run::ready(&root).is_err(), "open to others");
+}
+
+/// X7c Y5: exactly `auth.json.lock` in the agent directory, while
+/// `auth.json` is no link and the lock's name holds nothing but a directory.
+#[test]
+fn pis_lock_allowance_is_refused_for_a_linked_store_or_a_file_at_its_name() {
+    let refused = |fixture: &Fixture| {
+        let built = fixture.build(Agent::Pi, Mode::ReadOnly, &unset);
+        assert!(
+            built
+                .as_ref()
+                .is_err_and(|e| e.contains("auth.json.lock beside")),
+            "{:?}",
+            built.map(|p| p.state)
+        );
+    };
+    let linked = Fixture::new("pi-lock-linked");
+    std::fs::create_dir_all(linked.path("home/.pi/agent")).unwrap();
+    std::fs::write(linked.path("outside.json"), "{}").unwrap();
+    std::os::unix::fs::symlink(
+        linked.path("outside.json"),
+        linked.path("home/.pi/agent/auth.json"),
+    )
+    .unwrap();
+    refused(&linked);
+    let file = Fixture::new("pi-lock-file");
+    std::fs::create_dir_all(file.path("home/.pi/agent")).unwrap();
+    std::fs::write(file.path("home/.pi/agent/auth.json.lock"), "").unwrap();
+    refused(&file);
+    let link = Fixture::new("pi-lock-link");
+    std::fs::create_dir_all(link.path("home/.pi/agent/elsewhere")).unwrap();
+    std::os::unix::fs::symlink(
+        link.path("home/.pi/agent/elsewhere"),
+        link.path("home/.pi/agent/auth.json.lock"),
+    )
+    .unwrap();
+    refused(&link);
+    let held = Fixture::new("pi-lock-held");
+    std::fs::create_dir_all(held.path("home/.pi/agent/auth.json.lock")).unwrap();
+    std::fs::write(held.path("home/.pi/agent/auth.json"), "{}").unwrap();
+    let policy = held.build(Agent::Pi, Mode::ReadOnly, &unset).unwrap();
+    let lock = held.path("home/.pi/agent/auth.json.lock");
+    assert!(policy.state.contains(&Rule::Literal(text(&lock).unwrap())));
 }
 
 #[test]

@@ -5,18 +5,19 @@
 //!
 //! - `system`/`init` names the chat; every later event carries the same
 //!   `session_id`, and one that names another contradicts the turn.
-//! - `tool_call` `started` and `completed` pair by `call_id`; the completed
-//!   event holds the whole call in protobuf JSON form, one member naming its
-//!   kind with `args` and `result`, which the record keeps as the call's
-//!   input and result. A completion with no start, a start never completed,
-//!   or a call of another shape contradicts the turn.
+//! - `tool_call` `started` and `completed` pair by `call_id`; each holds
+//!   the call in protobuf JSON form, one member naming its kind, and the
+//!   completed one has `args` and `result`, which the record keeps as the
+//!   call's input and result. A completion with no start, one of another
+//!   kind than the call that started under its ID (X7c Y8), a start never
+//!   completed, or a call of another shape contradicts the turn.
 //! - Cursor prints a failed turn only on stderr and exits 1; the stream's
 //!   `result` is printed only on success. The turn completed when that
 //!   result says `success` with `is_error` false, under the chat init named,
 //!   with nothing contradicted: its `result` text is the answer. A stream
 //!   without one is not complete, whatever its last assistant chunk said.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::{Map, Value};
 
@@ -27,7 +28,8 @@ use crate::harness::cursor::{name, text, tool};
 #[derive(Default)]
 pub struct Reader {
     session: Option<String>,
-    open: HashSet<String>,
+    /// Each started call's ID and its kind.
+    open: HashMap<String, String>,
     ended: HashSet<String>,
     broken: bool,
     done: bool,
@@ -61,10 +63,12 @@ impl Reader {
         }
         let id = text(event.get("call_id")).map(str::to_string);
         match (kind, subtype) {
-            ("tool_call", Some("started")) => match id {
-                Some(id) if !self.open.contains(&id) && !self.ended.contains(&id) => {
-                    self.held += id.len() as u64;
-                    self.open.insert(id);
+            ("tool_call", Some("started")) => match (id, tool(event)) {
+                (Some(id), Some((kind, _)))
+                    if !self.open.contains_key(&id) && !self.ended.contains(&id) =>
+                {
+                    self.held += (id.len() + kind.len()) as u64;
+                    self.open.insert(id, kind.to_string());
                 }
                 _ => self.broken = true,
             },
@@ -73,8 +77,9 @@ impl Reader {
                 let result = call.and_then(|(_, value)| value.get("result"));
                 match (id, call, result) {
                     (Some(id), Some((kind, value)), Some(Value::Object(_)))
-                        if self.open.remove(&id) =>
+                        if self.open.get(&id).is_some_and(|started| started == kind) =>
                     {
+                        self.open.remove(&id);
                         // Out of `open`, into `ended`: the same bytes held.
                         self.ended.insert(id.clone());
                         said.push(Said::Tool {

@@ -206,7 +206,7 @@ pub struct Request<'a> {
     /// Vibe and Muse Code: the child's private home (X6a, X6b).
     pub child_home: Option<&'a Path>,
     /// A Vibe or Muse child's one MCP server, neosian's own (X7b).
-    pub memory: Option<&'a super::memory::ChildServer>,
+    pub memory: Option<&'a super::server::ChildServer>,
 }
 
 /// One turn's command: argv[0] is the program, resolved by the caller.

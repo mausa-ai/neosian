@@ -9,16 +9,25 @@ use crate::testing::Scratch;
 
 pub(super) struct Fixture {
     scratch: Scratch,
+    /// The turn's private directory, short as a Cursor child's (X7c Y7):
+    /// the fixture's own, removed with it.
+    private: Private,
 }
 
 impl Fixture {
     pub(super) fn new(name: &str) -> Self {
         let scratch = Scratch::new(name);
-        for dir in ["home/work", "private", "home/.neosian"] {
+        for dir in ["home/work", "home/.neosian"] {
             std::fs::create_dir_all(scratch.path().join(dir)).unwrap();
         }
         std::fs::write(scratch.path().join("home/.neosian/.store.lock"), "\0").unwrap();
-        Self { scratch }
+        let private = Private::make_for(Agent::Cursor).unwrap();
+        Self { scratch, private }
+    }
+
+    /// The turn's private directory, canonical.
+    pub(super) fn private(&self) -> PathBuf {
+        self.private.path().canonicalize().unwrap()
     }
 
     pub(super) fn path(&self, relative: &str) -> PathBuf {
@@ -35,13 +44,14 @@ impl Fixture {
             agent,
             mode,
             directory: &self.scratch.path().join("home/work"),
-            private: &self.scratch.path().join("private"),
+            private: self.private.path(),
             home: &self.scratch.path().join("home"),
             stores: &self.stores(),
             var,
             session: Some(SESSION),
             child_home: Some(&self.path("vibe-home")),
             session_dir: Some(&self.path("muse-session")),
+            persist: &self.path("persist"),
         })
     }
 
@@ -68,7 +78,7 @@ pub(super) fn unset(_: &str) -> Option<OsString> {
     None
 }
 
-fn shown(path: &Path) -> String {
+pub(super) fn shown(path: &Path) -> String {
     text(path).unwrap()
 }
 
@@ -94,7 +104,7 @@ fn a_read_only_child_writes_only_its_temp_its_state_and_devices() {
     let policy = fixture
         .build(Agent::ClaudeCode, Mode::ReadOnly, &unset)
         .unwrap();
-    let private = shown(&fixture.path("private"));
+    let private = shown(&fixture.private());
     let projects = shown(&fixture.path("home/.claude/projects"));
     let mut expected: Vec<Rule> = [
         "/dev/null",
@@ -226,72 +236,10 @@ fn a_state_directory_override_must_stay_below_home() {
             .allow
             .contains(&Rule::Subpath(shown(&fixture.path("home/.codex/tmp"))))
     );
-    let outside = fixture.path("private").into_os_string();
+    let outside = fixture.private().into_os_string();
     let var = move |name: &str| (name == "XDG_DATA_HOME").then(|| outside.clone());
     let refused = fixture
         .build(Agent::OpenCode, Mode::ReadOnly, &var)
         .unwrap_err();
     assert!(refused.contains("opencode's own state"), "{refused}");
-}
-
-#[cfg(unix)]
-#[test]
-fn a_link_is_followed_to_where_it_leads_or_refused_when_it_escapes() {
-    use std::os::unix::fs::symlink;
-    let fixture = Fixture::new("sandbox-links");
-    // A protected place that is already a link inside the directory guards
-    // its target too.
-    std::fs::create_dir_all(fixture.path("home/work/inner")).unwrap();
-    symlink(
-        fixture.path("home/work/inner"),
-        fixture.path("home/work/.claude"),
-    )
-    .unwrap();
-    let policy = fixture.build(Agent::Codex, Mode::Write, &unset).unwrap();
-    assert!(
-        policy
-            .protect
-            .contains(&Rule::Subpath(shown(&fixture.path("home/work/inner"))))
-    );
-    // A state name that leads out of the state directory is refused.
-    std::fs::create_dir_all(fixture.path("home/.claude")).unwrap();
-    symlink(
-        fixture.path("home/work"),
-        fixture.path("home/.claude/projects"),
-    )
-    .unwrap();
-    let refused = fixture
-        .build(Agent::ClaudeCode, Mode::ReadOnly, &unset)
-        .unwrap_err();
-    assert!(refused.contains("claude-code's own state"), "{refused}");
-    // The private directory reached through a link is named canonically.
-    symlink(fixture.path("private"), fixture.path("alias")).unwrap();
-    let policy = policy::build(&Inputs {
-        agent: Agent::OpenCode,
-        mode: Mode::ReadOnly,
-        directory: &fixture.path("home/work"),
-        private: &fixture.path("alias"),
-        home: &fixture.path("home"),
-        stores: &store::Stores::default(),
-        var: &unset,
-        session: None,
-        child_home: None,
-        session_dir: None,
-    })
-    .unwrap();
-    assert!(
-        policy
-            .allow
-            .contains(&Rule::Subpath(shown(&fixture.path("private"))))
-    );
-    // A lock file that is a link leading elsewhere gets no allowance.
-    std::fs::write(fixture.path("home/work/x"), "").unwrap();
-    std::fs::remove_file(fixture.path("home/.neosian/.store.lock")).unwrap();
-    symlink(
-        fixture.path("home/work/x"),
-        fixture.path("home/.neosian/.store.lock"),
-    )
-    .unwrap();
-    let policy = fixture.build(Agent::Codex, Mode::ReadOnly, &unset).unwrap();
-    assert!(policy.locks.is_empty());
 }

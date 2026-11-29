@@ -207,13 +207,14 @@ pub fn rules(
     home: &Path,
     var: &dyn Fn(&str) -> Option<OsString>,
     (session, child_home, session_dir): (Option<&str>, Option<&Path>, Option<&Path>),
-    (directory, private): (&Path, &Path),
+    (directory, private, persist): (&Path, &Path, &Path),
 ) -> Result<Rules, String> {
     let client = client(agent);
     let (allow, protect, hidden) = match agent {
         Agent::Pi => (super::pi::rules(home, var, session)?, vec![], vec![]),
         Agent::Cursor => {
-            let own = super::cursor::rules(home, var, (directory, private), session)?;
+            let places = (directory, private, persist);
+            let own = super::cursor::rules(home, var, places, session)?;
             (own.allow, own.protect, own.hidden)
         }
         Agent::Vibe => {

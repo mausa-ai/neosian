@@ -209,7 +209,7 @@ records the turn. Writes are refused unless the policy allows them:
 | path | `read-only` | `write` |
 |---|---|---|
 | the turn's private temporary directory (`TMPDIR`; `CLAUDE_CODE_TMPDIR` for Claude Code) | write | write |
-| the harness's own session state: Claude Code `~/.claude/projects`; Codex's databases, `sessions`, `cache`, `tmp` and the like in `~/.codex`; OpenCode's database, `log`, `snapshot` and `shell` in `~/.local/share/opencode`; Pi only the child's own session directory, `sessions/neosian-harness/<session>` in Pi's agent directory (or below `PI_CODING_AGENT_SESSION_DIR`), and the lock Pi takes on its credential store to read it, `auth.json.lock`, not `auth.json` itself; Cursor its chat, `meta.json`, `store.db`, `store.db-wal` and `store.db-shm` in `chats/<MD5 of the directory>/<chat>` of its configuration directory (on a first turn, whose chat Cursor names, a new chat of that directory: every chat there at launch is denied by name, at most 512, and a directory with more refuses the child), and the creation of the directory's own folder in `projects` of its data directory, nothing in it, and of its local worker's directory (that folder, or Cursor's shortened name for it, or `/tmp/.cursor/...` when the data directory's path is long) with only `worker.sock` in it, and for a resumed chat its claim lock, `claim-locks/<chat>.lock` in `/tmp/cursor-agent-persist-<uid>`, whose directories the watcher makes first, mode 0700, and checks as Cursor does; Vibe only `logs` in the child's private Vibe home (below); Muse Code only inside its own session's directory, `<data>/sessions/YYYY/MM/DD/<session>` of Muse's data directory (`XDG_DATA_HOME/muse` or `~/.local/share/muse`), which the server makes before the first turn at today's local date and keeps for the later turns, never `sessions` or the date directories themselves | write | write |
+| the harness's own session state: Claude Code `~/.claude/projects`; Codex's databases, `sessions`, `cache`, `tmp` and the like in `~/.codex`; OpenCode's database, `log`, `snapshot` and `shell` in `~/.local/share/opencode`; Pi only the child's own session directory, `sessions/neosian-harness/<session>` in Pi's agent directory (or below `PI_CODING_AGENT_SESSION_DIR`), and the lock Pi takes on its credential store to read it, `auth.json.lock`, not `auth.json` itself (only while `auth.json` is no link and nothing but a directory is at the lock's name; otherwise the child is refused); Cursor its chat, `meta.json`, `store.db`, `store.db-wal` and `store.db-shm` in `chats/<MD5 of the directory>/<chat>` of its configuration directory (on a first turn, whose chat Cursor names, a new chat of that directory: every chat there at launch is denied by name, at most 512, and a directory with more refuses the child), and the creation of the directory's own folder in `projects` of its data directory, nothing in it, and of its local worker's directory (that folder, or Cursor's shortened name for it, each checked without following a link: a link, another file, another user's directory or a `worker.sock` that is not your socket refuses the child) with only `worker.sock` in it; when the data directory's path is too long for those, Cursor names the worker `.cursor/...` in the child's temporary directory, which for a Cursor child is short and its own, `/tmp/neosian-harness-<server>-<random>`, so the shared `/tmp/.cursor` is never used; and for a resumed chat its claim lock, `claim-locks/<chat>.lock` in `/tmp/cursor-agent-persist-<uid>`, whose directories the watcher makes first, mode 0700, and checks as Cursor does; Vibe only `logs` in the child's private Vibe home (below); Muse Code only inside its own session's directory, `<data>/sessions/YYYY/MM/DD/<session>` of Muse's data directory (`XDG_DATA_HOME/muse` or `~/.local/share/muse`), which the server makes before the first turn at today's local date and keeps for the later turns, never `sessions` or the date directories themselves | write | write |
 | the child's directory | read | write |
 | in the directory: `.git/hooks`, `.git/config`, `.claude`, `.codex`, `.opencode`, `.agents`, `.pi`, `.cursor`, `.vibe`, `.muse`, `.mcp.json`, `opencode.json`, `opencode.jsonc` | read | read |
 | every child's private home in the server's temporary directory (`neosian-harness-<server>-vibe-*` and `-muse-*`), wherever that directory lies, an approved workspace included, but a Vibe child's own `logs` | read | read |
@@ -254,7 +254,9 @@ a home whose making fails is removed at once, and a server killed outright
 leaves homes the next server sweeps, read-only folders included. The
 watcher refuses any other directory. So none of your Vibe hooks, MCP
 servers, plugins, trusted folders, model settings or `.env` load in the
-child, and `VIBE_ENABLE_MCP=false` is set besides. The child may write only
+child, and `VIBE_ENABLE_MCP` is set whatever the server inherited: `true`
+when neosian's own server is registered (below), `false` otherwise. The
+child may write only
 `logs` there, never `hooks.toml`, `config.toml` or the plugin folders, and
 before every launch the watcher empties the home but the marker and, when
 the child continues a session, what Vibe needs to resume it: the session's
@@ -324,9 +326,21 @@ write-protected, so in either mode a child reads memory and cannot change
 it: a write through its tools fails with "Operation not permitted" (seen
 in the contracts and live). Off macOS a
 `read-only` child's server is started with every mount read-only, and a
-`write` child's may write. A store reached with a credential registers
-nothing (the child's answers say it has no memory of its own), and Vibe's
-MCP stays off (`VIBE_ENABLE_MCP=false`). No child writes neosian's
+`write` child's may write. A `read-only` child's server is also
+read-only itself (`--read-only`): it opens every mount read-only, a
+profile's included, and refuses by name every tool that changes state,
+whatever the client allows. The server is given the parent's selection,
+never one found from the child's directory (`--pinned`), and with a
+profile the digest of the profile's stores, mounts and history as the
+parent's server resolved them (`--identity`): a profile changed since
+refuses the child at launch, and the child's server refuses to open it.
+The executable is quoted as Vibe splits its `command`, so a path with a
+space or a quote stays whole. What a Vibe child's neosian server can read
+is everything this server can: every mount of the parent's selection and,
+on a file store, the store's retained session history, the parent's
+sessions and other projects' included. A store reached with a credential
+registers nothing (the child's answers say it has no memory of its own),
+and Vibe's MCP stays off (`VIBE_ENABLE_MCP=false`). No child writes neosian's
 store: on a local file store a child's own neosian tools can read memory
 but not change it. A registration in the child client's own configuration
 that carries a credential for the store (a literal header, a `.netrc`, a
@@ -336,8 +350,9 @@ owner decision.
 The watcher uses the server's own store selection as the server resolved
 it: one backend named explicitly (`--profile`, `--root` as an absolute
 path, `--url`, or `--schema` for the PostgreSQL store the server's variable
-selects), an absolute neosian home, and for a profile the stores it named
-when the server started. A profile rebound since, while the server stays
+selects), an absolute neosian home, and for a profile the stores, mounts
+and history selection it named when the server started. A profile rebound
+or changed since, while the server stays
 open, refuses the child and files nothing; restart the server to use it as
 it is now. The capture policy of the moment still governs. It never selects
 again from the child's directory. A child in a directory
@@ -416,7 +431,7 @@ What each does not guarantee:
 | Codex `read-only` | Codex's own built-in tools stay: web search, image generation and spawning Codex's own sub-agents were among a read-only child's tools in our test. neosian does not switch them off and has not checked what each can reach. |
 | Codex `write` | Your configured MCP servers and apps stay on. The child is not given `--skip-git-repo-check`, so Codex refuses a directory that is not a Git repository (read-only skips that check). |
 | OpenCode, either mode | OpenCode has no sandbox for shell commands, so neither mode allows the shell, and no MCP tool runs: an OpenCode child has no neosian tools at all. Your own OpenCode configuration and plugins load, and OpenCode still starts the MCP servers your configuration registers (observed: your own neosian server, on your store with its usual access), although the preset denies all their tools. OpenCode also lists its own `skill` tool to the child: OpenCode appends its browser rule for `skill` after every agent's rules, so no agent can hide that tool, but the preset refuses every call of it (read from OpenCode 2.3.2's agent listing and code, not observed in a run). |
-| Cursor, either mode | Seen live (Cursor 2026.11.22-e9042b2): with every integration file unreadable, read-only and write turns and a resumed chat completed; `--mode ask` refused the write by itself; planted project MCP and hook files never ran. Cursor also starts a local worker for the directory, whose socket a child may make (`worker.sock` in Cursor's worker directory); a worker of your own for the same directory, started outside any child, answers a child that finds it first, and it can open files through its language servers outside the policy. Its worker log, transcripts, `cli-config.json`, caches and skill and plugin indexes are not kept for a child's turn (refused; the turn goes on). Your Cursor sign-in, model and `cli-config.json` permissions apply. `--force` also approves every MCP server Cursor finds; with every MCP file unreadable it finds none. |
+| Cursor, either mode | Seen live (Cursor 2026.11.22-e9042b2): with every integration file unreadable, read-only and write turns and a resumed chat completed; `--mode ask` refused the write by itself; planted project MCP and hook files never ran. Cursor also starts a local worker for the directory, whose socket a child may make (`worker.sock` in Cursor's worker directory); a worker of your own for the same directory that is already running refuses the child (its socket answers); one you start during a child's turn can still answer the child, and it can open files through its language servers outside the policy. Its worker log, transcripts, `cli-config.json`, caches and skill and plugin indexes are not kept for a child's turn (refused; the turn goes on). Your Cursor sign-in, model and `cli-config.json` permissions apply. `--force` also approves every MCP server Cursor finds; with every MCP file unreadable it finds none. |
 | Cursor `write` | `--force` runs any command Cursor's permissions do not deny, outside the directory too, under the policy. |
 | Mistral Vibe, either mode | In `read-only` the write tools stay visible to the model and each call is denied (observed live: `write_file`, `bash`, `edit`, `process.start`); reads outside the directory are asked and so denied. Your Vibe settings, model and key file do not apply: the child's Vibe home is private. Vibe has no sandbox of its own. Off macOS nothing but Vibe's policy bounds the child. |
 | Mistral Vibe `write` | `--auto-approve` runs any command, outside the directory too, under the policy on macOS. |

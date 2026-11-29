@@ -9,9 +9,11 @@
 //! plugin, trusted folder or `.env` of the person's own Vibe home loads. Its
 //! only MCP server is neosian's own, registered there by the watcher
 //! (`memory.rs`, X7b), whose allowed tools a read-only child is given as
-//! enabled tools; without one, `VIBE_ENABLE_MCP=false`. The API key still
-//! comes from the Keychain by HOME or from the environment. Vibe's self-update is switched
-//! off through its own configuration variables.
+//! enabled tools. `VIBE_ENABLE_MCP` is set either way, so an inherited value
+//! never decides: `true` with the server registered, `false` without one
+//! (X7c Y6). The API key still comes from the Keychain by HOME or from the
+//! environment. Vibe's self-update is switched off through its own
+//! configuration variables.
 
 use std::path::Path;
 
@@ -29,8 +31,8 @@ const ENV: [(&str, &str); 2] = [
     ("VIBE_ENABLE_AUTO_UPDATE", "false"),
     ("VIBE_ENABLE_UPDATE_CHECKS", "false"),
 ];
-/// MCP off, for a child with no server of neosian's registered.
-const MCP_OFF: (&str, &str) = ("VIBE_ENABLE_MCP", "false");
+/// Vibe's MCP switch: on exactly when neosian's server is registered.
+const MCP_SWITCH: &str = "VIBE_ENABLE_MCP";
 
 fn shown(path: &Path) -> Result<String, Unplanned> {
     path.to_str()
@@ -54,7 +56,7 @@ pub fn plan(request: &Request) -> Result<Plan, Unplanned> {
             for tool in allowed.into_iter().flatten() {
                 argv.extend([
                     "--enabled-tools".to_string(),
-                    super::memory::vibe_tool(tool),
+                    super::server::vibe_tool(tool),
                 ]);
             }
         }
@@ -67,9 +69,12 @@ pub fn plan(request: &Request) -> Result<Plan, Unplanned> {
         (None, None) => {}
     }
     let mut env = vec![("VIBE_HOME".to_string(), shown(home)?)];
-    if request.memory.is_none() {
-        env.push((MCP_OFF.0.to_string(), MCP_OFF.1.to_string()));
-    }
+    let on = if request.memory.is_some() {
+        "true"
+    } else {
+        "false"
+    };
+    env.push((MCP_SWITCH.to_string(), on.to_string()));
     env.extend(ENV.map(|(k, v)| (k.to_string(), v.to_string())));
     Ok(Plan { argv, env })
 }

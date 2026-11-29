@@ -61,6 +61,9 @@ pub struct Inputs<'a> {
     pub child_home: Option<&'a Path>,
     /// A Muse child's session directory, made and checked outside it (X6c U5).
     pub session_dir: Option<&'a Path>,
+    /// Cursor's persistent-session root (`cursor_run::root()` at a launch;
+    /// a fixture's own in tests, X7c Y7).
+    pub persist: &'a Path,
 }
 
 /// The devices every process writes in normal use (the investigation's
@@ -168,7 +171,7 @@ pub fn build(inputs: &Inputs) -> Result<Policy, String> {
         .collect();
     allow.push(Rule::Subpath(text(&private)?));
     let named = (inputs.session, inputs.child_home, inputs.session_dir);
-    let places = (directory.as_path(), private.as_path());
+    let places = (directory.as_path(), private.as_path(), inputs.persist);
     let own = state::rules(inputs.agent, &home, inputs.var, named, places)?;
     allow.extend(own.allow.iter().cloned());
     let mut roots = Vec::new();

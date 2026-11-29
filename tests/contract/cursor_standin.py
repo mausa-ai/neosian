@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any
 
 WATCHED = (
+    "TMPDIR",
     "NEOSIAN_HARNESS_CHILD",
     "NEOSIAN_HARNESS_SESSION",
     "NEOSIAN_HARNESS_PARENT",
@@ -140,11 +141,13 @@ def worker(workspace: str) -> socket.socket:
     """The local worker's socket, as Cursor 2026.11.22 makes it (paths.js):
     `<slug>` below the first of `<data>/projects`, `<data>`, `$TMPDIR/.cursor`
     of at most 83 characters, else `/tmp/.cursor`; shortened with a hash
-    past 91 characters."""
+    past 91 characters. Lengths are measured as neosian's policy measures
+    them (X7c Y7): bytes of the canonical path."""
     data = os.environ.get("CURSOR_DATA_DIR", "").strip() or str(Path.home() / ".cursor")
-    tmp = (os.environ.get("TMPDIR") or "/tmp").rstrip("/")
+    data = os.path.realpath(data)
+    tmp = os.path.realpath(os.environ.get("TMPDIR") or "/tmp")
     bases = [os.path.join(data, "projects"), data, os.path.join(tmp, ".cursor")]
-    base = next((b for b in bases if len(b) <= 83), "/tmp/.cursor")
+    base = next((b for b in bases if len(b.encode()) <= 83), "/tmp/.cursor")
     slug = re.sub("-+", "-", re.sub("[^a-zA-Z0-9]", "-", workspace)).strip("-")
     whole = os.path.join(base, slug)
     if len(whole) > 91:
@@ -191,6 +194,7 @@ def main() -> int:
         return 1
     try:
         held = worker(workspace)
+        entry["worker_socket"] = held.getsockname()
         if "--resume" in argv:
             claim(chat)
     except OSError as error:
@@ -222,9 +226,8 @@ def main() -> int:
     held.close()
     os.unlink(name)
     # Unlike Cursor, which keeps them, leave nothing outside the test.
-    for place in (os.path.dirname(name), "/tmp/.cursor"):
-        with contextlib.suppress(OSError):
-            os.rmdir(place)
+    with contextlib.suppress(OSError):
+        os.rmdir(os.path.dirname(name))
     return 0
 
 

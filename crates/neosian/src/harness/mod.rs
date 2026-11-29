@@ -39,6 +39,7 @@ mod muse;
 mod native;
 mod opencode;
 mod pi;
+mod server;
 mod signin;
 pub mod text;
 mod transport;

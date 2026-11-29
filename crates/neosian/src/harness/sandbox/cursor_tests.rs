@@ -51,10 +51,7 @@ fn the_config_root_follows_cursors_order_and_stays_below_home() {
     assert_eq!(cursor::config_root(&home, &unset), Ok(home.join(".cursor")));
     let relative = at(vec![("CURSOR_CONFIG_DIR", OsString::from("rel"))]);
     assert!(cursor::config_root(&home, &relative).is_err());
-    let away = at(vec![(
-        "CURSOR_DATA_DIR",
-        OsString::from(fixture.path("private")),
-    )]);
+    let away = at(vec![("CURSOR_DATA_DIR", OsString::from(fixture.private()))]);
     assert!(cursor::data_root(&home, &away).is_err());
     // Every child keeps every Cursor root unwritable.
     let data = at(vec![
@@ -65,13 +62,14 @@ fn the_config_root_follows_cursors_order_and_stays_below_home() {
         agent: Agent::Codex,
         mode: Mode::Write,
         directory: &fixture.path("home/work"),
-        private: &fixture.path("private"),
+        private: &fixture.private(),
         home: &home,
         stores: &fixture.stores(),
         var: &data,
         session: None,
         child_home: None,
         session_dir: None,
+        persist: &fixture.path("persist"),
     })
     .unwrap();
     for root in ["home/.cursor", "home/cfg", "home/data"] {
@@ -108,13 +106,14 @@ fn a_cursor_child_writes_its_chats_and_reads_no_integration() {
         agent: Agent::Cursor,
         mode: Mode::Write,
         directory: &work,
-        private: &fixture.path("private"),
+        private: &fixture.private(),
         home: &fixture.path("home"),
         stores: &fixture.stores(),
         var: &unset,
         session: None,
         child_home: None,
         session_dir: None,
+        persist: &fixture.path("persist"),
     })
     .unwrap();
     let project = fixture
@@ -198,13 +197,14 @@ fn a_first_turn_writes_no_chat_that_existed_at_launch() {
             agent: Agent::Cursor,
             mode: Mode::ReadOnly,
             directory: &work,
-            private: &fixture.path("private"),
+            private: &fixture.private(),
             home: &fixture.path("home"),
             stores: &fixture.stores(),
             var,
             session: None,
             child_home: None,
             session_dir: None,
+            persist: &fixture.path("persist"),
         })
     };
     let policy = first(&unset).unwrap();
@@ -245,10 +245,10 @@ fn a_continued_chat_must_still_be_cursors_own() {
     assert!(ready().is_err(), "no database");
     std::fs::write(dir.join("store.db"), "x").unwrap();
     assert_eq!(ready(), Ok(()));
-    std::fs::hard_link(dir.join("store.db"), fixture.path("private/db")).unwrap();
+    std::fs::hard_link(dir.join("store.db"), fixture.private().join("db")).unwrap();
     assert!(ready().is_err(), "a database with two names");
-    std::fs::remove_file(fixture.path("private/db")).unwrap();
-    let moved = fixture.path("private/chat");
+    std::fs::remove_file(fixture.private().join("db")).unwrap();
+    let moved = fixture.private().join("chat");
     std::fs::rename(&dir, &moved).unwrap();
     std::os::unix::fs::symlink(&moved, &dir).unwrap();
     assert!(ready().is_err(), "a link to a chat elsewhere");

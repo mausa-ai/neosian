@@ -532,6 +532,25 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   unknown agent, and no neosian process runs `agy` with a prompt.
   Antigravity stays an ordinary client (its MCP registration and hooks),
   and its configuration and CLI state stay unwritable to every child.
+- **Harness hardening after the X7 review (X7c).** A read-only child's
+  neosian server is read-only itself: it opens every mount read-only, a
+  profile's read-write mounts included, and refuses by name every tool
+  that changes state, whatever the client's tool list says; this holds for
+  the read-only servers of Claude Code and Codex children too. A child's
+  server opens exactly the parent's selection: a pinned `--root` finds no
+  profile in the child's directory, and a profile's stores, mounts and
+  history are checked by digest when the server opens, and by the watcher
+  before launch. Vibe's registration quotes the executable as Vibe splits
+  it, and `VIBE_ENABLE_MCP` is set to `true` when neosian's server is
+  registered, whatever the parent inherited. A Cursor child gets a short
+  private temporary directory in `/tmp`, so its worker never lands in the
+  shared `/tmp/.cursor`; the worker's directory and socket are checked
+  without following links, and a running worker of your own for the same
+  directory refuses the child. Pi's lock allowance is exactly
+  `auth.json.lock` in its agent directory, while `auth.json` is no link
+  and nothing but a directory is at that name; otherwise the child is
+  refused. A Cursor tool completion must be of the kind that started under
+  its ID.
 - **A Vibe child's own neosian memory.** A Vibe child's private home
   registers exactly one MCP server, this neosian executable with the
   server's store selection, every mount read-only in `read-only`, and the

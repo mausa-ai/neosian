@@ -13,6 +13,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -21,6 +23,7 @@ from typing import Any
 import pytest
 
 from tests.contract.harness_support import CONFINED, Harnesses, Session, eventually
+from tests.contract.profile_support import PROFILE, install
 from tests.contract.support import ADMIN, Binary
 from tests.contract.test_harness_recording import (
     finished,
@@ -89,7 +92,8 @@ def start(session: Session, prompt: str, **arguments: Any) -> Any:
 def test_both_modes_run_the_plan_with_a_private_home_and_record_once(
     binary: Binary, harnesses: Harnesses, mode: str
 ) -> None:
-    session = Session(binary, env(harnesses, **TOKENS))
+    # An inherited switch never decides (X7c Y6).
+    session = Session(binary, env(harnesses, VIBE_ENABLE_MCP="false", **TOKENS))
     prompt = "Read note.txt and reply with its first word."
     done = start(session, prompt, mode=mode, model="mistral-large-4-0")
     assert done["state"] == "finished", done
@@ -109,7 +113,7 @@ def test_both_modes_run_the_plan_with_a_private_home_and_record_once(
         r"neosian-harness-\d+-vibe-[0-9a-f]{32}", home.name
     )
     assert home.stat().st_mode & 0o777 == 0o700
-    assert run["env"]["VIBE_ENABLE_MCP"] is None, "neosian's one server is on"
+    assert run["env"]["VIBE_ENABLE_MCP"] == "true", "neosian's one server is on"
     [server] = run["mcp"]
     assert server["name"] == "neosian" and server["transport"] == "stdio"
     assert server["command"] == str(binary.executable.resolve())
@@ -118,6 +122,9 @@ def test_both_modes_run_the_plan_with_a_private_home_and_record_once(
         server["args"][i + 1] for i, a in enumerate(server["args"]) if a == "--mount"
     ]
     assert mounts and all(m.endswith(",ro") == (mode == "read-only") for m in mounts)
+    # The selection pinned, and in read-only the server read-only (X7c).
+    assert "--pinned" in server["args"] and "--identity" not in server["args"]
+    assert ("--read-only" in server["args"]) == (mode == "read-only")
     assert server["env"]["NEOSIAN_HARNESS_CHILD"] == "1"
     approved = sorted(run["tool_permissions"])
     assert approved == (sorted(allowed) if mode == "read-only" else [])
@@ -306,3 +313,145 @@ def test_a_store_reached_with_a_credential_registers_nothing(
     [run] = turns(harnesses)
     assert run["mcp"] == [] and run["env"]["VIBE_ENABLE_MCP"] == "false"
     assert any("has no neosian memory of its own" in n for n in done["notes"]), done
+
+
+def bound_profile(binary: Binary, project: Path) -> Path:
+    """The contract profile (one read-write mount, `/project`) with its
+    knowledge in a local store, bound to `project`: its root."""
+    install(binary, PROFILE)
+    knowledge = binary.directory / "knowledge"
+    for args in (("--source", "knowledge", "--root", str(knowledge)),):
+        done = binary.run("profile", "bind", "portable", *args, "--write")
+        assert done.returncode == 0, done.stderr
+    done = binary.run(
+        "profile", "bind", "portable", "--project", str(project), "--write"
+    )
+    assert done.returncode == 0, done.stderr
+    return knowledge
+
+
+def run_server(
+    entry: dict[str, Any], cwd: Path, *calls: dict[str, Any]
+) -> subprocess.CompletedProcess[str]:
+    """The registered server started as Vibe starts it, answering
+    `initialize` and then each tool call."""
+    keep = ("HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER")
+    variables = {k: os.environ[k] for k in keep if k in os.environ} | entry["env"]
+    lines = [{"jsonrpc": "2.0", "id": 1, "method": "initialize"}] + [
+        {"jsonrpc": "2.0", "id": 2 + n, "method": "tools/call", "params": call}
+        for n, call in enumerate(calls)
+    ]
+    return subprocess.run(
+        [*shlex_split(entry["command"]), *entry["args"]],
+        input="".join(json.dumps(line) + "\n" for line in lines),
+        capture_output=True,
+        text=True,
+        env=variables,
+        cwd=cwd,
+        timeout=30,
+        check=False,
+    )
+
+
+def shlex_split(command: str) -> list[str]:
+    import shlex
+
+    return shlex.split(command)
+
+
+def test_a_read_only_childs_server_refuses_a_write_under_a_read_write_profile(
+    binary: Binary, harnesses: Harnesses
+) -> None:
+    """X7c Y2: under a profile whose mount is read-write, a read-only child's
+    server opens it read-only and refuses a `memory` write sent to it by
+    name, before any filesystem policy is reached, so off macOS too."""
+    knowledge = bound_profile(binary, harnesses.work)
+    session = Session(binary, env(harnesses))
+    done = start(session, "probe write-at:/project/from-child.md", mode="read-only")
+    session.close()
+    assert done["state"] == "finished", done
+    [run] = turns(harnesses)
+    [server] = run["mcp"]
+    args = server["args"]
+    assert args[args.index("--profile") + 1] == "portable" and "--mount" not in args
+    assert "--read-only" in args and len(args[args.index("--identity") + 1]) == 64
+    answer = run["served"]["write"]
+    assert answer["isError"] and "is read-only" in answer["text"], answer
+    assert "not permitted" not in answer["text"].lower(), "refused by the server"
+    assert (
+        "memory" in run["served"]["tools"] and "handoff" not in run["served"]["tools"]
+    )
+    assert not list(knowledge.rglob("from-child.md"))
+    note = {"name": "upkeep_apply", "arguments": {}}
+    answered = run_server(server, harnesses.work, note).stdout.splitlines()
+    result = json.loads(answered[-1])["result"]
+    assert result["isError"], result
+    assert "is refused: this neosian server is read-only" in json.dumps(result)
+
+
+def test_the_childs_server_opens_exactly_the_parents_selection(
+    binary: Binary, harnesses: Harnesses
+) -> None:
+    """X7c Y4: a profile whose mounts changed since the parent's server
+    started refuses the next child, and the registered server itself
+    refuses to open the changed selection."""
+    bound_profile(binary, harnesses.work)
+    session = Session(binary, env(harnesses))
+    assert start(session, "probe", mode="read-only")["state"] == "finished"
+    [server] = turns(harnesses)[-1]["mcp"]
+    assert run_server(server, harnesses.work).returncode == 0
+    install(binary, PROFILE.replace('"workspace:portable"', '"workspace:moved"'))
+    refused = run_server(server, harnesses.work)
+    assert refused.returncode == 2, refused
+    assert "names other stores, mounts or history" in refused.stderr
+    again = session.call("harness", command="start", agent="vibe", prompt="x")
+    session.close()
+    assert again[0] and "names other stores, mounts or history" in again[1], again
+
+
+def test_a_pinned_root_is_served_in_a_directory_bound_to_a_profile(
+    binary: Binary, harnesses: Harnesses
+) -> None:
+    """X7c Y4: the parent stores in its home; the child works in a
+    directory bound to a profile. Its server keeps the parent's root and
+    finds no profile there."""
+    parent = binary.directory / "parent"
+    parent.mkdir()
+    harnesses.enable(directories=[harnesses.work, parent])
+    bound_profile(binary, harnesses.work)
+    session = Session(binary, env(harnesses), cwd=parent)
+    child = session.harness(
+        command="start",
+        agent="vibe",
+        prompt="probe",
+        mode="read-only",
+        directory=str(harnesses.work),
+    )
+    finished(session, child["child"])
+    session.close()
+    [run] = turns(harnesses)
+    [server] = run["mcp"]
+    assert "--root" in server["args"] and "--profile" not in server["args"]
+    assert "search_memory" in run["served"]["tools"], run["served"]
+
+
+def test_an_executable_path_with_a_space_and_a_quote_is_registered_whole(
+    binary: Binary, harnesses: Harnesses
+) -> None:
+    """X7c Y3: Vibe splits a string command as a POSIX shell would, so the
+    registration quotes it as the ordinary installer does."""
+    folder = binary.directory / "my tools's"
+    folder.mkdir()
+    linked = folder / "neosian"
+    try:
+        os.link(binary.executable, linked)
+    except OSError:
+        shutil.copy2(binary.executable, linked)
+    moved = Binary(linked, binary.directory)
+    session = Session(moved, env(harnesses))
+    assert start(session, "probe", mode="read-only")["state"] == "finished"
+    session.close()
+    [run] = turns(harnesses)
+    [server] = run["mcp"]
+    assert shlex_split(server["command"]) == [str(linked.resolve())]
+    assert "search_memory" in run["served"]["tools"], run["served"]

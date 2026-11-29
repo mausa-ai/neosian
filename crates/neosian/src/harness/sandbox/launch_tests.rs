@@ -36,7 +36,7 @@ fn the_kernel_refuses_the_probe_write_or_the_turn_is_refused() {
     let facility = Path::new(macos::FACILITY);
     let policy = fixture.build(Agent::Codex, Mode::Write, &unset).unwrap();
     let profile = policy.profile();
-    let target = macos::target(&policy, &fixture.path("private"), &fixture.path("home"));
+    let target = macos::target(&policy, &fixture.private(), &fixture.path("home"));
     let target = target.unwrap();
     assert_eq!(macos::probe(facility, &profile, &target), Ok(()));
     let open = "(version 1)(allow default)";

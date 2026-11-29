@@ -82,8 +82,19 @@ fn no_result_a_changed_chat_or_an_odd_call_never_completes() {
     open.remove(3);
     assert_eq!(read(&open).last(), Some(&Said::Failed), "never completed");
     let mut odd = turn();
-    odd[3]["tool_call"] = json!({"readToolCall": {"args": {}}, "other": {}});
+    let valid = json!({"args": {"path": "a"}, "result": {"success": {}}});
+    odd[3]["tool_call"] = json!({"readToolCall": valid, "globToolCall": valid});
     assert_eq!(read(&odd).last(), Some(&Said::Failed), "two members");
+    let mut swapped = turn();
+    swapped[3]["tool_call"] = json!({"globToolCall": valid});
+    assert_eq!(read(&swapped).last(), Some(&Said::Failed), "another kind");
+    let mut kindless = turn();
+    kindless[2]["tool_call"] = json!({});
+    assert_eq!(
+        read(&kindless).last(),
+        Some(&Said::Failed),
+        "a start of no kind"
+    );
     let mut shapeless = turn();
     shapeless[3]["tool_call"]["readToolCall"]
         .as_object_mut()

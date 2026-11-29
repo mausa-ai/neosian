@@ -12,7 +12,9 @@
 //! file with one link, whose header names the session and the child's
 //! directory: Pi would otherwise create a new session at an absent path.
 //! Pi also takes a lock on its credential store, `auth.json.lock`, to read
-//! it; that directory is the one other name it may make (X7a).
+//! it; that directory is the one other name it may make (X7a), and only
+//! while `auth.json` is no link and the lock's name holds nothing but a
+//! real directory; otherwise the child is refused (X7c Y5).
 
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read};
@@ -96,13 +98,29 @@ pub fn rules(
 /// live: "Credential store read failed ... EPERM ... mkdir
 /// '<agent>/auth.json.lock'"): a directory beside `auth.json`, named after
 /// the file it resolves to, made and removed again. The file itself stays
-/// unwritable.
+/// unwritable. Exactly `auth.json.lock` in the validated agent directory is
+/// allowed (X7c Y5): a credential file that is a link (whose lock Pi would
+/// name after its target), or a file or link at the lock's name, refuses
+/// the child, which would otherwise fail on Pi's own EPERM.
 fn auth_lock(home: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Result<PathBuf, String> {
-    let file = state::root(Agent::Pi, home, var)?.join("auth.json");
-    let found = resolve(&file).unwrap_or(file);
-    let mut name = found.file_name().unwrap_or_default().to_os_string();
-    name.push(".lock");
-    Ok(found.with_file_name(name))
+    let agent = state::root(Agent::Pi, home, var)?;
+    let (file, lock) = (agent.join("auth.json"), agent.join("auth.json.lock"));
+    if file
+        .symlink_metadata()
+        .is_ok_and(|found| found.file_type().is_symlink())
+    {
+        return Err(say(
+            "pi_auth_lock",
+            &[("path", &file.display().to_string())],
+        ));
+    }
+    match lock.symlink_metadata() {
+        Ok(found) if !found.is_dir() => Err(say(
+            "pi_auth_lock",
+            &[("path", &lock.display().to_string())],
+        )),
+        _ => Ok(lock),
+    }
 }
 
 /// The paths a Pi turn runs with, made ready by the watcher: a new

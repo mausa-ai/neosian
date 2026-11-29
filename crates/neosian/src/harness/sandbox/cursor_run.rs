@@ -24,7 +24,7 @@ unsafe extern "C" {
     fn getuid() -> u32;
 }
 
-fn uid() -> u32 {
+pub fn uid() -> u32 {
     // SAFETY: getuid takes nothing and cannot fail.
     unsafe { getuid() }
 }
@@ -102,4 +102,50 @@ pub fn worker_dir(data: &Path, tmp: &Path, directory: &Path) -> PathBuf {
     let hex: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
     let kept: String = whole.chars().take(83).collect();
     PathBuf::from(format!("{kept}-{}", &hex[..7]))
+}
+
+/// The worker directory a Cursor child may make, checked without following
+/// a link (X7c Y1): None when it falls in the child's own private
+/// directory, which is short so that it always does once the data
+/// directory's names are too long, and never the shared `/tmp/.cursor`.
+/// Below the data directory, every component that exists, from the data
+/// directory down, is a real directory of this user's, and `worker.sock`, if
+/// there, is a socket of this user's; one that answers is a worker of the
+/// person's own, which a child would use outside the policy, so the child
+/// is refused.
+pub fn worker(data: &Path, private: &Path, directory: &Path) -> Result<Option<PathBuf>, String> {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    let worker = worker_dir(data, private, directory);
+    let shown = worker.display().to_string();
+    let state = || say("cursor_worker_state", &[("path", &shown)]);
+    if worker.starts_with(private) {
+        return Ok(None);
+    }
+    if !worker.starts_with(data) {
+        return Err(state());
+    }
+    let chain = worker.ancestors().take_while(|dir| dir.starts_with(data));
+    for dir in chain {
+        if let Ok(found) = dir.symlink_metadata()
+            && (!found.is_dir() || found.uid() != uid())
+        {
+            return Err(state());
+        }
+    }
+    let socket = worker.join("worker.sock");
+    if let Ok(found) = socket.symlink_metadata() {
+        if !found.file_type().is_socket() || found.uid() != uid() {
+            return Err(state());
+        }
+        if std::os::unix::net::UnixStream::connect(&socket).is_ok() {
+            let socket = socket.display().to_string();
+            let directory = directory.display().to_string();
+            let busy = [
+                ("socket", socket.as_str()),
+                ("directory", directory.as_str()),
+            ];
+            return Err(say("cursor_worker_busy", &busy));
+        }
+    }
+    Ok(Some(worker))
 }

@@ -12,13 +12,14 @@ fn first(fixture: &Fixture, agent: Agent, home: Option<&Path>) -> Result<Policy,
         agent,
         mode: Mode::Write,
         directory: &fixture.path("home/work"),
-        private: &fixture.path("private"),
+        private: &fixture.private(),
         home: &fixture.path("home"),
         stores: &fixture.stores(),
         var: &unset,
         session: None,
         child_home: home,
         session_dir: None,
+        persist: &fixture.path("persist"),
     })
 }
 
@@ -42,7 +43,7 @@ fn a_vibe_child_writes_only_its_homes_logs() {
     );
     // The watcher takes only the home the server made, as it made it.
     std::fs::create_dir(&home).unwrap();
-    assert!(vibe::validate("vibe", Some(&home), &fixture.path("private")).is_err());
+    assert!(vibe::validate("vibe", Some(&home), &fixture.private()).is_err());
 }
 
 #[test]
@@ -83,13 +84,14 @@ fn a_muse_child_writes_only_its_own_session_directory() {
         agent: Agent::Muse,
         mode: Mode::Write,
         directory: &fixture.path("home/work"),
-        private: &fixture.path("private"),
+        private: &fixture.private(),
         home: &home,
         stores: &fixture.stores(),
         var: &unset,
         session: Some(session),
         child_home: Some(&fixture.path("muse-home")),
         session_dir: Some(&made),
+        persist: &fixture.path("persist"),
     })
     .unwrap();
     assert_eq!(policy.state, [Rule::Subpath(text(&made).unwrap())]);
@@ -122,7 +124,7 @@ fn a_muse_child_writes_only_its_own_session_directory() {
             "{dir:?}"
         );
     }
-    let moved = fixture.path("private/elsewhere");
+    let moved = fixture.private().join("elsewhere");
     std::fs::rename(&made, &moved).unwrap();
     std::os::unix::fs::symlink(&moved, &made).unwrap();
     assert!(

@@ -20,7 +20,7 @@ use std::time::Duration;
 use clap::Args;
 
 use super::adapter::{self, Agent, McpServer, Request};
-use super::plan::{Checked, PLAN_BYTES, WirePlan, check, read_only};
+use super::plan::{Checked, PLAN_BYTES, WirePlan, check};
 use super::probe;
 use super::sandbox::{self, Private};
 use super::text::say;
@@ -57,19 +57,14 @@ fn read_plan(input: &mut impl BufRead) -> Result<(WirePlan, Vec<u8>), String> {
 }
 
 /// This neosian's own server for a read-only child (#431): the running
-/// executable, the server's store selection, and every mount read-only.
+/// executable, the server's pinned selection, every mount read-only, and
+/// the server itself read-only (X7c Y2).
 fn own_server(plan: &Checked) -> io::Result<McpServer> {
     let exe = std::env::current_exe()?;
     let exe = exe.canonicalize().unwrap_or(exe);
-    let mut args = vec!["mcp".to_string()];
-    args.extend(plan.selection.iter().cloned());
-    for mount in &plan.mounts {
-        args.extend(["--mount".to_string(), read_only(mount)]);
-    }
-    args.extend(["--actor".to_string(), format!("mcp:{}", plan.agent.kind())]);
     Ok(McpServer {
         command: exe.display().to_string(),
-        args,
+        args: super::memory::args(plan, adapter::Mode::ReadOnly),
         mounted: !plan.mounts.is_empty(),
     })
 }
@@ -108,7 +103,7 @@ pub fn run(_args: &Watch, err: &mut impl Write) -> io::Result<u8> {
     }
     let session = plan.resume.as_deref().unwrap_or(&plan.new_session);
     let resume = plan.resume.is_some();
-    let private = Private::make()?;
+    let private = Private::make_for(plan.agent)?;
     let state = (
         private.path(),
         plan.child_home.as_deref(),

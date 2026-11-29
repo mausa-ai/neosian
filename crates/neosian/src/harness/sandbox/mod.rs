@@ -23,6 +23,8 @@ mod cursor_run;
 #[cfg(test)]
 mod cursor_tests;
 #[cfg(test)]
+mod cursor_worker_tests;
+#[cfg(test)]
 mod hardening_tests;
 #[cfg(test)]
 mod homes_tests;
@@ -52,8 +54,9 @@ use super::adapter::{Agent, Mode};
 use super::text::say;
 use admission::presets;
 pub use admission::ready;
+pub use cursor_run::uid;
 pub use policy::{Inputs, Policy};
-pub use private::Private;
+pub use private::{Private, SHORT_PARENT};
 
 /// How a platform's children are bounded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,7 +121,7 @@ pub fn admit(
             _private: None,
         });
     }
-    let private = Private::make()
+    let private = Private::make_for(agent)
         .map_err(|error| say("sandbox_refused", &[("error", &error.to_string())]))?;
     let turn = Turn {
         agent,
@@ -201,6 +204,7 @@ fn confine(turn: &Turn, facility: &Path) -> Result<(Launch, bool), String> {
         session: turn.session,
         child_home: turn.child_home,
         session_dir: turn.session_dir,
+        persist: &cursor_run::root(),
     })?;
     let profile = policy.profile();
     let target = macos::target(&policy, turn.private, &home)

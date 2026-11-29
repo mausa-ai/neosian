@@ -6,7 +6,7 @@ use std::os::unix::fs::symlink;
 use std::path::Path;
 
 use super::policy::{Rule, escape, resolve, text};
-use super::tests::{Fixture, unset};
+use super::tests::{Fixture, shown, unset};
 use super::*;
 use crate::testing::Scratch;
 
@@ -62,6 +62,7 @@ fn the_probe_writes_outside_every_allowance_wherever_temp_lies() {
         session: None,
         child_home: None,
         session_dir: None,
+        persist: &fixture.path("persist"),
     })
     .unwrap();
     let target = macos::target(&policy, &private, &fixture.path("home")).unwrap();
@@ -198,4 +199,66 @@ fn the_probe_judges_a_linked_temporary_directory_where_it_lies() {
     let target = macos::target(&policy, &private, &fixture.path("home")).unwrap();
     assert!(!target.starts_with(fixture.path("tmplink")), "{target:?}");
     assert!(!target.starts_with(fixture.path("home/work")), "{target:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_is_followed_to_where_it_leads_or_refused_when_it_escapes() {
+    let fixture = Fixture::new("sandbox-links");
+    // A protected place that is already a link inside the directory guards
+    // its target too.
+    std::fs::create_dir_all(fixture.path("home/work/inner")).unwrap();
+    symlink(
+        fixture.path("home/work/inner"),
+        fixture.path("home/work/.claude"),
+    )
+    .unwrap();
+    let policy = fixture.build(Agent::Codex, Mode::Write, &unset).unwrap();
+    assert!(
+        policy
+            .protect
+            .contains(&Rule::Subpath(shown(&fixture.path("home/work/inner"))))
+    );
+    // A state name that leads out of the state directory is refused.
+    std::fs::create_dir_all(fixture.path("home/.claude")).unwrap();
+    symlink(
+        fixture.path("home/work"),
+        fixture.path("home/.claude/projects"),
+    )
+    .unwrap();
+    let refused = fixture
+        .build(Agent::ClaudeCode, Mode::ReadOnly, &unset)
+        .unwrap_err();
+    assert!(refused.contains("claude-code's own state"), "{refused}");
+    // The private directory reached through a link is named canonically.
+    symlink(fixture.private(), fixture.path("alias")).unwrap();
+    let policy = policy::build(&Inputs {
+        agent: Agent::OpenCode,
+        mode: Mode::ReadOnly,
+        directory: &fixture.path("home/work"),
+        private: &fixture.path("alias"),
+        home: &fixture.path("home"),
+        stores: &store::Stores::default(),
+        var: &unset,
+        session: None,
+        child_home: None,
+        session_dir: None,
+        persist: &fixture.path("persist"),
+    })
+    .unwrap();
+    assert!(
+        policy
+            .allow
+            .contains(&Rule::Subpath(shown(&fixture.private())))
+    );
+    // A lock file that is a link leading elsewhere gets no allowance.
+    std::fs::write(fixture.path("home/work/x"), "").unwrap();
+    std::fs::remove_file(fixture.path("home/.neosian/.store.lock")).unwrap();
+    symlink(
+        fixture.path("home/work/x"),
+        fixture.path("home/.neosian/.store.lock"),
+    )
+    .unwrap();
+    let policy = fixture.build(Agent::Codex, Mode::ReadOnly, &unset).unwrap();
+    assert!(policy.locks.is_empty());
 }

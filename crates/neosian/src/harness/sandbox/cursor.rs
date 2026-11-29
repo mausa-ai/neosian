@@ -180,7 +180,7 @@ pub fn chat_ready(
 pub fn rules(
     home: &Path,
     var: &dyn Fn(&str) -> Option<OsString>,
-    (directory, private): (&Path, &Path),
+    (directory, private, persist): (&Path, &Path, &Path),
     chat: Option<&str>,
 ) -> Result<Rules, String> {
     let config = config_root(home, var)?;
@@ -193,23 +193,19 @@ pub fn rules(
         Rule::Literal(shown.clone()),
         Rule::Literal(text(&project)?),
     ];
-    // The local worker's socket and its directory (and `/tmp/.cursor`
-    // when Cursor falls back to it), nothing else there.
-    let worker = super::cursor_run::worker_dir(&data, private, directory);
-    let worker = resolve(&worker).unwrap_or(worker);
-    if worker != project {
-        allow.push(Rule::Literal(text(&worker)?));
+    // The local worker's socket and its directory, nothing else there; in
+    // the child's own short private directory, nothing more (X7c Y1).
+    if let Some(worker) = super::cursor_run::worker(&data, private, directory)? {
+        if worker != project {
+            allow.push(Rule::Literal(text(&worker)?));
+        }
+        allow.push(Rule::Literal(text(&worker.join("worker.sock"))?));
     }
-    let fallback = resolve(Path::new("/tmp/.cursor"));
-    if let Some(fallback) = fallback.filter(|f| worker.parent() == Some(f.as_path())) {
-        allow.push(Rule::Literal(text(&fallback)?));
-    }
-    allow.push(Rule::Literal(text(&worker.join("worker.sock"))?));
     let prefix = escape(&shown);
     let mut protect = Vec::new();
     match chat {
         Some(chat) => {
-            allow.extend(super::cursor_run::rules(&super::cursor_run::root(), chat)?);
+            allow.extend(super::cursor_run::rules(persist, chat)?);
             allow.push(Rule::Literal(format!("{shown}/{chat}")));
             let chat = escape(chat);
             allow.push(Rule::Pattern(format!("^{prefix}/{chat}/{CHAT_FILES}$")));

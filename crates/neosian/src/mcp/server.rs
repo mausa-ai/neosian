@@ -24,6 +24,8 @@ pub struct Server {
     pub instructions: String,
     pub shipped: Vec<Skill>,
     tools: Vec<Tool>,
+    /// The tools a read-only server refuses by name (X7c Y2).
+    withheld: Vec<&'static str>,
     heat: Heat,
     /// Who reads (§40.33): the one stdio session, minted at start, or the
     /// `/mcp` session named before each call it dispatches.
@@ -44,6 +46,7 @@ impl Server {
             instructions,
             shipped: shipped_skills(),
             tools,
+            withheld: Vec::new(),
             heat: Heat::default(),
             reader: uuid::Uuid::new_v4().to_string(),
             history,
@@ -68,6 +71,19 @@ impl Server {
     #[cfg(unix)]
     pub fn harness(&self) -> Option<&crate::harness::registry::Registry> {
         self.harness.as_ref()
+    }
+
+    /// A read-only server (X7c Y2): only the tools that change nothing, and
+    /// `memory` over mounts the caller made read-only; every other tool is
+    /// refused by name, whatever the client lists.
+    pub fn read_only(mut self) -> Self {
+        let (kept, withheld): (Vec<Tool>, Vec<Tool>) = self
+            .tools
+            .drain(..)
+            .partition(|tool| tool.read_only || tool.name == "memory");
+        self.tools = kept;
+        self.withheld = withheld.iter().map(|tool| tool.name).collect();
+        self
     }
 
     pub fn set_reader(&mut self, id: &str) {
@@ -115,6 +131,10 @@ impl Server {
             Some(_) => return Answer::invalid_params(),
         };
         let Some(tool) = self.tools.iter().find(|tool| tool.name == name) else {
+            if self.withheld.contains(&name) {
+                let refused = format!("Tool '{name}' is refused: this neosian server is read-only");
+                return result(Outcome::fail(refused));
+            }
             return result(Outcome::fail(format!("Tool '{name}' not found")));
         };
         let outcome = match validate(tool.fields, &arguments) {

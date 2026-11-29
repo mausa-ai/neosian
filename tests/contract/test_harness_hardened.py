@@ -243,7 +243,9 @@ def test_a_profile_rebound_while_the_server_runs_refuses_the_child(
     refused = session.call("harness", command="start", agent="codex", prompt="x")
     session.close()
     assert (
-        refused[0] and "names other stores than when this server started" in refused[1]
+        refused[0]
+        and "names other stores, mounts or history than when this server started"
+        in refused[1]
     )
     assert harnesses.runs() == [] and not (moved / "conversations").exists()
 

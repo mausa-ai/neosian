@@ -104,6 +104,12 @@ def test_both_modes_run_the_plan_record_once_and_hold_no_credential(
     assert run["env"]["NEOSIAN_HARNESS_CHILD"] == "1"
     assert run["env"]["NODE_DISABLE_COMPILE_CACHE"] == "1"
     assert all(run["env"][name] is None for name in TOKENS), run["env"]
+    # X7c Y1: the fixture's data directory is long, so the worker falls in
+    # the child's temporary directory, which is short and its own in /tmp.
+    tmp = run["env"]["TMPDIR"]
+    short = os.path.realpath("/tmp")
+    assert re.fullmatch(re.escape(short) + r"/neosian-harness-\d+-[0-9a-f]{12}", tmp)
+    assert run["worker_socket"].startswith(tmp + "/.cursor/"), run["worker_socket"]
     assert done["session"] == run["chat"]
     linked = "names parent-1 as its parent"
     landed = recorded(session, "h1", "1", note=linked)

@@ -60,6 +60,18 @@ pub struct Mcp {
     /// who writes: <kind>:<id>[/...], recorded on every row
     #[arg(long, default_value = DEFAULT_ACTOR)]
     actor: String,
+    /// A harness child's server (X7c Y4): the selection named, never a
+    /// profile found from the working directory or `NEOSIAN_PROFILE`.
+    #[arg(long, hide = true)]
+    pinned: bool,
+    /// With `--profile`: the digest of the profile's identity as the
+    /// parent's server resolved it; any other selection refuses to start.
+    #[arg(long, hide = true, value_name = "SHA256", requires = "pinned")]
+    identity: Option<String>,
+    /// Every mount read-only, and only the tools that change nothing, with
+    /// `memory` over those mounts (X7c Y2).
+    #[arg(long, hide = true)]
+    read_only: bool,
     #[command(subcommand)]
     command: Option<crate::clients::install::McpCommand>,
 }
@@ -126,6 +138,10 @@ pub fn run(args: &Mcp, out: &mut impl Write, err: &mut impl Write) -> io::Result
     }
     let cwd = env::current_dir()?;
     let resolve = || {
+        if args.pinned && args.profile.is_none() {
+            let (root, url) = (args.root.as_deref(), args.url.as_deref());
+            return Selection::resolve_schema(root, url, args.schema.as_deref());
+        }
         Selection::resolve_profile(
             args.root.as_deref(),
             args.url.as_deref(),
@@ -147,6 +163,17 @@ pub fn run(args: &Mcp, out: &mut impl Write, err: &mut impl Write) -> io::Result
         Ok(selected) => selected,
         Err(message) => return usage(false, &message, out, err),
     };
+    #[cfg(unix)]
+    let expected = crate::harness::selection::expected(&selected, args.identity.as_deref());
+    #[cfg(not(unix))]
+    let expected = match args.identity {
+        Some(_) => Err("--identity names a harness child's selection, served on Unix only"),
+        None => Ok(()),
+    };
+    if let Err(message) = expected {
+        writeln!(err, "error: {message}")?;
+        return Ok(2);
+    }
     let resolved_mounts = selected
         .mounts()
         .map(|m| m.map_err(Refusal::Usage))
@@ -155,7 +182,7 @@ pub fn run(args: &Mcp, out: &mut impl Write, err: &mut impl Write) -> io::Result
                 Ok(vec![user_mount()?])
             })
         });
-    let mounts = match resolved_mounts {
+    let mut mounts = match resolved_mounts {
         Ok(mounts) => mounts,
         Err(Refusal::Usage(message)) => return usage(false, &message, out, err),
         Err(Refusal::Memory(error)) => {
@@ -163,6 +190,11 @@ pub fn run(args: &Mcp, out: &mut impl Write, err: &mut impl Write) -> io::Result
             return Ok(2);
         }
     };
+    if args.read_only {
+        for mount in &mut mounts {
+            (mount.read_only, mount.edit_only) = (true, false);
+        }
+    }
     let actor = match Actor::parse(&args.actor) {
         Ok(actor) => actor,
         Err(reason) => {
@@ -240,6 +272,9 @@ pub fn run(args: &Mcp, out: &mut impl Write, err: &mut impl Write) -> io::Result
             let registry = crate::harness::registry::Registry::new(settings, selection);
             server = server.with_harness(registry);
         }
+    }
+    if args.read_only {
+        server = server.read_only();
     }
     serve(&mut server, io::stdin().lock(), out)?;
     Ok(0)
