@@ -26,7 +26,10 @@ mod ending;
 mod events;
 #[cfg(unix)]
 mod filing;
+#[cfg(unix)]
+mod home;
 mod link;
+mod muse;
 #[cfg(unix)]
 mod native;
 mod opencode;
@@ -40,6 +43,8 @@ mod vibe;
 pub mod plan;
 #[cfg(unix)]
 mod probe;
+#[cfg(unix)]
+mod ready;
 #[cfg(unix)]
 mod recorder;
 #[cfg(unix)]

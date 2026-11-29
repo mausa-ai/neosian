@@ -72,7 +72,7 @@ fn own_server(plan: &Checked) -> io::Result<McpServer> {
     for mount in &plan.mounts {
         args.extend(["--mount".to_string(), read_only(mount)]);
     }
-    args.extend(["--actor".to_string(), format!("mcp:{}", plan.agent.name())]);
+    args.extend(["--actor".to_string(), format!("mcp:{}", plan.agent.kind())]);
     Ok(McpServer {
         command: exe.display().to_string(),
         args,
@@ -214,10 +214,15 @@ fn drive(
     env: &[(String, String)],
     prompt: Vec<u8>,
 ) -> io::Result<u8> {
+    // Muse reads its prompt only from a regular file: an anonymous one (X6b).
+    let fed = match plan.agent {
+        Agent::Muse => Stdio::from(super::muse::prompt_file(&prompt)?),
+        _ => Stdio::piped(),
+    };
     let mut harness = launch
         .command(program, &argv[1..], env)
         .current_dir(&plan.directory)
-        .stdin(Stdio::piped())
+        .stdin(fed)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
@@ -226,10 +231,11 @@ fn drive(
     ignore_sigterm();
     let asked = prompt.clone();
     let prompt = plan.agent.stdin(&prompt);
-    let mut stdin = harness.stdin.take().expect("piped");
-    thread::spawn(move || {
-        let _ = stdin.write_all(&prompt);
-    });
+    if let Some(mut stdin) = harness.stdin.take() {
+        thread::spawn(move || {
+            let _ = stdin.write_all(&prompt);
+        });
+    }
     let record: Recording = Arc::new(Mutex::new(Some(Capture::new(plan.agent))));
     let relays = [
         relay(

@@ -4,7 +4,7 @@
 
 use serde_json::{Map, Value};
 
-use super::{Said, agy, cursor, pi, vibe};
+use super::{Said, agy, cursor, muse, pi, vibe};
 use crate::harness::adapter::Agent;
 
 pub enum Reader {
@@ -12,6 +12,7 @@ pub enum Reader {
     Cursor(cursor::Reader),
     Vibe(vibe::Reader),
     Agy(agy::Reader),
+    Muse(muse::Reader),
 }
 
 impl Reader {
@@ -22,6 +23,7 @@ impl Reader {
             Agent::Cursor => Some(Self::Cursor(cursor::Reader::default())),
             Agent::Vibe => Some(Self::Vibe(vibe::Reader::default())),
             Agent::Agy => Some(Self::Agy(agy::Reader::default())),
+            Agent::Muse => Some(Self::Muse(muse::Reader::default())),
             _ => None,
         }
     }
@@ -33,6 +35,7 @@ impl Reader {
             Self::Cursor(reader) => reader.held(),
             Self::Vibe(reader) => reader.held(),
             Self::Agy(reader) => reader.held(),
+            Self::Muse(reader) => reader.held(),
         }
     }
 
@@ -42,6 +45,7 @@ impl Reader {
             Self::Cursor(reader) => reader.line(event),
             Self::Vibe(reader) => reader.line(event),
             Self::Agy(reader) => reader.line(event),
+            Self::Muse(reader) => reader.line(event),
         }
     }
 

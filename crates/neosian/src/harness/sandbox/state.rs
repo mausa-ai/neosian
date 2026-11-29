@@ -105,6 +105,18 @@ pub fn client(agent: Agent) -> Client {
             protect: &[],
             tmp_var: None,
         },
+        // Muse Code 1.4.25: its data directory; a child writes only its own
+        // session's directory there (`muse.rs`).
+        Agent::Muse => Client {
+            var: "XDG_DATA_HOME",
+            under_var: "muse",
+            default: ".local/share/muse",
+            dirs: &[],
+            files: &[],
+            patterns: &[],
+            protect: &[],
+            tmp_var: None,
+        },
         Agent::Agy => Client {
             // No variable moves it: an empty name is never set.
             var: "",
@@ -186,6 +198,8 @@ pub fn roots(home: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Vec<PathBuf
     // Antigravity's configuration, whose hooks run outside any sandbox
     // (X5d); Vibe's home is its client's own root.
     found.push(home.join(".gemini/config"));
+    // Muse Code keeps its configuration apart from its data.
+    found.extend(super::muse::roots(home, var));
     found.iter().filter_map(|root| resolve(root)).collect()
 }
 
@@ -221,6 +235,7 @@ pub fn rules(
             let own = super::agy::rules(home, var, directory, session)?;
             (own.allow, own.protect, own.hidden)
         }
+        Agent::Muse => (super::muse::rules(home, var, session)?, vec![], vec![]),
         _ => (vec![], vec![], vec![]),
     };
     if !allow.is_empty() {

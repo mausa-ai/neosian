@@ -60,7 +60,7 @@ pub fn call(plan: &Checked, native: &str, payload: &Value) -> Result<Value, Fail
     let exe = std::env::current_exe().map_err(|error| Failure::Failed(error.to_string()))?;
     let mut command = Command::new(exe);
     command
-        .args(["record", "--agent", plan.agent.name()])
+        .args(["record", "--agent", plan.agent.kind()])
         .args(&plan.selection)
         .arg("--project")
         .arg(&plan.directory)

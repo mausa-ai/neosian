@@ -27,6 +27,7 @@ mod hardening_tests;
 #[cfg(test)]
 mod launch_tests;
 mod macos;
+mod muse;
 pub mod pi;
 #[cfg(test)]
 mod pi_tests;

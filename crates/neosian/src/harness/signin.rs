@@ -19,7 +19,10 @@ use super::events::{Event, head};
 use super::text::say;
 
 mod answers;
-use answers::{AGY_SIGNED_OUT, cursor_signed_out, cursor_turn_signed_out, vibe_turn_signed_out};
+use answers::{
+    AGY_SIGNED_OUT, MUSE_SIGNED_OUT, MUSE_TURN_SIGNED_OUT, cursor_signed_out,
+    cursor_turn_signed_out, vibe_turn_signed_out,
+};
 
 /// The client's own status command, or None where the client has none
 /// that answers for a run: OpenCode's `opencode auth list` lists stored
@@ -43,6 +46,8 @@ pub fn command(agent: Agent) -> Option<&'static [&'static str]> {
         // status command, and a missing key shows in the turn (X6a).
         Agent::Agy => Some(&["models"]),
         Agent::Vibe => None,
+        // Muse Code 1.4.25: its usage summary, no model call (X6b).
+        Agent::Muse => Some(&["usage", "--json"]),
     }
 }
 
@@ -126,6 +131,16 @@ pub fn classify(agent: Agent, code: Option<i32>, stdout: &str, stderr: &str) -> 
             }
         }
         Agent::Vibe => unrecognized(code, stdout, stderr),
+        Agent::Muse => {
+            let answer = serde_json::from_str::<Value>(stdout.trim()).unwrap_or_default();
+            if code == Some(0) && answer.get("schemaVersion").is_some() {
+                Status::SignedIn
+            } else if failed && stdout.trim().is_empty() && stderr.trim() == MUSE_SIGNED_OUT {
+                Status::SignedOut
+            } else {
+                unrecognized(code, stdout, stderr)
+            }
+        }
         Agent::Cursor => {
             let listed = stdout.lines().map(str::trim).find(|l| !l.is_empty());
             if code == Some(0) && listed == Some("Available models") {
@@ -189,6 +204,7 @@ pub fn instruction(agent: Agent) -> String {
         Agent::Cursor => "signin_cursor",
         Agent::Vibe => "signin_vibe",
         Agent::Agy => "signin_agy",
+        Agent::Muse => "signin_muse",
     };
     say(key, &[])
 }
@@ -205,6 +221,7 @@ pub fn stderr_said(agent: Agent, code: i32, stderr: &str) -> bool {
         Agent::Pi => line == PI_NO_KEY,
         Agent::Cursor => cursor_turn_signed_out(line),
         Agent::Vibe => vibe_turn_signed_out(line),
+        Agent::Muse => line.starts_with(MUSE_TURN_SIGNED_OUT),
         _ => false,
     };
     code == 1 && stderr.lines().map(str::trim).any(said)
@@ -254,5 +271,7 @@ fn said_again(text: &str) -> bool {
 /// OpenCode's error type for a provider that refused the sign-in (2.3.2).
 pub const OPENCODE_ERROR: &str = "provider.auth";
 
+#[cfg(test)]
+mod answers_tests;
 #[cfg(test)]
 mod tests;

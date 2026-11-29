@@ -20,11 +20,11 @@ fn refused(home: Option<&Path>) -> String {
 /// `neosian-harness-<server>-vibe-h<n>` directly in the temporary directory,
 /// the server being this watcher's parent; a real directory, no link, mode
 /// 0700, owned as the turn's private directory is, holding the marker.
-pub fn validate(home: Option<&Path>, private: &Path) -> Result<PathBuf, String> {
+pub fn validate(kind: &str, home: Option<&Path>, private: &Path) -> Result<PathBuf, String> {
     use std::os::unix::fs::MetadataExt;
     let given = home.ok_or_else(|| refused(home))?;
     let named = format!(
-        "neosian-harness-{}-vibe-h",
+        "neosian-harness-{}-{kind}-h",
         std::os::unix::process::parent_id()
     );
     let name = given

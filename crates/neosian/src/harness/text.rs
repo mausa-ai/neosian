@@ -137,6 +137,8 @@ mod tests {
             "agy_conversations_many",
             "vibe_home_refused",
             "no_mcp",
+            "signin_muse",
+            "muse_auth_file",
             "cursor_unverified",
         ] {
             let sentence = say(key, &[]);

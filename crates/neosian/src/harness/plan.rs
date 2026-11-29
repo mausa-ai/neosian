@@ -194,7 +194,7 @@ pub fn check(plan: WirePlan, home: Option<&Path>, listed: &[PathBuf]) -> Result<
     }
     let child_home = plan.child_home.map(PathBuf::from);
     if child_home.as_ref().is_some_and(|home| !home.is_absolute())
-        || child_home.is_some() != (agent == Agent::Vibe)
+        || child_home.is_some() != super::home::kind(agent).is_some()
     {
         return Err(bad("child_home"));
     }

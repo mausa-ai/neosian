@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use super::policy::{Rule, text};
+use super::policy::{Rule, escape, text};
 use super::tests::{Fixture, unset};
 use super::*;
 
@@ -39,7 +39,7 @@ fn a_vibe_child_writes_only_its_private_home() {
     );
     // The watcher takes only the home the server made, as it made it.
     std::fs::create_dir(&home).unwrap();
-    assert!(vibe::validate(Some(&home), &fixture.path("private")).is_err());
+    assert!(vibe::validate("vibe", Some(&home), &fixture.path("private")).is_err());
 }
 
 #[test]
@@ -108,4 +108,47 @@ fn off_macos_agy_is_refused_and_vibe_loses_the_store_credential() {
         panic!("a Vibe child off macOS")
     };
     assert!(unset.iter().any(|name| name == "NEOSIAN_CLIENT_TOKEN"));
+}
+
+#[test]
+fn a_muse_child_writes_only_its_own_session_directory() {
+    let fixture = Fixture::new("muse-state");
+    let session = "0a1b2c3d-4e5f-4789-abcd-ef0123456789";
+    let policy = policy::build(&Inputs {
+        agent: Agent::Muse,
+        mode: Mode::Write,
+        directory: &fixture.path("home/work"),
+        private: &fixture.path("private"),
+        home: &fixture.path("home"),
+        stores: &fixture.stores(),
+        var: &unset,
+        session: Some(session),
+        child_home: Some(&fixture.path("muse-home")),
+    })
+    .unwrap();
+    let sessions = text(&fixture.path("home/.local/share/muse/sessions")).unwrap();
+    let own = policy.state.iter().any(|r| matches!(r, Rule::Pattern(p) if p.contains(session) && p.starts_with(&format!("^{}", escape(&sessions)))));
+    assert!(own && policy.state.contains(&Rule::Literal(sessions.clone())));
+    assert!(
+        !policy
+            .state
+            .iter()
+            .any(|r| matches!(r, Rule::Subpath(p) if p.contains("muse-home"))),
+        "its config home stays read-only"
+    );
+    for root in [
+        "home/.local/share/muse",
+        "home/.config/muse",
+        "home/Library/Application Support/Muse",
+    ] {
+        assert!(
+            policy.roots.contains(&text(&fixture.path(root)).unwrap()),
+            "{root}"
+        );
+    }
+    let without = first(&fixture, Agent::Muse, None);
+    assert!(
+        without.is_err(),
+        "a Muse child needs the session neosian named"
+    );
 }

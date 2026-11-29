@@ -1,5 +1,5 @@
 //! The exact sign-in answers of the clients whose failures are plain text:
-//! Cursor's, Vibe's and Antigravity's (X5b, X6a).
+//! Cursor's, Vibe's, Antigravity's and Muse Code's (X5b, X6a, X6b).
 
 /// `agy models` signed out (captured, record/investigation-2026-11-28/help/
 /// agy-models.txt).
@@ -7,6 +7,14 @@ pub(super) const AGY_SIGNED_OUT: [&str; 2] = [
     "Fetching available models...",
     "Error: Please sign in to view available models. Launch the CLI without arguments to sign in.",
 ];
+
+/// `muse usage --json` signed out (captured, record/investigation-2026-11-29/
+/// streams/muse-usage-signed-out.stderr.txt).
+pub(super) const MUSE_SIGNED_OUT: &str = "muse usage: not logged in: run `muse login` first";
+/// A Muse turn without credentials: exit 1, nothing on stdout, this line on
+/// stderr, then the configuration path (captured, muse-signed-out.stderr.txt).
+pub(super) const MUSE_TURN_SIGNED_OUT: &str =
+    "missing meta credentials: run `muse login` or set META_API_KEY";
 
 const CURSOR_EXPIRED: &str = "Authentication failed: your Cursor credentials or API key are invalid or expired.\nIf you set CURSOR_API_KEY, check that it is correct, or run `cursor-agent login` to re-authenticate.";
 

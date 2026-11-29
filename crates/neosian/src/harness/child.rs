@@ -1,6 +1,6 @@
 //! A child as the registry holds it (§40.50 items 2, 6): its harness, mode
 //! and directory, its harness session, its turns, and for a Vibe child the
-//! private Vibe home it keeps for its life, removed when the child is
+//! private home it keeps for its life (Vibe, Muse Code), removed when the child is
 //! forgotten (X6a).
 
 use serde_json::Value;
@@ -93,10 +93,10 @@ pub(super) fn filed_as(filed: Option<&Value>, dispositions: &[&str]) -> bool {
 }
 
 impl Drop for Child {
-    /// A forgotten child takes its private state with it (X6a).
+    /// A forgotten child takes its private home with it (X6a, X6b).
     fn drop(&mut self) {
-        if self.agent == Agent::Vibe {
-            super::vibe::forget(&self.id);
+        if let Some(kind) = super::home::kind(self.agent) {
+            super::home::forget(kind, &self.id);
         }
     }
 }

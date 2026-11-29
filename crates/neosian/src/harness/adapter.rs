@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use super::events::Event;
-use super::{agy, claude, codex, cursor, opencode, pi, vibe};
+use super::{agy, claude, codex, cursor, muse, opencode, pi, vibe};
 
 mod check;
 pub(super) use check::executable;
@@ -23,10 +23,11 @@ pub enum Agent {
     Cursor,
     Vibe,
     Agy,
+    Muse,
 }
 
 impl Agent {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::OpenCode,
         Self::Codex,
         Self::ClaudeCode,
@@ -34,8 +35,9 @@ impl Agent {
         Self::Cursor,
         Self::Vibe,
         Self::Agy,
+        Self::Muse,
     ];
-    pub const NAMES: [&'static str; 7] = [
+    pub const NAMES: [&'static str; 8] = [
         "opencode",
         "codex",
         "claude-code",
@@ -43,6 +45,7 @@ impl Agent {
         "cursor",
         "vibe",
         "agy",
+        "muse",
     ];
 
     pub fn parse(name: &str) -> Option<Self> {
@@ -59,6 +62,17 @@ impl Agent {
             Self::Cursor => "cursor",
             Self::Vibe => "vibe",
             Self::Agy => "agy",
+            Self::Muse => "muse",
+        }
+    }
+
+    /// The writer kind the record verb files this child's turns under, and
+    /// the store names its conversation by: the tool's name, but Muse Code's
+    /// own `muse-code`, as its ordinary recording names it (X6b).
+    pub fn kind(self) -> &'static str {
+        match self {
+            Self::Muse => "muse-code",
+            other => other.name(),
         }
     }
 
@@ -75,7 +89,7 @@ impl Agent {
     /// before the harness announces it: Claude Code's `--session-id` and
     /// Pi's (X5a).
     pub fn names_session(self) -> bool {
-        matches!(self, Self::ClaudeCode | Self::Pi)
+        matches!(self, Self::ClaudeCode | Self::Pi | Self::Muse)
     }
 
     /// The executable looked up on the server's PATH.
@@ -88,6 +102,7 @@ impl Agent {
             Self::Cursor => "cursor-agent",
             Self::Vibe => "vibe",
             Self::Agy => "agy",
+            Self::Muse => "muse",
         }
     }
 
@@ -104,6 +119,7 @@ impl Agent {
             Self::Cursor => cursor::read(&event),
             Self::Vibe => vibe::read(&event),
             Self::Agy => agy::read(&event),
+            Self::Muse => muse::read(&event),
         }
     }
 }
@@ -202,7 +218,7 @@ pub struct Request<'a> {
     /// Pi: its agent directory, the child's session directory and, to
     /// continue, the session's exact file (X5a).
     pub pi: Option<&'a pi::Paths>,
-    /// Vibe: the child's private Vibe home (X6a).
+    /// Vibe and Muse Code: the child's private home (X6a, X6b).
     pub child_home: Option<&'a Path>,
 }
 
@@ -221,8 +237,8 @@ pub enum Unplanned {
     PiState,
     /// A directory Cursor is given is not UTF-8.
     CursorPath,
-    /// A Vibe child's private home is missing or not UTF-8 (X6a).
-    VibeHome,
+    /// A Vibe or Muse Code child's private home is missing or not UTF-8.
+    ChildHome,
 }
 
 impl Unplanned {
@@ -233,7 +249,7 @@ impl Unplanned {
             Self::OpenCodeConfig => say("bad_opencode_config", &[]),
             Self::PiState => say("watch_bad_field", &[("field", "pi")]),
             Self::CursorPath => say("watch_bad_field", &[("field", "directory")]),
-            Self::VibeHome => say("watch_bad_field", &[("field", "child_home")]),
+            Self::ChildHome => say("watch_bad_field", &[("field", "child_home")]),
         }
     }
 }
@@ -251,6 +267,7 @@ pub fn plan(request: &Request) -> Result<Plan, Unplanned> {
         Agent::Cursor => cursor::plan(request)?,
         Agent::Vibe => vibe::plan(request)?,
         Agent::Agy => agy::plan(request)?,
+        Agent::Muse => muse::plan(request)?,
     };
     let directory = request.directory.display().to_string();
     plan.env

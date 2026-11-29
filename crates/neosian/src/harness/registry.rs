@@ -248,7 +248,7 @@ impl Registry {
         // is continued only while it holds no turns (X4f Q3).
         if !child.claim() {
             let native = child.session.as_deref().unwrap_or_default();
-            let conversation = naming.conversation(child.agent.name(), native);
+            let conversation = naming.conversation(child.agent.kind(), native);
             match super::link::last_turn_bounded(&memory.store, &conversation) {
                 Ok(0) => {}
                 Ok(_) => return Outcome::fail(say("session_collided", &[("child", &child.id)])),

@@ -71,7 +71,7 @@ fn record(
         notes.push(say("announced_existing", &[("session", native)]));
         return Value::Null;
     }
-    let conversation = naming.conversation(child.agent.name(), native);
+    let conversation = naming.conversation(child.agent.kind(), native);
     let before = child
         .current
         .as_ref()
@@ -90,7 +90,7 @@ fn record(
         }
     };
     let parent = if ended { child.parent.as_deref() } else { None };
-    let linked = parent.map(|parent| link::link(memory, child.agent.name(), &conversation, parent));
+    let linked = parent.map(|parent| link::link(memory, child.agent.kind(), &conversation, parent));
     // A lander writes the turn and then the parent line. When it lands between
     // the two reads, the turn is read again, so an answer never says linked
     // while it says the first turn is not yet readable.
@@ -161,7 +161,7 @@ pub fn child(memory: &Memory, naming: &Naming, child: &mut Child, view: View) ->
         .session
         .as_deref()
         .filter(|_| !child.existed)
-        .map(|native| naming.conversation(child.agent.name(), native));
+        .map(|native| naming.conversation(child.agent.kind(), native));
     out.insert("conversation".into(), json!(conversation));
     let mut notes = Vec::new();
     let ended = state != "running" && state != "starting";

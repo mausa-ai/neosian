@@ -392,7 +392,7 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   What a stop answers comes from the watcher's receipt and the store, so a
   turn with capture off is never said to be recorded, and no answer waits
   more than 3 seconds for a store whose lock another process holds.
-- **One filesystem policy on macOS.** Every child, of each of the seven
+- **One filesystem policy on macOS.** Every child, of each of the eight
   harnesses and in either mode, runs under neosian's policy, applied with
   `/usr/bin/sandbox-exec` (deprecated by Apple and still shipped): it may
   write its private temporary directory and its own harness's session state,
@@ -514,6 +514,24 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   (Vibe 3.1.5, Antigravity 1.5.20): recorded, linked, continued, read-only
   refused, write wrote only in the directory, planted hooks and servers did
   not run.
+- **Muse Code as a child.** `agent="muse"` (macOS and Linux) runs `muse exec
+  --json --prompt-file /dev/stdin --session-id <session>` with the prompt as
+  an anonymous file on standard input (Muse reads no pipe; the file has no
+  name anywhere), hooks off (`-c hooks={}`), a private configuration home
+  without MCP servers (the person's settings less everything but the model,
+  and their sign-in record only when it keeps the credential in the
+  Keychain), an untrusted workspace, and the approval judge and reminder
+  agents off. `read-only` adds `--disable-write --disable-shell`; both modes
+  use approval `never`, so nothing waits on a person; on macOS Muse's own
+  sandbox is off and the policy is the boundary. neosian names the session
+  and continues it with the same flag after the child's own watcher filed a
+  turn. Under the policy the child writes only its own session's directory.
+  A turn is filed on `run.terminal.completed` with exit 0, with each tool's
+  name and result (Muse prints no arguments). Sign-in is checked with `muse
+  usage --json`. Ran live on macOS (Muse Code 1.4.25): recorded, linked,
+  continued, read-only refused, write wrote with the file tool and the
+  shell, planted hooks and server inactive. Claude Desktop is now the one
+  supported client that cannot be a child.
 - **Linux keeps its presets.** Elsewhere than macOS neosian applies no common
   policy: each harness's own preset is the child's boundary, as in 2.20.0,
   the child inherits the server's environment, credentials included (a Pi

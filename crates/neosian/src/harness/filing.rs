@@ -98,7 +98,7 @@ fn existed(plan: &Checked, native: &str) -> Result<bool, String> {
             .collect(),
     };
     let scopes: Vec<String> = mounts.into_iter().map(|mount| mount.scope).collect();
-    let conversation = Naming::of_store(store.as_ref()).conversation(plan.agent.name(), native);
+    let conversation = Naming::of_store(store.as_ref()).conversation(plan.agent.kind(), native);
     // A store that cannot be read is an error here, not a session that existed.
     link::last_turn(store.as_ref(), &conversation)?;
     Ok(link::existed(&store, &scopes, &conversation))

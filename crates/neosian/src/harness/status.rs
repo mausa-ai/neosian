@@ -30,7 +30,7 @@ pub fn check(
     agent: Agent,
     program: &Path,
     dir: &Path,
-    launch: &Launch,
+    (launch, child_home): (&Launch, Option<&Path>),
     model: Option<&str>,
 ) -> Option<Status> {
     let words = signin::command(agent)?;
@@ -38,6 +38,11 @@ pub fn check(
     launch.strip(&mut command);
     if agent == Agent::Agy {
         command.env(super::agy::UPDATE_OFF, "1");
+    }
+    // Muse is asked with the child's own configuration home (X6b).
+    if agent == Agent::Muse {
+        command.env(super::muse::UPDATE_OFF, "1");
+        command.envs(child_home.map(|home| ("XDG_CONFIG_HOME", home)));
     }
     if agent == Agent::Pi {
         let Some(model) = model else {

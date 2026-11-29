@@ -30,11 +30,13 @@ const ENV: [(&str, &str); 3] = [
 ];
 
 fn shown(path: &Path) -> Result<String, Unplanned> {
-    path.to_str().map(str::to_string).ok_or(Unplanned::VibeHome)
+    path.to_str()
+        .map(str::to_string)
+        .ok_or(Unplanned::ChildHome)
 }
 
 pub fn plan(request: &Request) -> Result<Plan, Unplanned> {
-    let home = request.child_home.ok_or(Unplanned::VibeHome)?;
+    let home = request.child_home.ok_or(Unplanned::ChildHome)?;
     let mut argv: Vec<String> = ["vibe", "-p", "--output", "streaming", "--workdir"]
         .map(String::from)
         .to_vec();
@@ -105,55 +107,6 @@ pub fn read(event: &Map<String, Value>) -> Vec<Event> {
         _ => {}
     }
     events
-}
-
-/// A Vibe child's private home: `neosian-harness-<server>-vibe-<child>` in
-/// the temporary directory, mode 0700, holding the child marker so that a
-/// later server sweeps it if this one is killed; made at the child's first
-/// turn and removed when the child is forgotten. It is not in neosian's
-/// home, which no child may write.
-#[cfg(unix)]
-pub fn home(child: &str) -> std::path::PathBuf {
-    let name = format!("neosian-harness-{}-vibe-{child}", std::process::id());
-    std::env::temp_dir().join(name)
-}
-
-/// The child's private home made new, its canonical path returned.
-#[cfg(unix)]
-pub fn make(child: &str) -> std::io::Result<std::path::PathBuf> {
-    use std::os::unix::fs::DirBuilderExt;
-    let dir = home(child);
-    forget(child);
-    std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
-    std::fs::write(dir.join(super::MARKER), "")?;
-    dir.canonicalize()
-}
-
-/// The child's private home removed, when it is one neosian made. Vibe
-/// unpacks its plugins into read-only directories (seen live), so each
-/// directory is made writable before it is emptied; a link is removed, never
-/// followed.
-#[cfg(unix)]
-pub fn forget(child: &str) {
-    let dir = home(child);
-    let ours = dir.symlink_metadata().is_ok_and(|m| m.is_dir());
-    if ours && dir.join(super::MARKER).is_file() {
-        remove(&dir);
-    }
-}
-
-#[cfg(unix)]
-fn remove(dir: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
-    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let path = entry.path();
-        match entry.file_type() {
-            Ok(kind) if kind.is_dir() => remove(&path),
-            _ => drop(std::fs::remove_file(&path)),
-        }
-    }
-    let _ = std::fs::remove_dir(dir);
 }
 
 #[cfg(test)]

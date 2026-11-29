@@ -19,7 +19,7 @@ use super::render::Child;
 use super::signin::{self, Status};
 use super::text::say;
 use super::turn::{Announce, Turn};
-use super::{opencode, probe, status};
+use super::{opencode, probe, ready, status};
 use crate::memory::dispatch::{Memory, Outcome};
 
 /// How long `start` and `send` wait for a new session's ID.
@@ -39,7 +39,7 @@ fn announce(memory: &Memory, naming: &Naming, agent: Agent) -> Announce {
     let scopes: Vec<String> = memory.mounts.iter().map(|m| m.scope.clone()).collect();
     let naming = naming.clone();
     Box::new(move |native: &str| {
-        let conversation = naming.conversation(agent.name(), native);
+        let conversation = naming.conversation(agent.kind(), native);
         link::existed(&store, &scopes, &conversation)
     })
 }
@@ -65,53 +65,6 @@ fn store(registry: &Registry, memory: &Memory) -> Vec<String> {
         ]);
     }
     flags
-}
-
-/// The file of the Pi session the child continues, found as the watcher
-/// will find it.
-fn pi_file(session: &str, directory: &std::path::Path) -> Result<(), String> {
-    use super::sandbox::pi;
-    let home = adapter::home().and_then(|home| home.canonicalize().ok());
-    let home = home.ok_or_else(|| say("sandbox_home", &[]))?;
-    let var = |name: &str| std::env::var_os(name);
-    let dir = pi::session_dir(&home, &var, session)?;
-    pi::session_file(&dir, session, directory).map(drop)
-}
-
-/// A Cursor child continues only a chat that is still Cursor's own (X5d),
-/// and starts only in a workspace Cursor already trusts: the policy keeps
-/// Cursor's trust marker unwritable, so `--trust` could not record it (X5b).
-fn cursor_ready(child: &Child) -> Result<(), String> {
-    let home = adapter::home().and_then(|home| home.canonicalize().ok());
-    let home = home.ok_or_else(|| say("sandbox_home", &[]))?;
-    let var = |name: &str| std::env::var_os(name);
-    if let Some(chat) = &child.session {
-        super::sandbox::cursor::chat_ready(&home, &var, &child.directory, chat)?;
-    }
-    if !super::sandbox::cursor::trusted(&home, &var, &child.directory) {
-        let shown = child.directory.display().to_string();
-        return Err(say("cursor_untrusted", &[("directory", &shown)]));
-    }
-    Ok(())
-}
-
-/// A Vibe child's private home: made new at its first turn, kept after.
-fn vibe_home(child: &Child) -> Result<Option<std::path::PathBuf>, String> {
-    if child.agent != Agent::Vibe {
-        return Ok(None);
-    }
-    let made = if child.turns == 0 {
-        super::vibe::make(&child.id)
-    } else {
-        super::vibe::home(&child.id).canonicalize()
-    };
-    let error = |e: std::io::Error| {
-        say(
-            "spawn_failed",
-            &[("agent", "vibe"), ("error", &e.to_string())],
-        )
-    };
-    made.map(Some).map_err(error)
 }
 
 /// One headless run of the child's harness with `prompt` on its stdin.
@@ -152,7 +105,7 @@ pub fn turn(
     let announced = matches!(child.agent, Agent::Cursor | Agent::Agy);
     let known = !announced || child.session.is_some();
     // A Vibe child's private home is made at its first turn (X6a).
-    let child_home = vibe_home(child).map_err(Outcome::fail)?;
+    let child_home = ready::home(child).map_err(Outcome::fail)?;
     let admitted = super::sandbox::admit(
         child.agent,
         child.mode,
@@ -177,13 +130,8 @@ pub fn turn(
     // sign-in it may need to write, but without the child's credentials.
     let mut notes = admitted.notes.clone();
     let model = child.model.as_deref();
-    match status::check(
-        child.agent,
-        &program,
-        &child.directory,
-        &admitted.launch,
-        model,
-    ) {
+    let launch = (&admitted.launch, child_home.as_deref());
+    match status::check(child.agent, &program, &child.directory, launch, model) {
         Some(Status::SignedOut) => return Err(Outcome::fail(signin::instruction(child.agent))),
         Some(Status::Invalid) => {
             let said = say("signin_invalid", &[("model", model.unwrap_or_default())]);
@@ -206,15 +154,15 @@ pub fn turn(
         // A continued Pi session is its exact file; checked here so `send`
         // refuses, and by the watcher again (X5a).
         if child.session.is_some() {
-            pi_file(&session, &child.directory).map_err(Outcome::fail)?;
+            ready::pi_file(&session, &child.directory).map_err(Outcome::fail)?;
         }
         notes.push(say("pi_no_mcp", &[]));
     }
     if child.agent == Agent::Cursor {
-        cursor_ready(child).map_err(Outcome::fail)?;
+        ready::cursor(child).map_err(Outcome::fail)?;
         notes.push(say("cursor_unverified", &[]));
     }
-    if matches!(child.agent, Agent::Vibe | Agent::Agy) {
+    if matches!(child.agent, Agent::Vibe | Agent::Agy | Agent::Muse) {
         notes.push(say("no_mcp", &[("agent", child.agent.name())]));
     }
     if child.agent == Agent::Codex {
@@ -249,7 +197,7 @@ pub fn turn(
     // turns that land during this one can be told apart.
     let before = match &child.session {
         Some(native) => {
-            let conversation = naming.conversation(child.agent.name(), native);
+            let conversation = naming.conversation(child.agent.kind(), native);
             link::last_turn_bounded(&memory.store, &conversation)
         }
         None => Ok(0),

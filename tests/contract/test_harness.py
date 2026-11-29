@@ -73,6 +73,7 @@ def test_the_tool_is_absent_unless_enabled(
         "cursor",
         "vibe",
         "agy",
+        "muse",
     ]
     assert properties["mode"]["default"] == "read-only"
     assert tool["inputSchema"]["required"] == ["command"]
@@ -173,7 +174,7 @@ def test_start_wait_send_stop_and_list(
     assert [child["child"] for child in listed["children"]] == ["h1"]
     assert listed["children"][0]["state"] == "finished"
     assert listed["available"] == ["opencode", "codex", "claude-code"]
-    assert listed["missing"] == ["pi", "cursor", "vibe", "agy"]
+    assert listed["missing"] == ["pi", "cursor", "vibe", "agy", "muse"]
     stopped = session.harness(command="stop", child="h1")
     assert stopped["state"] == "stopped"
     refused = session.call("harness", command="send", child="h1", prompt="third")
@@ -291,7 +292,7 @@ def test_a_missing_harness_names_the_available_ones(binary: Binary) -> None:
     )
     listed = session.harness(command="list")
     assert listed["available"] == ["opencode", "claude-code"]
-    assert listed["missing"] == ["codex", "pi", "cursor", "vibe", "agy"]
+    assert listed["missing"] == ["codex", "pi", "cursor", "vibe", "agy", "muse"]
     session.close()
 
 

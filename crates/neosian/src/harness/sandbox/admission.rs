@@ -22,7 +22,7 @@ pub(super) fn presets(
         Agent::Agy => return Err(say("agy_macos_only", &[])),
         _ => {}
     }
-    if !matches!(agent, Agent::Pi | Agent::Vibe) {
+    if !matches!(agent, Agent::Pi | Agent::Vibe | Agent::Muse) {
         return Ok(Launch::Presets { unset: Vec::new() });
     }
     let stores = store::check(selection, directory)?;
@@ -43,8 +43,8 @@ pub fn ready(
     directory: &Path,
     (private, child_home): (&Path, Option<&Path>),
 ) -> Result<Option<super::super::pi::Paths>, String> {
-    if agent == Agent::Vibe {
-        return vibe::validate(child_home, private).map(|_| None);
+    if let Some(kind) = super::super::home::kind(agent) {
+        return vibe::validate(kind, child_home, private).map(|_| None);
     }
     if !matches!(agent, Agent::Pi | Agent::Cursor) {
         return Ok(None);
