@@ -97,7 +97,7 @@ pub fn run(
     let native = payload["session_id"].as_str().unwrap_or("-").to_string();
     let prefix = selected.profile.conversation_prefix();
     let id = conversation_id(&prefix, &selected.installation_id, &args.agent, &native);
-    match process(args, selected, payload, reserve) {
+    match process(args, selected, payload, reserve, err) {
         Ok(mut envelope) => {
             super::landing::startup::answer(startup, &mut envelope, &args.agent, args.json, out)
                 .map(|()| 0)
@@ -127,6 +127,7 @@ fn process(
     selected: Resolved,
     payload: Payload,
     reserve: usize,
+    err: &mut dyn Write,
 ) -> Result<Envelope, Error> {
     let native = payload["session_id"].as_str().unwrap_or("");
     crate::conversation::ids::parse_conversation_id(native)?;
@@ -315,11 +316,13 @@ fn process(
         envelope.disposition = "capture_paused";
         return Ok(envelope);
     }
-    let Some(record) = record else {
+    // Antigravity stages every tool call; its Stop filters what it files.
+    let agy = args.agent == "agy";
+    if record.is_none() && !agy {
         envelope.disposition = "excluded";
         return Ok(envelope);
-    };
-    if old.is_none() {
+    }
+    if old.is_none() && record.is_some() {
         crate::store::fileio::atomic_write(&guard, &fingerprint, true)?;
     }
     let scope = history_scope.expect("validated capture requires history");
@@ -341,7 +344,14 @@ fn process(
         guard: Some(guard),
     };
     // At its close the span's guard goes with its pause-fence marker.
-    let landed = super::land::land(&settings, &spool, &id, &envelope.actor, &event, &record)?;
+    let landed = match &record {
+        _ if agy => {
+            let call = (id.as_str(), &envelope.actor, event.as_str(), &payload);
+            super::readers::agy::land(&settings, &spool, call, Some(&policy), err)?
+        }
+        Some(record) => super::land::land(&settings, &spool, &id, &envelope.actor, &event, record)?,
+        None => unreachable!("an excluded record returned above"),
+    };
     super::landing::start::profile(&spool_dir, &id, &event, landed.lander);
     envelope.disposition = landed.disposition;
     envelope.conversation_id = landed.conversation_id;

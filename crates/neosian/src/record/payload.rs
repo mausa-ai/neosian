@@ -3,7 +3,8 @@
 //! record of each hook call, never the payload; what the store gets is the
 //! messages a Conversation would have written, in provider order, so the
 //! audit view, the projector, recall and reflection work on a foreign
-//! session unchanged. Transcript files are never read.
+//! session unchanged. Transcript files are never read here; Antigravity's
+//! turn is completed from its own transcript by `readers::agy`.
 
 use serde_json::{Map, Value, json};
 
@@ -33,6 +34,8 @@ pub fn parse_payload(text: &str, agent: &str) -> Result<Payload, String> {
     };
     if agent == "cursor" {
         raw = cursor_payload(raw);
+    } else if agent == "agy" {
+        raw = super::readers::agy::payload(raw);
     } else if agent == "claude-code" && raw.get("cursor_version").is_some_and(Value::is_string) {
         // Cursor imports Claude hooks too; only its native recorder owns a span.
         let session = raw.get("conversation_id").cloned().unwrap_or(Value::Null);

@@ -73,7 +73,7 @@ pub fn entry(client: &str, argv: &[String], credentials: &[String]) -> Value {
     if client == "opencode" {
         return json!({"type": "local", "command": argv, "enabled": true});
     }
-    if super::owned::memory_only(client) {
+    if super::owned::direct(client) {
         return super::owned::entry(client, argv);
     }
     let mut entry = json!({"command": argv[0], "args": argv[1..]});
@@ -112,7 +112,7 @@ fn perform(
     }
     let entry = entry(&target.client, &argv, &settings.credentials);
     files::evidence(target)?;
-    if super::owned::memory_only(&target.client) {
+    if super::owned::direct(&target.client) {
         return super::owned::install(target, context, settings, &entry, write);
     }
     let key = super::write_key::write_key(target, context)?;

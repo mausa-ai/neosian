@@ -1,0 +1,31 @@
+{
+  "SessionStart": [
+    {
+      "type": "command",
+      "command": "__NEOSIAN_RECORD_COMMAND__"
+    }
+  ],
+  "PreInvocation": [
+    {
+      "type": "command",
+      "command": "__NEOSIAN_RECORD_COMMAND__"
+    }
+  ],
+  "PostToolUse": [
+    {
+      "matcher": "*",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "__NEOSIAN_RECORD_COMMAND__"
+        }
+      ]
+    }
+  ],
+  "Stop": [
+    {
+      "type": "command",
+      "command": "__NEOSIAN_RECORD_COMMAND__"
+    }
+  ]
+}

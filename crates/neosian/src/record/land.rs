@@ -57,7 +57,7 @@ pub struct Landed {
     pub lander: bool,
 }
 
-fn only(disposition: &'static str) -> Landed {
+pub(super) fn only(disposition: &'static str) -> Landed {
     Landed {
         disposition,
         conversation_id: None,
@@ -221,6 +221,13 @@ fn inline(settings: &Settings, queue: &Queue, id: &str, n: u64) -> Result<bool, 
     }
     let file = Queue::part(&queue.pending_dir(id), n, "jsonl");
     Ok(fs::metadata(file)?.len() <= INLINE_BYTES && queue.pending(id)? == [n])
+}
+
+/// The open span dropped without a turn, as an empty span is (a client
+/// reader's turn that did not verify).
+pub(super) fn discard(settings: &Settings, spool: &Spool, id: &str) -> io::Result<()> {
+    spool.clear(id)?;
+    closed(settings, id)
 }
 
 /// The span closed: a profile's pause-fence turn marker goes, then its

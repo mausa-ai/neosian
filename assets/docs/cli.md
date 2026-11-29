@@ -156,8 +156,11 @@ keeps each registered command line word for word and changes only what the
 release owns and needs to change. A hook group that already carries the
 neosian command stays as it is, with any hooks or settings you added to it; a
 missing hook event gains a new group, and an event the release no longer uses
-loses only the neosian hook. An MCP entry gains members it lacks, except
-OpenCode's `enabled`, which is never added, and keeps every value it has. The
+loses only the neosian hook. Antigravity's named hook `neosian` gains an event
+it lacks, with its own command, and keeps every other member, `"enabled":
+false` included. An MCP entry gains members it lacks, except OpenCode's
+`enabled` and Antigravity's `disabled`, which are never added, and keeps every
+value it has. The
 OpenCode and Pi adapters, the Codex skill and the Claude Code plugin are
 replaced when their bytes differ; a managed skill you deleted while its receipt
 still says enabled is installed again, so use `--codex-skills off` to keep it

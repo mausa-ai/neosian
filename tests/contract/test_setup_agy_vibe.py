@@ -62,13 +62,18 @@ def test_a_dry_run_changes_nothing_and_an_install_keeps_everything_else(
 
     preview = setup(machine, client, level)
     assert preview.returncode == 0, preview.stdout + preview.stderr
-    assert "not yet available for " + LABELS[client] in preview.stdout
+    # Antigravity records since A1b (test_record_agy.py); Vibe not yet.
+    recording = "not yet available for " + LABELS[client] in preview.stdout
+    assert recording == (client == "vibe")
     assert homes(machine) == before
 
     first = setup(machine, client, level, "--write", "--json")
     assert first.returncode == 0, first.stdout + first.stderr
     row = json.loads(first.stdout)["clients"][0]
-    assert row["hooks"] is None and row["recording"] == "not_yet_available"
+    if client == "vibe":
+        assert row["hooks"] is None and row["recording"] == "not_yet_available"
+    else:
+        assert row["hooks"]["applied"] is True and "recording" not in row
     assert row["mcp"]["applied"] is True
     entry = machine.entry(client, level)
     assert entry["args"][:3] == ["mcp", "--root", str(machine.binary.home)]
@@ -356,8 +361,9 @@ def test_status_and_the_check_report_memory_without_recording(binary: Binary) ->
     for client in CLIENTS:
         assert found[client]["mcp_registered"] is True
         assert found[client]["level"] == "user"
-        assert found[client]["recording"] == "not_yet_available"
         assert found[client]["registrations"]["mcp"]["executable"]["matches_selected"]
+    assert found["vibe"]["recording"] == "not_yet_available"
+    assert found["agy"]["hooks_present"] is True and "recording" not in found["agy"]
     check = machine.run("setup", "--check", "--client", "agy", "--client", "vibe")
     assert check.returncode == 0, check.stdout + check.stderr
     assert "hooks not yet available for this client" in check.stdout

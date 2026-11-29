@@ -8,6 +8,7 @@ use super::{
     agy,
     context::Context,
     files::{self, Failure},
+    hooks, mcp,
     naming::NEW,
     receipt,
     settings::Settings,
@@ -21,8 +22,34 @@ pub const CLIENTS: [&str; 2] = ["agy", "vibe"];
 /// How setup, status and the check say that recording is not installed.
 pub const RECORDING: &str = "not_yet_available";
 
-pub fn memory_only(client: &str) -> bool {
+/// Whether neosian edits this client's registration file directly.
+pub fn direct(client: &str) -> bool {
     CLIENTS.contains(&client)
+}
+
+/// Whether this release installs memory alone for this client: Mistral Vibe
+/// until its recording is built (Antigravity records since A1b).
+pub fn memory_only(client: &str) -> bool {
+    client == "vibe"
+}
+
+/// Run one install's writes; when one fails, put back what they wrote,
+/// unless a caller records them and puts them back itself (setup's halves).
+pub fn atomically(work: impl FnOnce() -> Result<(), Failure>) -> Result<(), Failure> {
+    if files::recording() {
+        return work();
+    }
+    let (result, record) = files::recorded(work);
+    if let Err(mut failure) = result {
+        let notes = super::refresh_write::restore(&record, &[]);
+        failure.message = if notes.is_empty() {
+            format!("{}; nothing this run wrote was kept", failure.message)
+        } else {
+            format!("{}; {}", failure.message, notes.join("; "))
+        };
+        return Err(failure);
+    }
+    Ok(())
 }
 
 pub fn label(client: &str) -> &'static str {
@@ -176,7 +203,7 @@ pub fn install(
     let created = write && !target.path.exists();
     if write {
         let pointer = targets::pointer(target, NEW);
-        let (result, record) = files::recorded(|| {
+        atomically(|| {
             if prior.as_deref() != Some(text.as_str()) {
                 files::write_text(&target.path, &text)?;
             }
@@ -184,16 +211,7 @@ pub fn install(
                 files::write_text(path, text)?;
             }
             receipt::record(&target.client, context, &target.path, &pointer, entry)
-        });
-        if let Err(mut failure) = result {
-            let notes = super::refresh_write::restore(&record, &[]);
-            failure.message = if notes.is_empty() {
-                format!("{}; nothing this run wrote was kept", failure.message)
-            } else {
-                format!("{}; {}", failure.message, notes.join("; "))
-            };
-            return Err(failure);
-        }
+        })?;
     }
     Ok(
         json!({"success": true, "client": target.client, "label": target.label, "level": target.level,
@@ -201,4 +219,61 @@ pub fn install(
         "displaced": displaced.map(|(path, _)| path), "mcp_shadowed_by": shadowed,
         "written": write, "created": created, "apply": null, "note": note(target, shadowed.as_ref())}),
     )
+}
+
+/// Setup's halves for a client whose files neosian edits itself: both are
+/// checked before either is written, and when the second fails the first is
+/// put back too. `None` for the hooks of a client that records nothing yet.
+pub fn pair(
+    target: &Target,
+    hook: &Target,
+    context: &Context,
+    settings: &Settings,
+    write: bool,
+) -> (Value, Option<Value>) {
+    let records = !memory_only(&target.client);
+    let check = |write: bool| {
+        let mcp = mcp::install(target, context, settings, write);
+        let go = records && (!write || mcp["success"] == true);
+        (
+            mcp,
+            go.then(|| hooks::install(hook, context, settings, write)),
+        )
+    };
+    let (mcp, hooks) = check(false);
+    let ready = mcp["success"] == true && hooks.as_ref().is_none_or(|h| h["success"] == true);
+    if !write || !ready {
+        return (mcp, hooks);
+    }
+    let ((mcp, hooks), record) = files::recorded(|| check(true));
+    let failed = [Some(&mcp), hooks.as_ref()]
+        .into_iter()
+        .flatten()
+        .find(|half| half["success"] != true)
+        .map(|half| {
+            half["error"]
+                .as_str()
+                .unwrap_or("a write failed")
+                .to_owned()
+        });
+    let Some(error) = failed else {
+        return (mcp, hooks);
+    };
+    let notes = super::refresh_write::restore(&record, &[]);
+    let kept = if notes.is_empty() {
+        "nothing this run wrote was kept".into()
+    } else {
+        notes.join("; ")
+    };
+    let undone = |mut half: Value| {
+        let own = half["error"].as_str().map(str::to_owned);
+        half["error"] = json!(match own {
+            Some(own) => format!("{own}; {kept}"),
+            None => format!("put back because the other half failed ({error}); {kept}"),
+        });
+        half["success"] = json!(false);
+        half["written"] = json!(false);
+        half
+    };
+    (undone(mcp), hooks.map(undone))
 }

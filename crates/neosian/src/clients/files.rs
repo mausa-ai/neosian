@@ -134,7 +134,7 @@ pub fn recorded<T>(work: impl FnOnce() -> T) -> (T, Record) {
     (result, record.unwrap_or_default())
 }
 
-fn recording() -> bool {
+pub(super) fn recording() -> bool {
     RECORD.with(|record| record.borrow().is_some())
 }
 

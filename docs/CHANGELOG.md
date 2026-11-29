@@ -515,6 +515,35 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   `mcp get`, `mcp list` and the turn are separate processes, so a
   registration changed between them is not seen.
 
+### Antigravity CLI records its sessions
+
+- **One owned hook group.** `neosian setup --client agy --write` and
+  `neosian record install --client agy` add a named hook `neosian` to
+  `~/.gemini/config/hooks.json` (`.agents/hooks.json` at the project level)
+  for `SessionStart`, `PreInvocation`, `PostToolUse` and `Stop`, beside every
+  other named hook. Setup checks both halves before writing either and puts
+  the registration back when the hooks fail. Another program's `neosian`
+  hook, another hook already running `neosian record` and a malformed file
+  are refused; a user install moves the group out of this directory's project
+  file; the refresh adds a missing event and keeps `"enabled": false`;
+  `status` and `setup --check` report the hooks.
+- **A turn per completed generation.** The session is recorded as
+  `agy:<conversation id>` in the project of the payload's `cwd`. The first
+  `PreInvocation` of a generation files the prompt once; `PostToolUse` stages
+  each call; a `Stop` that ends the turn reads this session's own
+  `transcript_full.jsonl` back from its end to the turn's user step (at most
+  16 MiB, no link followed, only the canonical path) and files each call with
+  its real output, then the final answer, through the ordinary recorder
+  (consent, filters, pause, destination, keep limit, queue, lander), all
+  checked before the transcript is opened. A turn that does not verify
+  records nothing and says why on stderr; nothing of it reaches the next
+  turn. `SessionStart` answers with the startup context as an `injectSteps`
+  system message.
+- **Known.** Work after another `Stop` hook continues a turn is not recorded;
+  denied calls without a result step and `PreToolUse` are not recorded.
+  Every case replays agy 1.5.15's captured payloads against a literal
+  transcript; no live recorded walkthrough has run.
+
 ### Antigravity CLI and Mistral Vibe register their memory
 
 - **Two more clients, memory first.** `neosian setup`, `mcp install`,
@@ -523,8 +552,9 @@ On macOS on Apple silicon with 16 GB, PostgreSQL 17 in a local container.
   measured 3.1.5) at the user and the project level. Setup finds a client by
   its configuration directory (`~/.gemini/config`; `$VIBE_HOME` or
   `~/.vibe`), never by an executable on PATH, and `--at agy=DIR` or
-  `--at vibe=DIR` names another. Recording and session-start context are not
-  installed yet, and setup, status and the check say so.
+  `--at vibe=DIR` names another. Vibe's recording and session-start context
+  are not installed yet, and setup, status and the check say so (Antigravity's
+  are above).
 - **One owned entry in each native file.** Antigravity gets
   `mcpServers.neosian` with `command`, `args` and `disabled: false` in
   `mcp_config.json`; Vibe gets one `[[mcp_servers]]` element named `neosian`

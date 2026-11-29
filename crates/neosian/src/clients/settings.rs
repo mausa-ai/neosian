@@ -139,12 +139,12 @@ pub fn support(client: &str) -> serde_json::Value {
     let context = match client {
         "opencode" => "mcp_instructions",
         "pi" => "system_prompt_section",
-        "claude-desktop" | "agy" | "vibe" => "client_dependent_mcp_instructions",
+        "claude-desktop" | "vibe" => "client_dependent_mcp_instructions",
         _ => "session_start_hook",
     };
     let capture = match client {
         "cursor" => "interactive_only",
-        "claude-desktop" | "agy" | "vibe" => "unavailable",
+        "claude-desktop" | "vibe" => "unavailable",
         _ => "hook_payloads",
     };
     serde_json::json!({"memory":"local_stdio_bridge","context":context,

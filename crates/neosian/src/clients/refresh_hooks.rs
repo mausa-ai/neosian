@@ -90,6 +90,9 @@ pub fn hooks(client: &str, context: &Context, pending: Option<&Part>) -> Option<
         return Some(part.left_alone(reason));
     }
     part.executable = Some(argv[0].clone());
+    if client == "agy" {
+        return Some(super::agy_hooks::refresh(part, target, argv));
+    }
     if target.plugin {
         let text = hooks::adapter(client, argv);
         return Some(match std::fs::read_to_string(&target.path) {

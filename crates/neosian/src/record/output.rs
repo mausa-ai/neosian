@@ -92,6 +92,11 @@ pub fn respond(
             let answer = json!({"additional_context": context});
             return writeln!(out, "{}", dumps_spaced(&answer, true, false));
         }
+        if agent == "agy" {
+            // Antigravity 1.5.15 injected this step into the model's context live.
+            let answer = json!({"injectSteps": [{"systemMessage": {"systemMessage": context}}]});
+            return writeln!(out, "{}", dumps_spaced(&answer, true, false));
+        }
         let shown = if agent == "muse-code" {
             cut_bytes(context, MUSE_STDOUT_BYTES)
         } else {
@@ -99,7 +104,9 @@ pub fn respond(
         };
         return writeln!(out, "{shown}");
     }
-    if (envelope.event == STOP_EVENT && JSON_STOP_AGENTS.contains(&agent)) || agent == "cursor" {
+    if (envelope.event == STOP_EVENT && JSON_STOP_AGENTS.contains(&agent))
+        || matches!(agent, "cursor" | "agy")
+    {
         writeln!(out, "{{}}")?; // the client wants a JSON decision; this is none
     }
     Ok(())

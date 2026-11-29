@@ -123,10 +123,13 @@ fn install_pair(args: &Setup, context: &Context, client: &str) -> Value {
             "mcp": grammar(incompatible.unwrap_or_else(|| message.clone())), "hooks": grammar(message)});
         }
     };
-    if owned::memory_only(client) {
-        let mcp = applied(mcp::install(&target, context, &settings, args.write));
-        let mut row = json!({"client": client, "label": target.label, "mcp": mcp,
-            "hooks": null, "recording": owned::RECORDING});
+    if owned::direct(client) {
+        let (mcp, hooks) = owned::pair(&target, &hook, context, &settings, args.write);
+        let mut row = json!({"client": client, "label": target.label, "mcp": applied(mcp),
+            "hooks": hooks.map(applied)});
+        if owned::memory_only(client) {
+            row["recording"] = json!(owned::RECORDING);
+        }
         if let Some(profile) = settings.profile {
             row["profile"] = profile;
             row["profile_support"] = settings::support(client);

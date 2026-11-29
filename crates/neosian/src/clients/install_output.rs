@@ -13,7 +13,8 @@ fn note(target: &Target, record: bool) -> String {
         ("pi", true) => format!("{level} level: Pi's session extension (Pi 1.0.1 or later)"),
         ("muse-code", _) if !user => "project level: trusted Muse workspace".into(),
         ("pi", false) if !user => "project level: trusted Pi workspace".into(),
-        ("agy", _) if !user => "project level: this workspace's .agents/mcp_config.json".into(),
+        ("agy", true) if !user => "project level: this workspace's .agents/hooks.json".into(),
+        ("agy", false) if !user => "project level: this workspace's .agents/mcp_config.json".into(),
         ("vibe", _) if !user => {
             "project level: this folder's .vibe/config.toml, read only once Vibe trusts the folder"
                 .into()
@@ -166,6 +167,9 @@ pub fn render(
         if record {
             if let Some(plugin) = payload["plugin"].as_str() {
                 write!(out, "{plugin}")?;
+            } else if target.client == "agy" {
+                let named = json!({super::agy_hooks::NAME: payload["hooks"]});
+                write!(out, "{}", files::pretty(&named))?;
             } else {
                 write!(
                     out,

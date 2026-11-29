@@ -46,6 +46,11 @@ pub const HINT: &str = "the record never blocks the agent — fix the cause and 
                         the whole span (the spool keeps it)";
 const CURSOR_HINT: &str = "hint: Cursor has no unambiguous project; using /user. Set --project, \
                            --scope or --mount to select one.";
+const AGY_HINT: &str = "hint: Antigravity named no absolute working directory; using /user. Set \
+                        --project, --scope or --mount to select one.";
+/// The clients whose hook runs outside the session's directory: the
+/// project comes from the payload.
+const PAYLOAD_PROJECT: [&str; 2] = ["cursor", "agy"];
 
 /// Record a foreign agent's session from its hooks: one payload on stdin per call.
 #[derive(Args)]
@@ -112,7 +117,7 @@ pub fn run(args: &Record, out: &mut impl Write, err: &mut impl Write) -> io::Res
     let json = args.json;
     let cwd = env::current_dir()?;
     let layout = layout_of(args.project.as_deref(), &cwd);
-    if args.agent != "cursor"
+    if !PAYLOAD_PROJECT.contains(&args.agent.as_str())
         || args.project.is_some()
         || args.profile.is_some()
         || env::var_os("NEOSIAN_PROFILE").is_some_and(|v| !v.is_empty())
@@ -174,8 +179,12 @@ pub fn run(args: &Record, out: &mut impl Write, err: &mut impl Write) -> io::Res
         Err(message) => return failed(&message, Some(HINT), json, out, err),
     };
     let mut project_dir = layout.clone();
-    if args.agent == "cursor" && args.project.is_none() {
-        let project = cursor_project(&payload);
+    if PAYLOAD_PROJECT.contains(&args.agent.as_str()) && args.project.is_none() {
+        let project = if args.agent == "agy" {
+            super::readers::agy::project(&payload)
+        } else {
+            cursor_project(&payload)
+        };
         project_dir = project.clone();
         match crate::profile::resolve::selected(args.profile.as_deref(), &project) {
             Ok(Some(selected)) => {
@@ -200,7 +209,12 @@ pub fn run(args: &Record, out: &mut impl Write, err: &mut impl Write) -> io::Res
             && args.mount.is_empty()
             && named.is_none()
         {
-            writeln!(err, "{CURSOR_HINT}")?;
+            let hint = if args.agent == "agy" {
+                AGY_HINT
+            } else {
+                CURSOR_HINT
+            };
+            writeln!(err, "{hint}")?;
         }
     }
     let settings = Settings {
@@ -340,14 +354,20 @@ fn record_payload(
         let spool = Spool::new(&settings.spool);
         let landed = {
             let _held = spool.lock(session_id)?;
-            land(
-                settings,
-                &spool,
-                session_id,
-                &envelope.actor,
-                event,
-                &record,
-            )?
+            if settings.agent == "agy" {
+                let actor = &envelope.actor;
+                let agy = (session_id, actor, event, payload);
+                super::readers::agy::land(settings, &spool, agy, None, err)?
+            } else {
+                land(
+                    settings,
+                    &spool,
+                    session_id,
+                    &envelope.actor,
+                    event,
+                    &record,
+                )?
+            }
         };
         super::landing::start::direct(settings, session_id, event, landed.lander);
         envelope.disposition = landed.disposition;

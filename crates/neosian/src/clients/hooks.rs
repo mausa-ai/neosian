@@ -92,6 +92,9 @@ pub fn installed(target: &Target) -> Option<Vec<String>> {
     if super::owned::memory_only(&target.client) {
         return None;
     }
+    if target.client == "agy" {
+        return super::agy_hooks::installed(target);
+    }
     if target.plugin {
         let text = fs::read_to_string(&target.path).ok()?;
         let found = PLUGIN.find(&text).ok()??;
@@ -245,6 +248,10 @@ pub fn install(target: &Target, context: &Context, settings: &Settings, write: b
     }
     if target.client == "muse-code" {
         return super::muse::install(target, context, settings, &command, write);
+    }
+    if target.client == "agy" {
+        return super::agy_hooks::install(target, context, &command, write)
+            .unwrap_or_else(|e| e.payload(target));
     }
     perform(target, context, &argv, &command, write).unwrap_or_else(|e| e.payload(target))
 }

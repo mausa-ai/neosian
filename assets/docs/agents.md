@@ -37,7 +37,7 @@ Setup registers the executable running it, or the binary named by
 `--binary PATH`. The binary also provides the standalone `record
 install` and `mcp install` forms below. MCP installation also supports
 Claude Desktop, which has no recording hooks. Setup registers memory alone
-for Antigravity CLI and Mistral Vibe; their recording is not available yet.
+for Mistral Vibe; its recording is not available yet.
 
 ```bash
 neosian setup --write                                             # select clients, once per machine
@@ -1173,7 +1173,9 @@ References: Pi's [configuration](https://pi.dev/docs/latest/configuration),
 ## Antigravity CLI
 
 `neosian setup --client agy --write` registers neosian's memory with the
-Antigravity CLI (`agy`, measured version 1.5.15). The user registration is
+Antigravity CLI (`agy`, measured version 1.5.15) and installs its recording
+hooks; both halves are checked before either is written, and when the second
+fails the first is put back. The user registration is
 `mcpServers.neosian` in `~/.gemini/config/mcp_config.json`, with `command`,
 `args` and `disabled: false`; `--level project` writes the workspace's
 `.agents/mcp_config.json`. Setup detects the client by the
@@ -1195,18 +1197,70 @@ keep the command line word for word and never add `disabled`. A fresh
 entry has no move to undo: `setup --undo-rename` says the client stays on
 `neosian`.
 
-Recording and session-start context are not installed yet. Setup, status
-and `setup --check` say so, and the server's instructions carry the memory
-index and the startup blocks. Antigravity loads MCP tools lazily through
-`call_mcp_tool`, or as `mcp_neosian_<tool>` when a tool is eager; approval
-follows your permission rules (`mcp(neosian/<tool>)`). Credential-backed
-registrations (`--url`, Postgres, a profile whose credential is an
-environment variable) are refused, because Antigravity's documentation does
-not say that an MCP server receives its environment. `agy mcp list` shows
-the entry.
+The hooks are one named hook, `neosian`, in `~/.gemini/config/hooks.json`
+(`.agents/hooks.json` with `--level project`): `SessionStart`,
+`PreInvocation`, `PostToolUse` for every tool and `Stop`, each running the
+same `neosian record --agent agy` line. Every other named hook keeps its
+place and members. The group is neosian's by the receipt or because every
+command in it is a `neosian record` line; another program's hook named
+`neosian`, another hook already running `neosian record`, and a file that is
+not a JSON object are refused before anything is written. One level per
+client: a user install moves the group out of this directory's project
+file, and a project install beside the user group is refused. The refresh
+adds an event the group lacks, with the registered command word for word,
+and keeps everything else, `"enabled": false` included.
 
-How this is known: contracts with literal configuration files and a
-stand-in update. No live Antigravity walkthrough has run yet.
+A session is recorded turn by turn as `agy:<conversation id>`. Antigravity
+runs a hook in its configuration directory, so the project comes from the
+payload's absolute `cwd` (else its one workspace, else `/user` alone). The
+first `PreInvocation` of a generation (`invocationNum` 0) opens the turn
+with `lastUserInput`; its `initialNumSteps` identifies the generation, so a
+repeated callback opens nothing and the same text in a later turn is a new
+turn. `PostToolUse` stages the call's id, name, arguments, step and error.
+Its output and the final answer are not in any payload, so a `Stop` that
+ends the turn (`NO_TOOL_CALL`, `fullyIdle`, no continuation, no error) reads
+them from this session's own transcript,
+`~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl`,
+and only that path: the payload's `transcriptPath` must name it, no
+component below the home may be a symbolic link, and the file must have one
+link. The read goes back from the end of the file to this turn's user step,
+at most 16 MiB, never through the rest of the history. The user step must
+hold the turn's prompt; each staged call takes the text of its `GENERIC`
+result step whole, failed calls with their error first; injected system
+steps are passed over; the answer is the turn's last completed
+`PLANNER_RESPONSE`. The calls and then the answer are filed through the
+ordinary recorder: profile consent, capture filters and pause, the
+destination, the keep limit, the queue and the lander all apply, and all of
+them are checked before the transcript is opened.
+
+A turn that does not verify records nothing, and the hook says why on
+stderr ("this Antigravity turn is not recorded: ..."): a cancelled, failed
+or budget-ended turn; a turn another `Stop` hook continued (the work after
+the first stop is not recorded); a transcript elsewhere, linked, missing or
+past the bound; a result step without its call or a call without its
+result; a step type not seen in 1.5.15; a turn with no completed answer. An
+earlier turn that never reached its stop is dropped when the next one
+begins. Not recorded at all: `PreToolUse` and `PostInvocation`, denied tool
+calls that leave no result step, Antigravity's SQLite store and every other
+artifact.
+
+`SessionStart` (a new conversation only) answers with the memory index, the
+pending note and "where we left off" as
+`{"injectSteps": [{"systemMessage": {"systemMessage": "..."}}]}`, within the
+10,000-character budget; Antigravity 1.5.15 delivered such a step to the
+model live. A resumed conversation keeps the step it received at its start.
+Other callbacks answer `{}`. The server's instructions still carry the
+startup blocks. Antigravity loads MCP tools lazily through `call_mcp_tool`,
+or as `mcp_neosian_<tool>` when a tool is eager; approval follows your
+permission rules (`mcp(neosian/<tool>)`). Credential-backed registrations
+(`--url`, Postgres, a profile whose credential is an environment variable)
+are refused, because Antigravity's documentation does not say that an MCP
+server receives its environment. `agy mcp list` shows the entry.
+
+How this is known: the hook payloads, the transcript format and the
+injected step were captured from agy 1.5.15 and are replayed through the
+binary in the contracts, with literal configuration files and a stand-in
+update. No live Antigravity walkthrough of recording has run yet.
 
 ## Mistral Vibe
 
@@ -1263,7 +1317,7 @@ two project directories, each session in its own `proj:` scope.
 | Cursor | ✓ user MCP, credential names forwarded | ✓ interactive CLI 2026.09.10-fd3934a; `--print` lacks full recording; MCP rounds through `afterMCPExecution` | ✓ one user registration, payload workspace roots | ✓ `sessionStart`, JSON `additional_context` |
 | Muse Code | ✓ user settings or shared project `.mcp.json` | ✓ walkthrough green 2026-09-22 (`muse exec`, 1.3.0); headless `muse exec` can stall on a shell approval no one can give, so a handoff leg says "no shell commands" | ✓ two projects, one user registration; authenticated managed hooks and MCP on the state process | ✓ `SessionStart`, plain stdout; prior turn recalled over MCP; continued and handed off for real 2026-10-03 (1.4.2) |
 | Pi | ✓ native MCP, direct tools (1.0.1) | ✓ print-mode walkthrough green 2026-10-03; extension commits at final settlement | ✓ two projects through one user registration and the state process; `PI_CODING_AGENT_DIR` honored | ✓ named system section, startup and compaction; Claude Code → Pi → Claude Code → Pi with all continuation links verified |
-| Antigravity CLI | contract only: `mcpServers.neosian` in `~/.gemini/config/mcp_config.json` or `.agents/mcp_config.json` (1.5.15) | not yet | contract only: one user registration; no live walkthrough yet | not yet; the server's instructions carry the startup blocks |
+| Antigravity CLI | contract only: `mcpServers.neosian` in `~/.gemini/config/mcp_config.json` or `.agents/mcp_config.json` (1.5.15) | contract only: one `neosian` hook group plus this turn's transcript window, replayed 1.5.15 captures; no live walkthrough yet | contract only: one user registration, the project from the payload's `cwd`; no live walkthrough yet | contract only: `SessionStart` `injectSteps` (delivery seen live in 1.5.15 with another hook) |
 | Mistral Vibe | contract only: a `[[mcp_servers]]` element in `$VIBE_HOME/config.toml` or a trusted `.vibe/config.toml` (3.1.5) | not yet | contract only: one user registration; no live walkthrough yet | not yet; the server's instructions carry the startup blocks |
 
 ## Sessions in another harness

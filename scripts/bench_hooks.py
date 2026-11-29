@@ -44,6 +44,7 @@ from tests.contract.replay import harness  # noqa: E402
 from tests.contract.replay.corpus import MOUNTS, RECORD, SESSION  # noqa: E402
 
 PROJECT_NAME = "demo"
+from tests.contract import agy_payloads as agy  # noqa: E402
 from tests.contract.replay.payloads import (  # noqa: E402
     prompt,
     session_start,
@@ -479,6 +480,86 @@ def _records_session(rust: Path, space: harness.Workspace) -> None:
     assert f"USER: step {turns - 1}".encode() in started.stdout, started.stdout[-4096:]
 
 
+# Antigravity's argv as setup writes it (no --project: the payload names it).
+AGY_RECORD: Final = (
+    "record",
+    "--root",
+    "{home}",
+    "--spool",
+    "{spool}",
+    "--agent",
+    "agy",
+)
+# A prior history of the session past the transcript cap: steps of 8 KB.
+AGY_PRIOR: Final = (4096, 8192)
+
+
+def _agy_payload(event: str, first: int, index: int = 0) -> dict[str, object]:
+    """A captured agy 1.5.15 callback for the turn starting at step `first`."""
+    numbers = (
+        {"initialNumSteps": first + 1 + 3 * index} if "Invocation" in event else {}
+    )
+    call = {"stepIdx": first + 3} if "Tool" in event else {}
+    body: dict[str, object] = json.loads(
+        agy.payload(event, Path("{project}"), index, **numbers, **call)
+    )
+    return body
+
+
+def _agy_transcript(space: harness.Workspace, prior: bool) -> int:
+    """The session's transcript under the workspace's HOME; the turn's first step."""
+    count, size = AGY_PRIOR if prior else (0, 0)
+    steps = [agy.step(n, "MODEL", "GENERIC", content="o" * size) for n in range(count)]
+    turn = agy.turn(count, agy.PROMPT, agy.OUTPUT, agy.ANSWER)
+    agy.write(space.home.parent, steps + turn)
+    return count
+
+
+def _agy_cases(rust: Path, space: harness.Workspace) -> bool:
+    """agy's callbacks with the captured payloads: each measured run starts a
+    fresh generation, the callbacks before it unmeasured; the Stop again over
+    a prior history past the transcript cap, read back from the end."""
+    full = [str(rust), *(space.expand(a) for a in AGY_RECORD)]
+    over = False
+    for prior in (False, True):
+        first = _agy_transcript(space, prior)
+        before = {
+            "PreInvocation": [],
+            "PostToolUse": [_agy_payload("PreInvocation", first)],
+            "Stop": [
+                _agy_payload("PreInvocation", first),
+                _agy_payload("PostToolUse", first),
+                _agy_payload("PreInvocation", first, 1),
+            ],
+            "SessionStart": [],
+        }
+        budgets = {
+            "PreInvocation": 10.0,
+            "PostToolUse": 10.0,
+            "Stop": 50.0,
+            "SessionStart": 50.0,
+        }
+        events = ["Stop"] if prior else list(budgets)
+        for event in events:
+
+            def fresh(
+                event: str = event, before: dict[str, list[dict[str, object]]] = before
+            ) -> None:
+                for name in (f"{agy.NATIVE}.agy", f"{agy.NATIVE}.jsonl"):
+                    (space.spool / name).unlink(missing_ok=True)
+                for payload in before[event]:
+                    _one_shot(full, space.expand(json.dumps(payload)).encode(), space)
+
+            label = f"agy {event}" + (
+                f", {(first * AGY_PRIOR[1]) >> 20} MiB prior" if prior else ""
+            )
+            ms = _measure(
+                rust, label, AGY_RECORD, _agy_payload(event, first), space, fresh
+            )
+            over |= _row(label, ms, budgets[event])
+    return over
+
+
 def _records_cases(rust: Path, seeded: Path, user: str, proj: str) -> tuple[bool, Path]:
     """A home that keeps records: a Stop starts a lander (ruling E13)."""
     space = harness.workspace(
@@ -549,6 +630,8 @@ def main(argv: list[str] | None = None) -> int:
                 failed |= _row(event, rust_ms, budget)
             else:
                 raise RuntimeError(f"required benchmark verb missing: {argv_[0]}")
+        print("Antigravity CLI (captured 1.5.15 payloads, a literal transcript)")
+        failed |= _agy_cases(rust, spaces["rust"])
         homes = [spaces["rust"].home]
         print(f"landers stopped: {_stop_landers(homes[0])}")
         for group in (_queue_cases, _records_cases):
