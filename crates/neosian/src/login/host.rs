@@ -164,7 +164,7 @@ pub struct Repository {
 /// What this client states it can do (DESIGN §40.54 item 18). It is sent on
 /// the machine document request only, never on discovery, device, token,
 /// revocation, workspace creation or the state wire.
-pub const CAPABILITIES: &str = "turn_records=1";
+pub const CAPABILITIES: &str = "turn_records=1, hosted_capture=1";
 
 pub fn fetch(
     agent: &ureq::Agent,
@@ -217,6 +217,21 @@ pub fn fetch(
         }
     }
     Ok(Some((doc, tag)))
+}
+
+pub fn records(agent: &ureq::Agent, state_url: &str, bearer: &str) -> Result<bool> {
+    let url = format!("{}/v1/capabilities", state_url.trim_end_matches('/'));
+    let mut response = agent
+        .get(&url)
+        .header("Authorization", format!("Bearer {bearer}"))
+        .call()
+        .map_err(transport)?;
+    status(&response, &[200])?;
+    let answer: Value = body(&mut response)?;
+    Ok(answer["wire_version"] == crate::wire::WIRE_VERSION
+        && answer["authorization"]["version"] == 1
+        && answer["authorization"]["mode"] == "scoped"
+        && answer["turn_records"]["version"] == 1)
 }
 
 pub fn post(agent: &ureq::Agent, url: &str, payload: Value) -> Result<Response> {

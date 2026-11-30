@@ -281,8 +281,11 @@ to portable format-1 `profiles`, and `notice`. It may include
 `repositories: [{key, profile}]`. Unchanged assignments may return HTTP 304
 when the client sends its ETag. A new credential always gets a complete
 authenticated document. The machine GET, and no other request, carries
-`Neosian-Capabilities: turn_records=1`, a Structured Fields dictionary of the
-capabilities this client uses. A host that varies the document by it keys its
+`Neosian-Capabilities: turn_records=1, hosted_capture=1`, a Structured Fields
+dictionary of the capabilities this client uses. Shared tool input and output
+capture requires the recording notice and a scoped gateway advertising
+turn records. If that gateway stops advertising records, these turns stay
+queued. A host that varies the document by the header keys its
 ETag by the value and answers `Vary: Neosian-Capabilities`. The client keeps
 the value with the ETag of the installed document, and its first fetch after
 the value changes sends no ETag. The optional workspace POST accepts

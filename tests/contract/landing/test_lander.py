@@ -52,12 +52,75 @@ from tests.contract.landing.stub import (
     forwarding,
     resumed_without_resending,
 )
-from tests.contract.profile_support import PREFIX, PROFILE, bind, grant_env, install
+from tests.contract.profile_support import (
+    PREFIX,
+    PROFILE,
+    bind,
+    grant_env,
+    install,
+    run,
+)
 from tests.contract.support import ADMIN, Binary, Server, serve
+from tests.contract.test_machine_login import (
+    SECRET,
+    TRUST,
+    headless,
+    host_server,
+    record,
+)
 from tests.contract.test_profile_capture import event as profile_event
 from tests.contract.test_profile_pause import local
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="setsid and flock")
+
+
+def test_hosted_tool_turn_waits_without_records(binary: Binary) -> None:
+    with host_server() as host:
+        host.tool_fields = host.turn_records = True
+        assert json.loads(headless(binary, host).stdout)["capture"] == "per_profile"
+        with slots_held(binary.home):
+            assert (
+                record(
+                    binary, SECRET, "UserPromptSubmit", prompt="Check a sample"
+                ).returncode
+                == 0
+            )
+            assert (
+                record(
+                    binary,
+                    SECRET,
+                    "PostToolUse",
+                    tool_name="sample_lookup",
+                    tool_response="Synthetic tool output",
+                ).returncode
+                == 0
+            )
+            closed = record(
+                binary, SECRET, "Stop", last_assistant_message="Sample checked"
+            )
+            assert json.loads(closed.stdout)["disposition"] == "pending"
+
+        host.turn_records = False
+        offset = len(host.calls)
+        land = run(
+            binary,
+            "record-land",
+            "--home",
+            str(binary.home),
+            env={
+                **TRUST,
+                "NEOSIAN_LOGIN_TOKEN": SECRET,
+            },
+        )
+        assert land.returncode == 0
+        summary = json.loads(land.stdout)
+        assert summary["landed"] == summary["held"] == 0
+        (stop,) = summary["stopped"]
+        assert stop["message"] == "the host no longer advertises turn records"
+        assert [path for path, *_ in host.calls[offset:]] == ["/state/v1/capabilities"]
+        assert list((binary.home / "profile-spool/pending").glob("*/*.jsonl"))
+
+
 WRITE = "conversation/write_records"
 LARGE = 1_000_000
 ROOT = Path(__file__).resolve().parents[3]

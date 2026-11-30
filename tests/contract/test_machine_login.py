@@ -26,6 +26,7 @@ from tests.contract.test_transport import CERTS
 SECRET = "contract-issued-device-secret"
 CODE = "private-device-code"
 NOTICE = "This host saves prompts and assistant replies for shared capture."
+CAPABILITIES = "turn_records=1, hosted_capture=1"
 TRUST = {"SSL_CERT_FILE": str(CERTS / "ca.pem")}
 
 
@@ -55,6 +56,8 @@ class Host:
     revocation_succeeds: bool = True
     device: dict[str, str] | None = None
     locked: bool = False
+    tool_fields: bool = False
+    turn_records: bool = False
     refresh_seconds: int = 3600
     label: str = "Portable knowledge"
     create: bool = False
@@ -68,7 +71,7 @@ class Host:
     # Every request as (method, path, Neosian-Capabilities, If-None-Match).
     seen: list[tuple[str, str, str | None, str | None]] = field(default_factory=list)
     # The capability value whose document `etag` names: a 304 needs both.
-    variant: str = "turn_records=1"
+    variant: str = CAPABILITIES
     failures: int = 0
 
     def reply(
@@ -124,10 +127,13 @@ class Host:
         if path == "/logout":
             return (204 if self.revocation_succeeds else 503), {}
         if path == "/state/v1/capabilities":
-            return 200, {
+            available = {
                 "wire_version": 6,
                 "authorization": {"version": 1, "mode": "scoped"},
             }
+            if self.turn_records:
+                available["turn_records"] = {"version": 1}
+            return 200, available
         if path == "/state/v1/memory/list_documents":
             return 200, {"entries": [], "next_cursor": None}
         if path == "/workspaces" and self.create:
@@ -143,13 +149,16 @@ class Host:
                 return 503, {}
             if tag == self.etag and capabilities == self.variant:
                 return 304, {}
+            assigned = profile()
+            if self.tool_fields:
+                assigned["capture"]["fields"] += ["tool_inputs", "tool_outputs"]
             return 200, {
                 "machine_format": 1,
                 "account": {"id": self.account, "email": "user@example.test"},
                 "state_url": self.url + self.state_path,
                 "default_profile": "personal",
                 "profiles": {
-                    name: {**profile(), "name": self.label} for name in self.names
+                    name: {**assigned, "name": self.label} for name in self.names
                 },
                 "device": self.device,
                 "capture_locked_off": self.locked,

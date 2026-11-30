@@ -8,6 +8,11 @@ phase close names the version.
 
 ## [Unreleased]
 
+- Machine login can install a profile that captures tool inputs and outputs
+  when the host displays a recording notice and its scoped gateway advertises
+  turn records. It declares `hosted_capture=1` on machine document requests.
+  If the host loses record support later, these turns stay queued.
+
 ## [3.0.1] - 2026-11-30
 
 - **Bound legacy turn conversion on Postgres.** Record turns that cross

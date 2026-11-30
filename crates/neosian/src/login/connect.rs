@@ -10,7 +10,10 @@ use super::{
     project, steps,
 };
 use crate::{
-    profile::files::{self, Project},
+    profile::{
+        files::{self, Project},
+        model::CaptureMode,
+    },
     store::time::Stamp,
 };
 use serde_json::{Value, json};
@@ -166,21 +169,31 @@ impl Session<'_> {
             c.account_id = doc.account.id.clone();
         }
         let capture = self.capture_preference()?;
+        let shared_tools = doc.profiles.values().any(|profile| {
+            profile.capture.mode == CaptureMode::Shared && profile.capture.includes_tools()
+        });
         let mut notice = doc.notice.replace("\r\n", "\n");
+        let unseen = self.automatic
+            && self.prior.is_none_or(|s| {
+                s.notice != notice
+                    || shared_tools && s.capabilities.as_deref() != Some(host::CAPABILITIES)
+            });
         if notice.trim().is_empty()
             || notice.len() > 8192
             || notice.chars().any(|c| c.is_control() && c != '\n')
-            || self.automatic && self.prior.is_none_or(|s| s.notice != notice)
+            || unseen
         {
             notice.clear();
         }
         let permitted = capture && !doc.capture_locked_off && !notice.is_empty();
-        let recording = apply::capture(&mut doc.profiles, permitted)?;
+        let needs_records = permitted && shared_tools;
+        let records = needs_records && host::records(&self.agent, &doc.state_url, token)?;
+        let recording = apply::capture(&mut doc.profiles, permitted, records)?;
         if !self.automatic {
             steps::notice(ui, &self.discovery.name, &notice)
                 .map_err(|_| "cannot display capture notice")?;
         }
-        if notice.is_empty() {
+        if notice.is_empty() || needs_records && !records {
             etag = None;
         }
         let device = doc

@@ -39,7 +39,7 @@ from tests.contract.test_login_import import (
     unix,
 )
 from tests.contract.test_login_output import ANSI, clients, terminal
-from tests.contract.test_machine_login import TRUST
+from tests.contract.test_machine_login import CAPABILITIES, TRUST
 
 DEMO = "user:contract/proj:demo"
 OTHER = "user:contract/proj:other"
@@ -123,7 +123,7 @@ def test_the_directory_is_bound_after_the_hosts_success(binary: Binary) -> None:
         result = login(demo, host, "--workspace", "none", "--import", "--json")
         assert result.returncode == 0, result.stderr
         # The first install, then the refresh: the whole document, stated.
-        assert machine(host) == [("turn_records=1", None)] * 2
+        assert machine(host) == [(CAPABILITIES, None)] * 2
         root = str(demo.directory.resolve())
         assert all(root.encode() not in e.raw and root not in e.path for e in host.log)
         assert len(sent(host)) == 5
@@ -341,11 +341,11 @@ def test_a_host_that_does_not_vary_by_the_capability_header(binary: Binary) -> N
         # Its ETag did not change with the new workspaces; the refresh after
         # the success sends none, so it cannot be answered 304.
         assert host.etag == '"1"' and "w-4" in host.names
-        assert machine(host) == [("turn_records=1", None)] * 2
+        assert machine(host) == [(CAPABILITIES, None)] * 2
         assert selected(demo, demo.directory) == "w-4"
         again = run(demo, "login", "--refresh", "--json", env=TRUST)
         assert json.loads(again.stdout)["updated"] is False
-        assert machine(host)[-1] == ("turn_records=1", '"1"')
+        assert machine(host)[-1] == (CAPABILITIES, '"1"')
     assert selected(demo, demo.directory) == "w-4"
 
 

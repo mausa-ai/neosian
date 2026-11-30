@@ -111,13 +111,25 @@ fn until(
 ) -> Result<Ended, Error> {
     let id = queued.id;
     sink.admit(id)?;
+    let requires_records = matches!(
+        selection,
+        Selection::Profile(p) if p.login.is_some() && p.profile.capture.includes_tools()
+    );
     let (mut restarted, mut reread) = (false, false);
     loop {
         let (sent, kinds) = {
             let Some(records) = sink.records()? else {
+                if requires_records {
+                    return Ok(waits("the host no longer advertises turn records".into()));
+                }
                 return whole(sink, halt, id, &mut messages, &state.actor);
             };
             let Ok(turn) = records_of(&messages) else {
+                if requires_records {
+                    return Ok(Ended::Held(Reason::unreadable(
+                        "this hosted tool turn cannot be encoded as records".into(),
+                    )));
+                }
                 return whole(sink, halt, id, &mut messages, &state.actor);
             };
             let kinds = Kinds::of(&turn);
@@ -177,6 +189,9 @@ fn until(
                 }
             }
             Sent::Reread(message) => return Ok(waits(message)),
+            Sent::Whole if requires_records => {
+                return Ok(waits("the host's turn record write is unavailable".into()));
+            }
             Sent::Whole => return whole(sink, halt, id, &mut messages, &state.actor),
             Sent::Kept(stop) => {
                 if let Some(stop) = retried(halt, stop) {

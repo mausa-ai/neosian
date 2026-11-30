@@ -122,6 +122,14 @@ pub struct Capture {
     pub replacements: Vec<Replacement>,
 }
 
+impl Capture {
+    pub fn includes_tools(&self) -> bool {
+        self.fields
+            .iter()
+            .any(|field| matches!(field, Field::ToolInputs | Field::ToolOutputs))
+    }
+}
+
 fn text_fields() -> Vec<Field> {
     vec![Field::Prompt, Field::Assistant]
 }

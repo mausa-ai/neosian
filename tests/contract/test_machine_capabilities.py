@@ -11,6 +11,7 @@ import tomllib
 from tests.contract.profile_support import run
 from tests.contract.support import Binary
 from tests.contract.test_machine_login import (
+    CAPABILITIES,
     SECRET,
     TRUST,
     Host,
@@ -20,7 +21,7 @@ from tests.contract.test_machine_login import (
 )
 
 ENV = {**TRUST, "NEOSIAN_LOGIN_TOKEN": SECRET}
-VALUE = "turn_records=1"
+VALUE = CAPABILITIES
 LINE = f'capabilities = "{VALUE}"\n'
 
 
@@ -103,7 +104,7 @@ def test_a_changed_value_fetches_the_document_without_the_old_etag(
         assert (saved(binary)["capabilities"], saved(binary)["etag"]) == (VALUE, '"1"')
         # A different value under the same ETag, then a state written before
         # the value was kept under an ETag the host no longer sends.
-        for seed, etag in (('capabilities = "turn_records=0"\n', '"1"'), ("", '"2"')):
+        for seed, etag in (('capabilities = "turn_records=1"\n', '"1"'), ("", '"2"')):
             edit(binary, f"^{re.escape(LINE)}", seed)
             host.etag = etag
             host.label = f"Workspace {etag}"
@@ -124,3 +125,50 @@ def test_a_changed_value_fetches_the_document_without_the_old_etag(
             again = run(binary, "login", "--refresh", "--json", env=ENV)
             assert json.loads(again.stdout)["updated"] is False
             assert machine(host)[-1] == ("GET", "/machine", VALUE, etag)
+
+
+def test_tool_capture_needs_scoped_records_and_honors_opt_out(binary: Binary) -> None:
+    with host_server() as host:
+        host.tool_fields = True
+        host.notice = "Shared capture saves prompts, replies, tool inputs and outputs."
+        first = headless(binary, host)
+        assert first.returncode == 0 and host.notice in first.stderr
+        assert json.loads(first.stdout)["capture"] == "off"
+        assert sum(path == "/state/v1/capabilities" for path, *_ in host.calls) == 1
+
+        host.turn_records = True
+        refreshed = run(binary, "login", "--refresh", "--json", env=ENV)
+        assert refreshed.returncode == 0 and host.notice in refreshed.stderr
+        assert json.loads(refreshed.stdout)["capture"] == "per_profile"
+        assert machine(host)[-1] == ("GET", "/machine", VALUE, None)
+        installed = tomllib.loads((binary.home / "profiles/personal.toml").read_text())
+        assert installed["capture"]["mode"] == "shared"
+        assert installed["capture"]["fields"] == [
+            "prompt",
+            "assistant",
+            "tool_inputs",
+            "tool_outputs",
+        ]
+
+        disabled = run(
+            binary, "login", "--refresh", "--capture", "off", "--json", env=ENV
+        )
+        assert (
+            disabled.returncode == 0 and json.loads(disabled.stdout)["capture"] == "off"
+        )
+        assert host.calls[-1][0] == "/machine"
+
+
+def test_automatic_upgrade_does_not_enable_tool_capture(binary: Binary) -> None:
+    with host_server() as host:
+        assert headless(binary, host).returncode == 0
+        edit(binary, f"^{re.escape(LINE)}", 'capabilities = "turn_records=1"\n')
+        host.tool_fields = host.turn_records = True
+        due(binary)
+        assert record(binary, SECRET, "SessionStart").returncode == 0
+        assert saved(binary)["notice"] == ""
+        installed = tomllib.loads((binary.home / "profiles/personal.toml").read_text())
+        assert installed["capture"]["mode"] == "off"
+        refreshed = run(binary, "login", "--refresh", "--json", env=ENV)
+        assert refreshed.returncode == 0 and host.notice in refreshed.stderr
+        assert json.loads(refreshed.stdout)["capture"] == "per_profile"

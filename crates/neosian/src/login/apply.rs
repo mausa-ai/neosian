@@ -62,15 +62,16 @@ fn bindings(profile: &Profile, url: &str) -> BTreeMap<String, Binding> {
         .collect()
 }
 
-pub fn capture(profiles: &mut BTreeMap<String, Profile>, permitted: bool) -> Result<bool> {
+pub fn capture(
+    profiles: &mut BTreeMap<String, Profile>,
+    permitted: bool,
+    records: bool,
+) -> Result<bool> {
     let mut recording = false;
     for profile in profiles.values_mut() {
         if !permitted
-            || profile
-                .capture
-                .fields
-                .iter()
-                .any(|field| !matches!(field, Field::Prompt | Field::Assistant))
+            || profile.capture.fields.contains(&Field::ReceivedContext)
+            || !records && profile.capture.includes_tools()
         {
             profile.capture.mode = CaptureMode::Off;
         }
