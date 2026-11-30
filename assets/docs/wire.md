@@ -468,8 +468,8 @@ answer is bounded and never pages: `limit` above 500 is `value_error`
 and a blank `query` are `value_error` too. Each turn is the
 `read_turns` shape. Where a store keeps turns written in parts as records
 (`neosian docs stores`), such a turn is matched and answered as its
-messages stored whole; one longer than the server's
-`NEOSIAN_MAX_TURN_BYTES` keeps its place among the winners, counts in the
+messages stored whole. A turn above the server's legacy byte bound or
+Postgres record-count bound keeps its place among the winners, counts in the
 statistics that score the others, and is not answered: the answer adds
 `omitted`, how many were left out, as its last key (absent when none). A
 size page passes such turns without counting them toward `page_bytes`,
@@ -1369,8 +1369,8 @@ meets the following on a server that declares it.
 | route | what changes |
 |---|---|
 | `GET /v1/capabilities` | one more key, `turn_records`, which an older client ignores |
-| `conversation/read_turns` | a turn stored whole is answered byte for byte as before. A turn stored as records is assembled into the turn its messages would have stored whole, byte for byte, so the two cannot be told apart. One whose header `bytes` exceed `NEOSIAN_MAX_TURN_BYTES` is refused (below) |
-| `conversation/search_turns` | the same matching rules. A matching turn stored as records and longer than `NEOSIAN_MAX_TURN_BYTES` is left out, never the whole search refused, and the answer adds `"omitted": n` as its last key (see `search_turns` above) |
+| `conversation/read_turns` | a turn stored whole is answered byte for byte as before. A turn stored as records is assembled byte for byte as its messages would have been stored whole, subject to the legacy bounds below |
+| `conversation/search_turns` | the same matching rules. A matching turn above a legacy bound is left out of the results, and the answer adds `"omitted": n` as its last key (see `search_turns` above) |
 | `conversation/append_turn` | unchanged: it writes a whole turn |
 | `conversation/last_turn_number`, `read_projections`, `append_projections`, `turn_redactions` | unchanged |
 | `conversation/redact_turns` | the same answer; it also removes the records of the turns it matches |
@@ -1400,7 +1400,16 @@ exceeded: ` is fixed. The published clients from 2.17.0 to 2.20.0 retry a
 nothing, so each of them reports this refusal once and does not retry it.
 An older client's `continue`, `recall_turn` and session start therefore fail
 by name on a conversation holding such a turn, and its history search leaves
-the turn out. `omitted` does not break an older decoder: it reads a search
+the turn out. On Postgres, `NEOSIAN_MAX_LEGACY_TURN_RECORDS` also bounds legacy
+assembly by the header's record count. A `read_turns` past this count
+answers `400 value_error` with `resource limit NEOSIAN_MAX_LEGACY_TURN_RECORDS
+exceeded: turn <n> of <conversation_id> holds <count> > <maximum> records;
+a newer neosian reads this turn in parts`. Search omits such winners in the
+same way, computing ranking facts from their records in bounded work.
+Neither legacy bound limits record writes, restores, paged record reads
+or native record search.
+
+`omitted` does not break an older decoder: it reads a search
 answer by key, ignores keys it does not know, and requires a turn on any
 page that names a continuation, which the skipping rule of `search_turns`
 keeps true.

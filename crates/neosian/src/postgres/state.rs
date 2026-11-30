@@ -178,6 +178,15 @@ impl State for PostgresStore {
     fn conversations(&self) -> Result<Vec<String>, Error> {
         self.conversations()
     }
+    fn first_turn_stamp(&self, id: &str) -> Result<Option<Stamp>, conversation::Error> {
+        if self.supports_records()? {
+            return self.first_mixed_turn_stamp(id);
+        }
+        Ok(self
+            .read_turns(id, 0, Some(1))?
+            .first()
+            .map(|turn| turn.created_at))
+    }
     fn last_turn_number(&self, id: &str) -> Result<u64, conversation::Error> {
         self.last_turn_number(id)
     }

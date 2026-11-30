@@ -4,6 +4,7 @@ use crate::conversation::page::{Hit, Last};
 use crate::conversation::rank::term_counts;
 use crate::conversation::search::turn_text;
 use crate::conversation::turn_records::TextFacts;
+use crate::limits::LegacyTurn;
 use tokio_postgres::Transaction;
 
 impl Reader<'_, '_> {
@@ -21,7 +22,7 @@ pub(in crate::postgres) async fn history_hit(
     id: &str,
     turn: u64,
     budget: u64,
-    maximum: u64,
+    maximum: LegacyTurn,
 ) -> Result<Hit, Error> {
     let reader = Reader {
         tx,
@@ -31,11 +32,13 @@ pub(in crate::postgres) async fn history_hit(
     };
     match reader.selected(turn, true).await? {
         Stored::Whole(whole) => Ok(Hit::Turn(whole)),
-        Stored::Records(header) if header.bytes > maximum => Ok(Hit::Omitted(Last {
-            conversation: id.into(),
-            turn,
-            created: header.created_at.instant(),
-        })),
+        Stored::Records(header) if !maximum.allows(header.bytes, header.records) => {
+            Ok(Hit::Omitted(Last {
+                conversation: id.into(),
+                turn,
+                created: header.created_at.instant(),
+            }))
+        }
         Stored::Records(header) => {
             let whole = reader.bodies().assemble(header).await?;
             reader.check_whole(&whole, true)?;
@@ -51,7 +54,7 @@ pub(in crate::postgres) async fn history_facts(
     turn: u64,
     terms: &[String],
     budget: u64,
-    maximum: u64,
+    maximum: LegacyTurn,
 ) -> Result<(Vec<u32>, u64), Error> {
     let reader = Reader {
         tx,
@@ -62,7 +65,7 @@ pub(in crate::postgres) async fn history_facts(
     let Stored::Records(header) = reader.selected(turn, false).await? else {
         return Err(damaged(id, turn, "the selected records turn is missing"));
     };
-    if header.bytes <= maximum {
+    if maximum.allows(header.bytes, header.records) {
         // Whole-string folding and canonical JSON match the older history
         // scorer. The outgoing turn-size check applies if this turn wins.
         let text = turn_text(&reader.bodies().assemble(header).await?);

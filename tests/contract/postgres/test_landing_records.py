@@ -54,11 +54,11 @@ def hook(binary: Binary, schema: str, name: str, **payload: Any) -> Any:
     return json.loads(result.stdout)
 
 
-def land(binary: Binary) -> Any:
+def land(binary: Binary, **settings: str) -> Any:
     """`neosian record-land --home H` in the foreground: its summary."""
     landed = subprocess.run(
         [str(binary.executable), "record-land", "--home", str(binary.home)],
-        env={**binary.environment(), "NEOSIAN_POSTGRES_DSN": dsn()},
+        env={**binary.environment(), "NEOSIAN_POSTGRES_DSN": dsn(), **settings},
         cwd=binary.directory,
         capture_output=True,
         text=True,
@@ -162,7 +162,11 @@ def test_a_turn_of_2100_tool_rounds_lands_whole(
     )
     queued = hook(binary, name, "Stop", last_assistant_message="all done")
     assert queued["disposition"] == "pending"
-    assert land(binary)["landed"] == 1
+    # Landing needs the first timestamp for the sessions document even
+    # when the turn would be refused by a legacy whole-turn read.
+    summary = land(binary, NEOSIAN_MAX_LEGACY_TURN_RECORDS="512")
+    assert summary["landed"] == 1, summary
+    assert summary["undocumented"] == [], summary
     mapping = "SELECT turn, records FROM {s}.record_turns WHERE conversation_id = %s"
     assert rows(connection, mapping, name) == [(1, 4_202)]
     with serve(binary, postgres_dsn=dsn(), schema=name) as server:

@@ -1,7 +1,7 @@
 //! The direct history APIs share the route's ranking but pass only full turns.
 use super::*;
 use crate::conversation::message::{self, Message};
-use crate::conversation::turn_records::{Write, records_of};
+use crate::conversation::turn_records::{ReadItem, RecordRead, Write, records_of};
 use crate::postgres::records_conformance::Database;
 use crate::wire::encode;
 use serde_json::{Value, json};
@@ -233,4 +233,93 @@ fn direct_search_keeps_the_winner_limit_and_stops_before_the_next_turn() {
         db.store.search_turns(&request.terms, None, 3),
         Err(Error::Conversation(refused)) if refused.code == "agent_conversation_format_unsupported"
     ));
+}
+
+#[test]
+#[ignore = "requires NEOSIAN_TEST_POSTGRES_DSN"]
+fn record_count_limits_legacy_conversion_but_keeps_native_reads() {
+    if std::env::var(limits::LEGACY_TURN_RECORDS).as_deref() != Ok("2") {
+        let test = std::thread::current();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", test.name().unwrap(), "--ignored"])
+            .env(limits::LEGACY_TURN_RECORDS, "2")
+            .status()
+            .unwrap();
+        assert!(child.success());
+        return;
+    }
+    let db = Database::new();
+    let bounds = limits::Records::load().unwrap();
+    let id = "mixed";
+    let received = [
+        prompt("needle"),
+        prompt("sample two"),
+        prompt("sample three"),
+    ];
+    let native = records_of(&received).unwrap();
+    let written = db
+        .store
+        .write_records(
+            id,
+            Write {
+                draft: "three-messages".into(),
+                records: native,
+                seal: true,
+                ..Write::default()
+            },
+            &bounds,
+        )
+        .unwrap();
+    db.store
+        .append_turn(id, vec![prompt("needle")], None)
+        .unwrap();
+
+    let refusal = db.store.read_turns(id, 0, None).unwrap_err();
+    assert!(refusal.text().contains("NEOSIAN_MAX_LEGACY_TURN_RECORDS"));
+    assert_eq!(
+        crate::state::State::first_turn_stamp(&db.store, id).unwrap(),
+        written.turn.map(|header| header.created_at)
+    );
+    assert_eq!(db.store.read_turns(id, 1, None).unwrap()[0].turn, 2);
+
+    let mut texts = Vec::new();
+    db.store
+        .read_records(
+            id,
+            &RecordRead {
+                turn: Some(1),
+                ..RecordRead::default()
+            },
+            &mut |item| {
+                if let ReadItem::Record { record, .. } = item {
+                    texts.push(record.text);
+                }
+                Ok(())
+            },
+        )
+        .unwrap();
+    assert_eq!(texts, ["needle", "sample two", "sample three"]);
+
+    for order in [Order::Newest, Order::Relevance] {
+        let request = Request {
+            terms: vec!["needle".into()],
+            ids: Some(vec![id.into()]),
+            limit: 2,
+            order,
+            since: None,
+            before: None,
+        };
+        let (mut omitted, mut shown) = (Vec::new(), Vec::new());
+        db.store
+            .rank_hits(&request, &Resume::Fresh, Mode::Each, &mut |hit, _| {
+                match hit {
+                    Hit::Omitted(last) => omitted.push(last.turn),
+                    Hit::Turn(turn) => shown.push(turn.turn),
+                }
+                Ok(true)
+            })
+            .unwrap();
+        assert_eq!(omitted, [1]);
+        assert_eq!(shown, [2]);
+    }
 }

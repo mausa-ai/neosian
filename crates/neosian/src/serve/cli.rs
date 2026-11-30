@@ -202,8 +202,9 @@ pub fn run(args: &Serve, out: &mut impl Write, err: &mut impl Write) -> io::Resu
             return Ok(2);
         }
     };
-    let (store, records, history): (Arc<dyn Backend>, _, _) = if let Some(dsn) = set(DSN_ENV) {
-        match PostgresStore::open(&dsn, args.schema.as_deref().unwrap_or("neosian")) {
+    let postgres = set(DSN_ENV);
+    let (store, records, history): (Arc<dyn Backend>, _, _) = if let Some(dsn) = &postgres {
+        match PostgresStore::open(dsn, args.schema.as_deref().unwrap_or("neosian")) {
             Ok(store) => {
                 let records = store
                     .supports_records()
@@ -232,7 +233,11 @@ pub fn run(args: &Serve, out: &mut impl Write, err: &mut impl Write) -> io::Resu
     // Only a records-enabled backend reads its record limits at startup.
     let settings = records.and_then(|enabled| {
         if enabled {
-            crate::limits::Records::load()?;
+            if postgres.is_some() {
+                crate::limits::LegacyTurn::load()?;
+            } else {
+                crate::limits::Records::load()?;
+            }
         }
         Ok(())
     });

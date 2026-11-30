@@ -61,6 +61,7 @@ pub const SEARCH: &str = "NEOSIAN_SEARCH_MAX_CANDIDATES";
 pub const PAGE: &str = "NEOSIAN_MAX_PAGE_BYTES";
 pub const DRAFT_SECONDS: &str = "NEOSIAN_DRAFT_SECONDS";
 pub const TURN_BYTES: &str = "NEOSIAN_MAX_TURN_BYTES";
+pub const LEGACY_TURN_RECORDS: &str = "NEOSIAN_MAX_LEGACY_TURN_RECORDS";
 pub const RECORD_TURN_BYTES: &str = "NEOSIAN_MAX_RECORD_TURN_BYTES";
 
 /// A setting within `minimum..=maximum`, its default when unset.
@@ -93,6 +94,41 @@ impl Records {
             max_turn_bytes: ranged(TURN_BYTES, 64 << 20, 65_536, 1 << 30)?,
             max_record_turn_bytes: ranged(RECORD_TURN_BYTES, 1 << 30, 65_536, 16 << 30)?,
         })
+    }
+}
+
+/// A Postgres legacy turn conversion retains records before assembling
+/// messages. Piece bytes bound their text; record count also bounds repeated
+/// metadata, empty records and the vector of records.
+#[derive(Clone, Copy)]
+pub struct LegacyTurn {
+    pub bytes: u64,
+    pub records: u64,
+}
+
+impl LegacyTurn {
+    pub fn load() -> Result<Self, Error> {
+        Ok(Self {
+            bytes: Records::load()?.max_turn_bytes,
+            records: ranged(LEGACY_TURN_RECORDS, 8_192, 1, 65_536)?,
+        })
+    }
+
+    pub fn allows(self, bytes: u64, records: u64) -> bool {
+        bytes <= self.bytes && records <= self.records
+    }
+
+    pub fn check(self, turn: u64, id: &str, bytes: u64, records: u64) -> Result<(), Error> {
+        if bytes > self.bytes {
+            return Err(Error::Value(turn_too_long(turn, id, bytes, self.bytes)));
+        }
+        if records > self.records {
+            return Err(Error::Value(format!(
+                "resource limit {LEGACY_TURN_RECORDS} exceeded: turn {turn} of {id} holds {records} > {} records; a newer neosian reads this turn in parts",
+                self.records
+            )));
+        }
+        Ok(())
     }
 }
 

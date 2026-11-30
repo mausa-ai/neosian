@@ -89,6 +89,11 @@ turn the store keeps as records, by the UTF-8 bytes of its record texts, refused
 NEOSIAN_MAX_RECORD_TURN_BYTES exceeded`; `NEOSIAN_MAX_TURN_BYTES` (64 MiB;
 65,536 to 1 GiB) is the largest such turn `read_turns` assembles whole, and a
 longer one is refused by name, saying that a newer neosian reads it in parts.
+On Postgres, `NEOSIAN_MAX_LEGACY_TURN_RECORDS` (8,192; 1 to 65,536) also
+bounds the number of records a legacy turn read or search assembles. The
+piece byte bound and the count together bound the work of retaining the
+records and reconstructing the messages. Record writes, restores, paged
+record reads and native record search keep their own budgets.
 A value outside its range is refused with the range: by `neosian serve` at
 startup when its store keeps records, and otherwise by the first operation
 that reads it; a store without records never reads these settings.

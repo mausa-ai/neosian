@@ -57,7 +57,8 @@ fn operator_trigram_indexes_find_both_text_and_name() {
         let tree = &plan[0]["Plan"];
         let mut indexes = Vec::new();
         index_names(tree, &mut indexes);
-        assert_eq!(tree["Actual Rows"], 2);
+        // PostgreSQL 18 writes the actual row count as a JSON decimal.
+        assert_eq!(tree["Actual Rows"].as_f64(), Some(2.0));
         for index in ["records_plan_text", "records_plan_name"] {
             assert!(indexes.contains(&index), "{label}: missing {index}; {plan}");
         }

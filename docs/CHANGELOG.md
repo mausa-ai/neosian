@@ -8,6 +8,17 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-11-30
+
+- **Bound legacy turn conversion on Postgres.** Record turns that cross
+  `NEOSIAN_MAX_LEGACY_TURN_RECORDS` (8,192 by default) are refused by
+  `read_turns` and counted as omitted by `search_turns` before their
+  messages are assembled. The piece byte budget still applies. Record
+  writes, restores, paged reads and record search keep their existing limits.
+  The direct PostgreSQL lander reads the first turn’s timestamp from its
+  header for the sessions document, including when that turn is too large
+  for legacy conversion.
+
 ## [3.0.0] - 2026-11-29
 
 This is 3.0.0, a new major after 2.20.0. The MCP server is

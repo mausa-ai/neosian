@@ -290,6 +290,7 @@ budgets refuse explicitly; they never truncate results or delete retained data.
 | `NEOSIAN_DRAFT_SECONDS` | 86,400 | 2,592,000 | How long an untouched draft of a turn written in parts is kept; at least 60 |
 | `NEOSIAN_MAX_RECORD_TURN_BYTES` | 1 GiB | 16 GiB | The largest turn kept as records, by the UTF-8 bytes of its record texts; at least 65,536 |
 | `NEOSIAN_MAX_TURN_BYTES` | 64 MiB | 1 GiB | The largest turn kept as records that `read_turns` assembles whole; at least 65,536 |
+| `NEOSIAN_MAX_LEGACY_TURN_RECORDS` | 8,192 | 65,536 | Records in one turn a Postgres legacy read or search assembles; at least 1 |
 
 For byte settings, 1 MiB is 1,048,576 and 1 GiB is 1,073,741,824. Larger values
 allow more work and require more disk or memory; these are operation budgets,
@@ -808,8 +809,9 @@ across record chunks can match on FileStore and miss on Postgres. History
 queries retain their usual term syntax across both formats.
 
 Relevance scores the selected turns together. A matching records turn that
-exceeds `NEOSIAN_MAX_TURN_BYTES` contributes to the scores and keeps its
-rank position. The HTTP answer counts it in `omitted` and leaves its body
+exceeds `NEOSIAN_MAX_TURN_BYTES` or the Postgres
+`NEOSIAN_MAX_LEGACY_TURN_RECORDS` limit contributes to the scores and keeps
+its rank position. The HTTP answer counts it in `omitted` and leaves its body
 and score out of the returned arrays. Size-paged answers count the
 omission once and continue from the last ranked position they passed.
 The optional trigram indexes described above can also serve the native

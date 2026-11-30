@@ -19,7 +19,7 @@ pub(super) struct Context<'a, 'c> {
     pub(super) schema: &'a str,
     pub(super) statements: &'a record_read::Statements,
     pub(super) budget: u64,
-    pub(super) maximum: u64,
+    pub(super) maximum: limits::LegacyTurn,
 }
 
 impl PostgresStore {
@@ -63,7 +63,7 @@ impl PostgresStore {
         visit: &mut HitVisit,
     ) -> Result<Option<String>, Error> {
         let budget = limits::response_bytes()?;
-        let maximum = limits::Records::load()?.max_turn_bytes;
+        let maximum = limits::LegacyTurn::load()?;
         self.pool.record_snapshot(async |tx, statements| {
             let cx = Context {
                 tx,

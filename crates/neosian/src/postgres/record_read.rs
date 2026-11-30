@@ -18,6 +18,7 @@ use crate::conversation::turn_records::{Header, TurnRecord};
 use crate::conversation::{Error, Refused, Turn, message};
 use crate::limits;
 use crate::remote::codec;
+use crate::store::time::Stamp;
 use serde_json::{Value, json};
 use tokio_postgres::{Portal, Statement, Transaction};
 
@@ -181,19 +182,12 @@ impl Reader<'_, '_> {
         }
     }
 
-    async fn whole(&self, stored: Stored, maximum: u64) -> Result<Turn, Error> {
+    async fn whole(&self, stored: Stored, maximum: limits::LegacyTurn) -> Result<Turn, Error> {
         let header = match stored {
             Stored::Records(header) => header,
             Stored::Whole(turn) => return Ok(turn),
         };
-        if header.bytes > maximum {
-            return Err(Error::Value(limits::turn_too_long(
-                header.turn,
-                self.id,
-                header.bytes,
-                maximum,
-            )));
-        }
+        maximum.check(header.turn, self.id, header.bytes, header.records)?;
         let turn = self.bodies().assemble(header).await?;
         self.check_whole(&turn, false)?;
         Ok(turn)
@@ -219,6 +213,26 @@ impl Reader<'_, '_> {
 }
 
 impl PostgresStore {
+    /// A sessions document needs the first stamp even when the turn is too
+    /// large for legacy conversion. Record bodies are never read for it.
+    pub(super) fn first_mixed_turn_stamp(&self, id: &str) -> Result<Option<Stamp>, Error> {
+        crate::conversation::ids::parse_conversation_id(id)?;
+        let budget = limits::response_bytes()?;
+        self.pool.record_snapshot(async |tx, statements| {
+            let reader = Reader {
+                tx,
+                statements,
+                id,
+                budget,
+            };
+            let headers = reader.headers(1, u64::MAX, Some(1), false).await?;
+            Ok(reader.next_header(&headers).await?.map(|row| match row {
+                Stored::Records(header) => header.created_at,
+                Stored::Whole(turn) => turn.created_at,
+            }))
+        })
+    }
+
     pub(super) fn read_mixed_turns(
         &self,
         id: &str,
@@ -226,7 +240,7 @@ impl PostgresStore {
         limit: Option<i64>,
         visit: &mut dyn FnMut(Turn) -> Result<bool, Error>,
     ) -> Result<(), Error> {
-        let maximum = limits::Records::load()?.max_turn_bytes;
+        let maximum = limits::LegacyTurn::load()?;
         let budget = limits::response_bytes()?;
         self.pool.record_snapshot(async |tx, statements| {
             let db = Reader {
