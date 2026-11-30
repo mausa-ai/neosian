@@ -65,7 +65,12 @@ jobs:
       # The public curl entry point over real native artifacts, with no uv:
       # one successful installation and one deliberately corrupted archive.
       - if: matrix.runner == 'ubuntu-24.04' || matrix.runner == 'macos-15'
-        run: dist build --artifacts=host --installer=shell --installer=npm
+        # Host mode otherwise follows the downloaded cargo-dist executable,
+        # which may itself use musl even when Rust's host target uses GNU.
+        run: |
+          target="$(rustc -vV | sed -n 's/^host: //p')"
+          test -n "$target"
+          dist build --artifacts=host --installer=shell --installer=npm --target "$target"
       - if: matrix.runner == 'ubuntu-24.04' || matrix.runner == 'macos-15'
         run: python3 scripts/check_binary_install.py
       - if: matrix.runner == 'ubuntu-24.04' || matrix.runner == 'macos-15'
