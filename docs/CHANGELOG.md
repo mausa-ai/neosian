@@ -4494,7 +4494,8 @@ pre-release — pin it explicitly; the API stability promise rides v1.0.0.
 - Both entry points share one `_validate_run`, so neither can skip a
   guard.
 
-[Unreleased]: https://github.com/mausa-ai/neosian/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/mausa-ai/neosian/compare/v3.0.1...HEAD
+[3.0.1]: https://github.com/mausa-ai/neosian/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/mausa-ai/neosian/compare/v2.20.0...v3.0.0
 [2.20.0]: https://github.com/mausa-ai/neosian/compare/v2.19.0...v2.20.0
 [2.19.0]: https://github.com/mausa-ai/neosian/compare/v2.18.0...v2.19.0
