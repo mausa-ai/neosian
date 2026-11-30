@@ -290,9 +290,11 @@ def _slots(home: Path) -> list[Path]:
 
 
 def _landers(home: Path) -> set[int]:
-    """The `record-land` processes started for `home`, from the process table."""
+    """The `record-land` processes started for `home`, from the process table.
+    `-ww` asks for whole command lines: `ps` otherwise cuts a row to COLUMNS,
+    which some Python builds set to 80 for their children."""
     table = subprocess.run(
-        ["ps", "-A", "-o", "pid=", "-o", "args="],
+        ["ps", "-A", "-ww", "-o", "pid=", "-o", "args="],
         capture_output=True,
         text=True,
         check=True,
