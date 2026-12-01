@@ -25,6 +25,7 @@ use sha2::{Digest, Sha256};
 use super::legacy;
 use super::pack::{Part, check};
 use super::restore::{answered, pass};
+use super::stream::Source;
 use super::trail::Trail;
 use crate::conversation::Error;
 use crate::conversation::turn_records::{Restore, Restored, Sizes, Staged, restore_id};
@@ -129,12 +130,19 @@ pub(crate) fn conversation(
     let mut bytes = sizes.bookkeeping() + sizes.committed_marker() + sizes.conversation_row();
     let mut parts = 0;
     let trail = Trail::File(store);
-    let walked = pass(store, &trail, (id, &restore), None, None, &mut |part| {
-        check(id, &part)?;
-        bytes += charge(&sizes, &part.restore);
-        parts += 1;
-        sink(encode::restore(id, &part.restore).as_bytes())
-    })?;
+    let walked = pass(
+        Source::Login(store),
+        &trail,
+        (id, &restore),
+        None,
+        None,
+        &mut |part| {
+            check(id, &part)?;
+            bytes += charge(&sizes, &part.restore);
+            parts += 1;
+            sink(encode::restore(id, &part.restore).as_bytes())
+        },
+    )?;
     Ok(Measured {
         kind: "conversation",
         name: id.to_string(),
@@ -179,9 +187,14 @@ pub(crate) fn send_conversation(
     };
     let trail = Trail::File(store);
     if from.is_some() {
-        pass(store, &trail, (id, &restore), from, None, &mut |part| {
-            check(id, &part)
-        })?;
+        pass(
+            Source::Login(store),
+            &trail,
+            (id, &restore),
+            from,
+            None,
+            &mut |part| check(id, &part),
+        )?;
     }
     let held = from.unwrap_or_default();
     let mut committed = None;
@@ -201,7 +214,14 @@ pub(crate) fn send_conversation(
         committed = answer.digest.filter(|_| commit);
         Ok(())
     };
-    pass(store, &trail, (id, &restore), from, Some(digest), &mut sink)?;
+    pass(
+        Source::Login(store),
+        &trail,
+        (id, &restore),
+        from,
+        Some(digest),
+        &mut sink,
+    )?;
     if committed.as_deref() != Some(digest) {
         return Err(Error::Value(format!(
             "conversation {id}: restore {restore} was committed with unit digest {}, not the \

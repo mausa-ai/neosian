@@ -50,6 +50,7 @@ use self::grammar::{parse_scope, validate_document_path};
 use self::journal::Row;
 use self::layout::{DOCUMENTS, REDACTIONS, VERSIONS};
 pub use self::pages::Page;
+pub(crate) use self::records::TransferItem;
 pub use self::restore::Restored;
 use self::time::Stamp;
 

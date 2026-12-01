@@ -3,7 +3,7 @@ SELECT r.conversation_id, t.turn, r.seq,
        (m.created_at = t.created_at AND t.turn > 0 AND m.bytes >= 0
         AND t.messages = '[]'::jsonb AND r.seq >= 0 AND r.seq < m.records) AS valid
        {{facts}}
-FROM {{schema}}.turn_records r
+FROM {{records}} r
 JOIN {{schema}}.record_turns m
   ON (m.conversation_id, m.owner, m.part) = (r.conversation_id, r.owner, r.part)
 JOIN {{schema}}.turns t
@@ -15,4 +15,4 @@ WHERE t.neosian_format = 2 AND NOT t.redacted
   AND ($4::text IS NULL OR t.created_at < $4::text::timestamptz)
   AND ({{membership}})
 {{order}}
-LIMIT $5::bigint
+LIMIT {{limit}}

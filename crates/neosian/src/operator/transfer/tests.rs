@@ -8,7 +8,7 @@ use serde_json::json;
 
 use super::pack::Part;
 use super::restore::pass;
-use super::stream::walk;
+use super::stream::{Source, walk};
 use super::trail::Trail;
 use crate::conversation::message::{self, Message};
 use crate::conversation::turn_records::Position;
@@ -106,10 +106,15 @@ fn example(name: &str) -> (Scratch, FileStore) {
 fn the_stream_of_the_design_example_has_its_positions_and_digest() {
     let (_home, store) = example("transfer-stream");
     let mut ends = Vec::new();
-    let walked = walk(&store, &Trail::File(&store), ID, &mut |_, end| {
-        ends.push(end);
-        Ok(())
-    })
+    let walked = walk(
+        Source::Archive(&store),
+        &Trail::File(&store),
+        ID,
+        &mut |_, end| {
+            ends.push(end);
+            Ok(())
+        },
+    )
     .unwrap();
     assert_eq!(walked.digest, DIGEST);
     let counts = (walked.turns, walked.projections, walked.redactions);
@@ -134,10 +139,17 @@ fn the_stream_of_the_design_example_has_its_positions_and_digest() {
 fn parts_from(store: &FileStore, from: Option<Position>) -> Result<Vec<Part>, String> {
     let mut parts = Vec::new();
     let trail = Trail::File(store);
-    pass(store, &trail, (ID, RESTORE), from, None, &mut |part| {
-        parts.push(part);
-        Ok(())
-    })
+    pass(
+        Source::Archive(store),
+        &trail,
+        (ID, RESTORE),
+        from,
+        None,
+        &mut |part| {
+            parts.push(part);
+            Ok(())
+        },
+    )
     .map_err(|error| error.text())?;
     Ok(parts)
 }

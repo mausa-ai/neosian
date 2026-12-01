@@ -9,12 +9,14 @@ use std::path::{Path, PathBuf};
 
 use super::FileStore;
 use super::fileio::{append_line, append_turn_line, private_mkdir};
+use super::records::TurnReader;
 use super::time::Stamp;
 use crate::conversation::ids::parse_conversation_id;
 use crate::conversation::message::Message;
 use crate::conversation::rows::{
     CONVERSATIONS, PROJECTIONS, TURNS, parse_projection, render_projection, render_turn,
 };
+use crate::conversation::rows_header::Row;
 use crate::conversation::search::line_text;
 use crate::conversation::{Error, Projection, Refused, Turn};
 
@@ -39,6 +41,30 @@ fn window<T>(rows: Vec<T>, after: i64, limit: Option<i64>, turn_of: impl Fn(&T) 
         kept.truncate(limit as usize);
     }
     kept
+}
+
+/// Decode every row in the turn log under the caller's store lock.
+pub(super) fn walk_turn_log(
+    file: &Path,
+    rows: &TurnReader,
+    conversation_id: &str,
+    visit: &mut dyn FnMut(Row) -> Result<(), Error>,
+) -> Result<(), Error> {
+    use std::io::{BufRead, BufReader};
+    if !file.is_file() {
+        return Ok(());
+    }
+    let mut reader = BufReader::new(fs::File::open(file)?);
+    let mut buffer = String::new();
+    let mut number = 0;
+    loop {
+        buffer.clear();
+        if reader.read_line(&mut buffer)? == 0 {
+            return Ok(());
+        }
+        number += 1;
+        visit(rows.row(line_text(&buffer), number, conversation_id)?)?;
+    }
 }
 
 impl FileStore {
@@ -73,25 +99,16 @@ impl FileStore {
         let rows = self.turn_reader(conversation_id)?;
         let file = self.conversation_file(conversation_id, TURNS)?;
         check_cursor(after, limit)?;
-        if !file.is_file() {
-            return Ok(());
-        }
-        let mut reader = std::io::BufReader::new(fs::File::open(&file)?);
-        let (mut buffer, mut number, mut taken) = (String::new(), 0_usize, 0_i64);
+        let mut taken = 0;
         let mut open = limit != Some(0);
-        loop {
-            buffer.clear();
-            if std::io::BufRead::read_line(&mut reader, &mut buffer)? == 0 {
-                return Ok(());
-            }
-            number += 1;
-            let row = rows.row(line_text(&buffer), number, conversation_id)?;
+        walk_turn_log(&file, &rows, conversation_id, &mut |row| {
             if open && row.turn() > after as u64 {
                 taken += 1;
                 let turn = self.assemble(&rows, conversation_id, row)?;
                 open = visit(turn)? && limit.is_none_or(|limit| taken < limit);
             }
-        }
+            Ok(())
+        })
     }
 
     /// One size page of `read_turns` (DESIGN §40.46): from `hint`, the byte

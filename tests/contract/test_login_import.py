@@ -28,7 +28,8 @@ from tests.contract.login_import_host import ImportHost, serving
 from tests.contract.profile_support import run
 from tests.contract.records.importing import Conversation, Turn, message
 from tests.contract.records.snapshotting import tree
-from tests.contract.support import Binary
+from tests.contract.records.support import enable, record, write
+from tests.contract.support import Binary, serve
 from tests.contract.test_login_output import ANSI, terminal
 from tests.contract.test_machine_login import SECRET, TRUST
 
@@ -163,6 +164,77 @@ def test_import_flag_sends_every_unit_and_commits(binary: Binary) -> None:
         "targets"
     ]
     assert not (binary.home / AREA).exists()
+    assert source(binary) == before
+
+
+def test_login_transfers_a_sealed_turn_past_the_whole_read_budget(
+    binary: Binary,
+) -> None:
+    enable(binary)
+    ident = "cc-kept"
+    budget = {"NEOSIAN_MAX_TURN_BYTES": "65536"}
+    pieces = [
+        record(
+            seq,
+            0,
+            "user",
+            "prompt",
+            chr(ord("a") + seq) * 60_000,
+            content="text" if seq == 0 else None,
+            chunk=seq,
+            size=1_200_000,
+        )
+        for seq in range(20)
+    ]
+    with serve(binary, extra_env=budget) as server:
+        for index in range(0, len(pieces), 10):
+            response = write(
+                server,
+                ident,
+                "sealed",
+                pieces[index : index + 10],
+                turn_bytes=1_200_000,
+                seal=index == 10,
+            )
+        assert response["turn"]["bytes"] == 1_200_000
+        assert (
+            server.request(
+                "/v1/conversation/read_turns",
+                {"conversation_id": ident},
+            ).status
+            == 400
+        )
+    before = source(binary)
+
+    with hosting() as host:
+        result = login(
+            binary,
+            host,
+            "--workspace",
+            "none",
+            "--import",
+            "--json",
+            env={**TRUST, **budget},
+        )
+        assert result.returncode == 0, result.stderr
+        assert host.intents[0]["conversations"] == 1
+        transfers = [
+            e
+            for e in host.imports()
+            if e.path.endswith("restore_records") and e.body.get("records")
+        ]
+        assert len(transfers) > 1
+        assert all(len(e.raw) <= 983_040 for e in transfers)
+        assert transfers[-1].body["commit"] is True
+        observed = [
+            {key: item.get(key) for key in pieces[0]}
+            for e in transfers
+            for item in e.body["records"]
+        ]
+        assert observed == pieces
+    report = last(result)["import"]
+    assert report["status"] == "succeeded" and report["omitted"] == []
+    assert [unit["name"] for unit in report["units"]] == [ident]
     assert source(binary) == before
 
 

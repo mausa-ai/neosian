@@ -1,5 +1,5 @@
 //! Indexed membership and integrity of the records a winning hit uses.
-use super::{Order, statement};
+use super::{Order, indexed_newest, sql, statement};
 use crate::postgres::records_conformance::Database;
 use serde_json::Value;
 
@@ -78,6 +78,45 @@ fn operator_trigram_indexes_find_both_text_and_name() {
         );
         println!("{label} EXPLAIN {plan}");
     }
+    let indexed = indexed_newest("{{schema}}", 1);
+    db.execute(&format!("PREPARE indexed_page AS {indexed}"));
+    for (scopes, kinds, limit, pattern, count) in [
+        ("'c-71','c-103'", "'prompt','tool_call'", 20, "%qzx%", 2),
+        ("'c-103'", "'tool_call'", 8, "%helper%", 8),
+        ("'c-103'", "'prompt'", 20, "%qzx%", 0),
+        ("'c-71'", "'prompt','tool_call'", 20, "%qzx%", 1),
+        ("", "'prompt','tool_call'", 20, "%qzx%", 0),
+    ] {
+        let args =
+            format!("(ARRAY[{scopes}]::text[], ARRAY[{kinds}], NULL, NULL, {limit}, '{pattern}')");
+        let positions = |plan| {
+            db.query(&format!("EXECUTE {plan}{args}"))
+                .into_iter()
+                .map(|r| {
+                    (
+                        r.get::<_, String>("conversation_id"),
+                        r.get::<_, i32>("seq"),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let observed = positions("indexed_page");
+        assert_eq!(observed.len(), count, "{args}");
+        assert_eq!(observed, positions("plan_newest"), "{args}");
+    }
+    let routing = sql!("records/search_indexed_scope");
+    db.execute(&format!("PREPARE choose_page AS {routing}"));
+    let chosen = |target, bytes| {
+        db.query(&format!(
+            "EXECUTE choose_page(ARRAY['{target}'], NULL, NULL, {bytes})"
+        ))[0]
+            .get::<_, bool>(0)
+    };
+    assert!(chosen("c-71", 65536));
+    assert!(!chosen("c-71", 65537));
+    assert!(!chosen("absent", 1));
+    db.execute("DROP INDEX {{schema}}.records_plan_name");
+    assert!(!chosen("c-71", 65536));
     db.execute("ROLLBACK");
 }
 

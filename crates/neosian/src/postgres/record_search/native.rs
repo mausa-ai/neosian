@@ -31,28 +31,104 @@ pub(in crate::postgres) fn predicate(terms: usize, order: Order, first: usize) -
         .join(operator)
 }
 
-fn statement(schema: &str, terms: usize, order: Order) -> String {
-    let (facts, ordering) = match order {
-        Order::Newest => (
-            "",
-            "ORDER BY t.created_at DESC, r.conversation_id COLLATE \"C\" DESC, t.turn DESC, r.seq ASC",
-        ),
-        Order::Relevance => (sql!("records/search_facts"), ""),
-    };
+const NEWEST_ORDER: &str =
+    "ORDER BY t.created_at DESC, r.conversation_id COLLATE \"C\" DESC, t.turn DESC, r.seq ASC";
+// Choose the search plan by the size of the visible turns. This is a strategy
+// threshold, not a limit on the scope or the result.
+const INDEXED_SCOPE_BYTES: i64 = 64 * 1024 * 1024;
+
+fn candidates(
+    schema: &str,
+    records: &str,
+    membership: &str,
+    facts: &str,
+    ordering: &str,
+    limit: &str,
+) -> String {
     sql!("records/search_candidates")
         .replace("{{schema}}", schema)
-        .replace("{{membership}}", &predicate(terms, order, 6))
+        .replace("{{records}}", records)
+        .replace("{{membership}}", membership)
         .replace("{{facts}}", facts)
         .replace("{{order}}", ordering)
+        .replace("{{limit}}", limit)
+}
+
+fn statement(schema: &str, terms: usize, order: Order) -> String {
+    let (facts, ordering) = match order {
+        Order::Newest => ("", NEWEST_ORDER),
+        Order::Relevance => (sql!("records/search_facts"), ""),
+    };
+    candidates(
+        schema,
+        &format!("{schema}.turn_records"),
+        &predicate(terms, order, 6),
+        facts,
+        ordering,
+        "$5::bigint",
+    )
+}
+
+fn indexed_newest(schema: &str, terms: usize) -> String {
+    let head = candidates(
+        schema,
+        &format!("{schema}.turn_records"),
+        "TRUE",
+        ", r.owner, r.part",
+        NEWEST_ORDER,
+        "greatest(64, $5::bigint)",
+    );
+    let tail = candidates(schema, "matching", "TRUE", "", NEWEST_ORDER, "$5::bigint");
+    sql!("records/search_newest_indexed")
+        .replace("{{schema}}", schema)
+        .replace("{{head}}", &head)
+        .replace("{{tail}}", &tail)
+        .replace("{{membership}}", &predicate(terms, Order::Newest, 6))
+}
+
+fn has_literal_trigram(term: &str) -> bool {
+    term.as_bytes()
+        .windows(3)
+        .any(|window| window.iter().all(u8::is_ascii_alphanumeric))
+}
+
+async fn indexed_scope(
+    cx: &Context<'_, '_>,
+    since: &Option<String>,
+    before: &Option<String>,
+) -> Result<bool, Error> {
+    let query = sql!("records/search_indexed_scope").replace("{{schema}}", cx.schema);
+    let row = cx
+        .tx
+        .query_one(
+            query.as_str(),
+            &[
+                &cx.search.conversations,
+                since,
+                before,
+                &INDEXED_SCOPE_BYTES,
+            ],
+        )
+        .await
+        .map_err(failure)?;
+    Ok(row.try_get("use_indexed").map_err(failure)?)
 }
 
 pub(super) async fn offer(cx: &Context<'_, '_>, rank: &mut Candidates) -> Result<(), Error> {
     let search = cx.search;
-    let sql = statement(cx.schema, search.terms.len(), search.order);
     let kinds: Vec<_> = search.kinds.iter().map(|kind| kind.as_str()).collect();
     let stamp = |bound: Option<i64>| bound.map(|t| Stamp::from_micros(t).z());
     let (since, before) = (stamp(search.bounds.0), stamp(search.bounds.1));
     let newest = search.order == Order::Newest;
+    let use_indexed = newest
+        && search.conversations.is_some()
+        && search.terms.iter().any(|term| has_literal_trigram(term))
+        && indexed_scope(cx, &since, &before).await?;
+    let sql = if use_indexed {
+        indexed_newest(cx.schema, search.terms.len())
+    } else {
+        statement(cx.schema, search.terms.len(), search.order)
+    };
     let limit = newest.then_some(search.limit as i64);
     let patterns: Vec<_> = search
         .terms

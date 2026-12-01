@@ -2,8 +2,9 @@
 //! and 22): each turn's header then its records in `seq` order, then the
 //! projections, then the trail acts. Each item comes with the position a
 //! server answers once it holds that item, and the unit digest runs as the
-//! stream passes. One source turn is held at a time (`read_turns_each`),
-//! and the trail one page at a time. The projection list is read whole,
+//! stream passes. The login snapshot can stream a large sealed turn
+//! directly from its records file. Other turns are read one at a time.
+//! The trail is read by page and the projection list is read whole,
 //! in the order the store keeps it, because that read is the order's
 //! oracle.
 
@@ -11,6 +12,22 @@ use super::trail::Trail;
 use crate::conversation::turn_records::{Header, Position, TurnRecord, UnitDigest, each_record};
 use crate::conversation::{Error, Projection, Redaction, Turn};
 use crate::state::State;
+use crate::store::{FileStore, TransferItem};
+
+#[derive(Clone, Copy)]
+pub(super) enum Source<'a> {
+    Archive(&'a dyn State),
+    Login(&'a FileStore),
+}
+
+impl<'a> Source<'a> {
+    fn state(self) -> &'a dyn State {
+        match self {
+            Self::Archive(state) => state,
+            Self::Login(store) => store,
+        }
+    }
+}
 
 /// One item of the stream with its place where the stream gives it.
 pub(super) enum Piece {
@@ -41,49 +58,38 @@ pub(super) fn place(at: Position) -> (u64, u64, u64, u64) {
 /// it. A source whose turns do not ascend cannot be restored and is
 /// refused when the turn arrives.
 pub(super) fn walk(
-    source: &dyn State,
+    source: Source<'_>,
     trail: &Trail<'_>,
     id: &str,
     visit: &mut Visit<'_>,
 ) -> Result<Walked, Error> {
-    let mut digest = UnitDigest::default();
-    let mut at = Position::default();
-    let mut turns = 0;
-    source.read_turns_each(id, 0, None, &mut |turn| {
-        if turns > 0 && turn.turn <= at.turn {
-            return Err(Error::Value(format!(
-                "conversation {id}: turn {} follows turn {} in the archive, and a restore takes \
-                 turns ascending",
-                turn.turn, at.turn
-            )));
-        }
-        turns += 1;
-        let header = header_of(id, &turn)?;
-        let records = header.records;
-        digest.header(&header);
-        at = Position {
-            turn: turn.turn,
-            seq: 0,
-            complete: records == 0,
-            ..Position::default()
-        };
-        visit(Piece::Header(header), at)?;
-        let mut failed = None;
-        let converted = each_record(&turn.messages, &mut |record| {
-            if failed.is_some() {
-                return;
-            }
-            digest.record(turn.turn, &record);
-            at.seq = record.seq + 1;
-            at.complete = at.seq == records;
-            if let Err(error) = visit(Piece::Record(turn.turn, record), at) {
-                failed = Some(error);
-            }
-        });
-        converted.map_err(|why| unfit(id, turn.turn, &why))?;
-        failed.map_or(Ok(true), Err)
-    })?;
-    let projections = source.read_projections(id, 0, None)?;
+    let mut turns = TurnWalk {
+        id,
+        visit,
+        digest: UnitDigest::default(),
+        at: Position::default(),
+        count: 0,
+        records: 0,
+    };
+    match source {
+        Source::Archive(state) => state.read_turns_each(id, 0, None, &mut |turn| {
+            turns.whole(turn)?;
+            Ok(true)
+        })?,
+        Source::Login(store) => store.read_transfer_items(id, &mut |item| match item {
+            TransferItem::Whole(turn) => turns.whole(turn),
+            TransferItem::Header(header) => turns.header(header),
+            TransferItem::Record(turn, record) => turns.record(turn, record),
+        })?,
+    }
+    let TurnWalk {
+        mut digest,
+        mut at,
+        count: turns,
+        visit,
+        ..
+    } = turns;
+    let projections = source.state().read_projections(id, 0, None)?;
     let counted = projections.len();
     for (index, entry) in projections.into_iter().enumerate() {
         digest.projection(&entry);
@@ -105,6 +111,56 @@ pub(super) fn walk(
         redactions: at.redactions as usize,
         digest: digest.finish(),
     })
+}
+
+struct TurnWalk<'a, 'v> {
+    id: &'a str,
+    visit: &'a mut Visit<'v>,
+    digest: UnitDigest,
+    at: Position,
+    count: usize,
+    records: u64,
+}
+
+impl TurnWalk<'_, '_> {
+    fn header(&mut self, header: Header) -> Result<(), Error> {
+        let turn = header.turn;
+        if self.count > 0 && turn <= self.at.turn {
+            let (id, previous) = (self.id, self.at.turn);
+            return Err(Error::Value(format!(
+                "conversation {id}: turn {turn} follows turn {previous} in the archive, and a restore takes turns ascending"
+            )));
+        }
+        self.count += 1;
+        self.records = header.records;
+        self.digest.header(&header);
+        self.at = Position {
+            turn,
+            seq: 0,
+            complete: self.records == 0,
+            ..Position::default()
+        };
+        (self.visit)(Piece::Header(header), self.at)
+    }
+
+    fn record(&mut self, turn: u64, record: TurnRecord) -> Result<(), Error> {
+        self.digest.record(turn, &record);
+        self.at.seq = record.seq + 1;
+        self.at.complete = self.at.seq == self.records;
+        (self.visit)(Piece::Record(turn, record), self.at)
+    }
+
+    fn whole(&mut self, turn: Turn) -> Result<(), Error> {
+        self.header(header_of(self.id, &turn)?)?;
+        let mut failed = None;
+        let converted = each_record(&turn.messages, &mut |record| {
+            if failed.is_none() {
+                failed = self.record(turn.turn, record).err();
+            }
+        });
+        converted.map_err(|why| unfit(self.id, turn.turn, &why))?;
+        failed.map_or(Ok(()), Err)
+    }
 }
 
 /// A turn's header: its records counted and their texts' bytes summed by

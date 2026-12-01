@@ -12,6 +12,13 @@ phase close names the version.
   when the host displays a recording notice and its scoped gateway advertises
   turn records. It declares `hosted_capture=1` on machine document requests.
   If the host loses record support later, these turns stay queued.
+- **Newest-first search in large PostgreSQL record scopes.** When the
+  text and tool-name trigram indexes are available, a small ordered scan
+  fills common queries and indexed lookup finds selective matches without
+  trusting the row estimate for a newly sealed conversation.
+- **Restore large sealed turns at login.** Login import streams the
+  original records when a turn exceeds the FileStore whole-read budget.
+  Large tool results travel in bounded restore parts.
 
 ## [3.0.1] - 2026-11-30
 

@@ -28,6 +28,8 @@ mod source;
 mod staging;
 mod stale;
 mod sweep;
+mod transfer;
+pub(crate) use transfer::TransferItem;
 #[cfg(test)]
 mod tests;
 mod write;

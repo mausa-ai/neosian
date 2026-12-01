@@ -23,7 +23,7 @@
 
 use super::Unit;
 use super::pack::{Packer, Part, check};
-use super::stream::{Walked, place, walk};
+use super::stream::{Source, Walked, place, walk};
 use super::trail::Trail;
 use crate::conversation::turn_records::{Position, Restore, Restored, Staged, restore_id};
 use crate::conversation::{Error, Refused};
@@ -98,9 +98,14 @@ pub(super) fn prepare(
     if start != Start::Done && occupied(target, id)? {
         return Err(Refused::conflict(id, "target_occupied").into());
     }
-    let walked = pass(source, trail, (id, &restore), from, None, &mut |part| {
-        check(id, &part)
-    })?;
+    let walked = pass(
+        Source::Archive(source),
+        trail,
+        (id, &restore),
+        from,
+        None,
+        &mut |part| check(id, &part),
+    )?;
     if start == Start::Done && probed.digest.as_deref() != Some(walked.digest.as_str()) {
         return Err(Error::Value(format!(
             "conversation {id}: restore {restore} is already committed on the server with unit \
@@ -153,7 +158,14 @@ pub(super) fn send(
         Ok(())
     };
     let measured = Some(planned.walked.digest.as_str());
-    pass(source, trail, (id, &restore), from, measured, &mut sink)?;
+    pass(
+        Source::Archive(source),
+        trail,
+        (id, &restore),
+        from,
+        measured,
+        &mut sink,
+    )?;
     if committed.as_deref() != measured {
         return Err(Error::Value(format!(
             "conversation {id}: restore {restore} was committed with unit digest {}, but this \
@@ -176,7 +188,7 @@ pub(super) fn send(
 /// while it was read, and its turns, projections and acts may not belong
 /// together.
 pub(super) fn pass(
-    source: &dyn State,
+    source: Source<'_>,
     trail: &Trail<'_>,
     (id, restore): (&str, &str),
     from: Option<Position>,

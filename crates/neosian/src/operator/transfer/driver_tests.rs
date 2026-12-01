@@ -145,9 +145,14 @@ fn an_import_cut_at_any_request_is_finished_by_the_next_import() {
     let home = Scratch::new("transfer-driver-archive");
     let source = archive(&home, 2_100);
     let trail = Trail::File(&source);
-    let digest = super::stream::walk(&source, &trail, ID, &mut |_, _| Ok(()))
-        .unwrap()
-        .digest;
+    let digest = super::stream::walk(
+        super::stream::Source::Archive(&source),
+        &trail,
+        ID,
+        &mut |_, _| Ok(()),
+    )
+    .unwrap()
+    .digest;
     let read = |store: &FileStore| -> Vec<serde_json::Value> {
         let turns = store.read_turns(ID, 0, None).unwrap();
         turns.iter().map(crate::wire::encode::turn).collect()
