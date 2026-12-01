@@ -8,6 +8,8 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.0.2] - 2026-12-01
+
 - Machine login can install a profile that captures tool inputs and outputs
   when the host displays a recording notice and its scoped gateway advertises
   turn records. It declares `hosted_capture=1` on machine document requests.
