@@ -71,7 +71,7 @@ a guard against accidents, not a sandbox.
 
 | command | takes | does |
 |---|---|---|
-| `start` | `agent` (`opencode`, `codex`, `claude-code`, `pi`, `cursor`, `vibe`, `muse`), `prompt`, `mode` (`read-only`, the default, or `write`), optional `model`, `directory`, `session` | starts the child's first turn and returns its `child` ID at once |
+| `start` | `agent` (`opencode`, `codex`, `claude-code`, `pi`, `cursor`, `agy`, `vibe`, `muse`), `prompt`, `mode` (`read-only`, the default, or `write`), optional `model`, `directory`, `session` | starts the child's first turn and returns its `child` ID at once |
 | `wait` | `child`, optional `seconds` (0 to 30, default 10) | waits until the turn ends or `seconds` pass, then returns what is new and, once the turn has ended, the answer |
 | `send` | `child`, `prompt` | starts the next turn of the same harness session; refused while a turn runs. A turn that failed before anything of it was filed leaves no session to continue: its answer's last note says to stop the child or start a new one, not to send |
 | `stop` | `child` | ends a running turn and the child; its harness session stays in that harness |
@@ -467,8 +467,8 @@ and result, then the answer. It hands each of them over through an entry of
 its own (the hidden `neosian harness-file`), which checks the watcher's plan
 again and takes the session and the project from it; whatever reaches
 `neosian record` itself, for any client, goes through that client's ordinary
-hook readers (Antigravity's and Vibe's read their own files, Antigravity
-being a client that hooks into neosian, never a child), so no payload
+hook readers (the Antigravity and Vibe hook readers use their own files),
+so no payload
 sent to it is taken for a watcher's. So the turn follows the recorder's rules
 exactly: capture consent and capture off, `neosian record pause`, the keep
 limit, and the store and policy the turn was closed under, through the same
