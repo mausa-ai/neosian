@@ -121,8 +121,8 @@ pub fn run(_args: &Watch, err: &mut impl Write) -> io::Result<u8> {
         directory: &plan.directory,
         private: private.path(),
         selection: &plan.selection,
-        // A Cursor chat is known once announced (X5b).
-        session: (plan.agent != Agent::Cursor || resume).then_some(session),
+        // Cursor and Antigravity choose their own first session IDs.
+        session: (!matches!(plan.agent, Agent::Cursor | Agent::Agy) || resume).then_some(session),
         child_home: plan.child_home.as_deref(),
         session_dir: plan.session_dir.as_deref(),
     };

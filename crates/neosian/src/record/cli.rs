@@ -109,12 +109,20 @@ pub fn run(args: &Record, out: &mut impl Write, err: &mut impl Write) -> io::Res
     let json = args.json;
     let cwd = env::current_dir()?;
     let layout = layout_of(args.project.as_deref(), &cwd);
+    let legacy = args.root.is_some()
+        || args.url.is_some()
+        || args.schema.is_some()
+        || args.scope.is_some()
+        || !args.mount.is_empty();
+    let profile = |project: &Path| {
+        crate::profile::resolve::for_store(args.profile.as_deref(), project, legacy)
+    };
     if !PAYLOAD_PROJECT.contains(&args.agent.as_str())
         || args.project.is_some()
         || args.profile.is_some()
         || env::var_os("NEOSIAN_PROFILE").is_some_and(|v| !v.is_empty())
     {
-        match crate::profile::resolve::selected(args.profile.as_deref(), &layout) {
+        match profile(&layout) {
             Ok(Some(selected)) => return super::profile::run(args, selected, None, out, err),
             Ok(None) => {}
             Err(message) => return failed(&message, None, json, out, err),
@@ -179,7 +187,7 @@ pub fn run(args: &Record, out: &mut impl Write, err: &mut impl Write) -> io::Res
             cursor_project(&payload)
         };
         project_dir = project.clone();
-        match crate::profile::resolve::selected(args.profile.as_deref(), &project) {
+        match profile(&project) {
             Ok(Some(selected)) => {
                 return super::profile::run(args, selected, Some(payload), out, err);
             }

@@ -112,11 +112,11 @@ and keeps the file's mode, and because you asked for it, it replaces a file
 even when the file is read-only. `--binary PATH` chooses the registered
 executable. `status --json` reports paths and registrations without provider
 credentials. `neosian update` installs an available stable release through this
-native installation's updater and verifies the installed version. It then runs
-the installed release's `setup --refresh`, whose output passes through as it
-runs, and ends by saying that running clients use the new release once
-restarted. `--check` previews the install without installing or refreshing;
-`--write` remains accepted for existing scripts.
+native installation's updater and verifies the installed version. It runs
+the installed release's `setup --refresh` after an install and when the binary
+is already current. This retries client repairs after an interrupted update.
+Restart the clients the refresh names. `--check` previews the install
+without installing or refreshing. `--write` remains accepted for existing scripts.
 Those two flags cannot be combined. The command refuses a major-version jump:
 it installs and refreshes nothing and names the command to run yourself, for
 example `not applied (3.0.0 is a new major); run it yourself:
@@ -137,9 +137,10 @@ new major:
    or the installer (`curl -fsS https://neosian.com/install | sh -s --
    --version 3.0.0`), or the package manager (`npm install -g
    neosian@3.0.0`, `cargo install neosian --version 3.0.0 --locked`), or on
-   Windows the 3.0.0 PowerShell installer or MSI. Installing changes no
-   registration.
-2. Run `neosian setup --refresh` with the new binary. It brings the
+   Windows the 3.0.0 PowerShell installer or MSI. The current neosian.com shell
+   installer also refreshes registrations when it replaces an existing binary.
+2. With the standalone updater or a package manager, run `neosian setup --refresh`
+   with the new binary. It brings the
    registrations that exist to 3.0.0 and moves each client from
    `neosian-memory` to `neosian` (below); a second run changes nothing, and
    `neosian setup --undo-rename` puts the clients back on `neosian-memory`.

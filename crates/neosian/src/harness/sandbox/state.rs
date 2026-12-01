@@ -103,6 +103,16 @@ pub fn client(agent: Agent) -> Client {
             protect: &[],
             tmp_var: None,
         },
+        Agent::Agy => Client {
+            var: "",
+            under_var: "",
+            default: ".gemini/antigravity-cli",
+            dirs: &[],
+            files: &[],
+            patterns: &[],
+            protect: &[],
+            tmp_var: None,
+        },
         // Muse Code 1.4.25: its data directory; a child writes only its own
         // session's directory there (`muse.rs`).
         Agent::Muse => Client {
@@ -182,11 +192,8 @@ pub fn roots(home: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Vec<PathBuf
     // keeps configuration and data apart.
     found.extend(super::pi::moved(home, var));
     found.extend(super::cursor::roots(home, var));
-    // Antigravity, an ordinary client and never a child (X7b): its
-    // configuration, whose hooks run outside any sandbox (X5d), and its CLI
-    // state. Vibe's home is its client's own root.
+    // Antigravity keeps its integration configuration apart from its CLI state.
     found.push(home.join(".gemini/config"));
-    found.push(home.join(".gemini/antigravity-cli"));
     // Muse Code keeps its configuration apart from its data.
     found.extend(super::muse::roots(home, var));
     found.iter().filter_map(|root| resolve(root)).collect()
@@ -220,6 +227,10 @@ pub fn rules(
         Agent::Vibe => {
             let (allow, protect) = super::vibe::rules(child_home)?;
             (allow, protect, vec![])
+        }
+        Agent::Agy => {
+            let own = super::agy::rules(home, directory, session)?;
+            (own.allow, own.protect, own.hidden)
         }
         Agent::Muse => (super::muse::rules(session_dir)?, vec![], vec![]),
         _ => (vec![], vec![], vec![]),

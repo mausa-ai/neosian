@@ -16,6 +16,7 @@
 //! integrations from loading (X5b).
 
 mod admission;
+mod agy;
 #[cfg(test)]
 mod children_tests;
 pub mod cursor;
@@ -136,7 +137,7 @@ pub fn admit(
     };
     let (launch, credential) = confine(&turn, Path::new(macos::FACILITY))?;
     // A child of these kinds has no MCP at all: it never had the store to lose.
-    let lost = credential && !matches!(agent, Agent::Pi | Agent::Cursor | Agent::Muse);
+    let lost = credential && !matches!(agent, Agent::Pi | Agent::Cursor | Agent::Agy | Agent::Muse);
     Ok(Admitted {
         launch,
         notes: lost

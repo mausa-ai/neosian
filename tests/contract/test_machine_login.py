@@ -213,6 +213,10 @@ def host_server() -> Iterator[Host]:
 
 
 def test_device_login_refresh_logout(binary: Binary) -> None:
+    local_path = "/project/local-before-login"
+    local_text = "This document is stored only on this machine."
+    seeded = binary.run("memory", "create", local_path, "--content", local_text)
+    assert seeded.returncode == 0, seeded.stderr
     with host_server() as host:
         result = run(
             binary,
@@ -248,6 +252,12 @@ def test_device_login_refresh_logout(binary: Binary) -> None:
         viewed = run(binary, "memory", "view", "/project", env=TRUST)
         assert viewed.returncode == 0, (viewed.stdout, viewed.stderr)
         assert host.calls[-1][0] == "/state/v1/memory/list_documents"
+        calls = len(host.calls)
+        local = run(
+            binary, "memory", "view", local_path, "--root", str(binary.home), env=TRUST
+        )
+        assert local.returncode == 0 and local_text in local.stdout, local.stderr
+        assert len(host.calls) == calls
         refreshed = run(binary, "login", "--refresh", "--json", env=TRUST)
         assert json.loads(refreshed.stdout)["updated"] is False
         assert host.calls[-1][2] == '"1"'
@@ -278,10 +288,38 @@ def test_device_login_refresh_logout(binary: Binary) -> None:
         assert pinned.returncode == 1 and "storage differs" in pinned.stdout
         logged_out = run(binary, "logout", "--json", env=TRUST)
         assert json.loads(logged_out.stdout)["revoked"] and not cred.exists()
-        assert (
-            json.loads(binary.run("status", "--json").stdout)["profile"]["ready"]
-            is False
+        status = json.loads(binary.run("status", "--json").stdout)
+        assert status.get("profile") is None and status["login"]["connected"] is False
+        calls = len(host.calls)
+        local = run(binary, "memory", "view", local_path, env=TRUST)
+        assert local.returncode == 0 and local_text in local.stdout, local.stderr
+        pinned = run(
+            binary, "memory", "view", "/project", "--profile", "personal", env=TRUST
         )
+        assert pinned.returncode != 0 and "run neosian login" in pinned.stderr
+        started = run(
+            binary,
+            "mcp",
+            "--actor",
+            "mcp:pi",
+            env=TRUST,
+            stdin=json.dumps(
+                {
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": "initialize",
+                    "params": {
+                        "protocolVersion": "2025-06-18",
+                        "capabilities": {},
+                        "clientInfo": {"name": "fixture", "version": "1"},
+                    },
+                }
+            )
+            + "\n",
+        )
+        assert started.returncode == 0, started.stderr
+        assert json.loads(started.stdout)["result"]["serverInfo"]["name"] == "neosian"
+        assert len(host.calls) == calls
         gone = run(binary, "logout", "--forget", "--json", env=TRUST)
         assert gone.returncode == 0 and "locally" in gone.stderr
         assert not (binary.home / "profiles" / "personal.toml").exists()

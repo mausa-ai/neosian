@@ -1398,14 +1398,14 @@ two project directories, each session in its own `proj:` scope.
 | Antigravity CLI | contract only: `mcpServers.neosian` in `~/.gemini/config/mcp_config.json` or `.agents/mcp_config.json` (1.5.15) | contract only: one `neosian` hook group plus this turn's transcript window, replayed 1.5.15 captures; no live walkthrough yet | contract only: one user registration, the project from the payload's `cwd`; no live walkthrough yet | contract only: `SessionStart` `injectSteps` (delivery seen live in 1.5.15 with another hook) |
 | Mistral Vibe | contract only: a `[[mcp_servers]]` element in `$VIBE_HOME/config.toml` or a trusted `.vibe/config.toml` (3.1.5) | contract only: six `neosian-*` hook elements, each turn closed by its committed record in the session store, replayed 3.1.5 captures; no live walkthrough yet | contract only: one user registration, the project from the session folder; no live walkthrough yet | ✓ `session_start` `additional_context`, confirmed with a live canary on 3.1.5 (2026-11-29) |
 
-Mistral Vibe and Muse Code also run as harness children; Antigravity CLI
-cannot (see "Sessions in another harness").
+Mistral Vibe, Muse Code and Antigravity CLI also run as harness children
+(see "Sessions in another harness").
 
 ## Sessions in another harness
 
 An agent in one client can start, follow, continue and stop a session in
 another installed one (Claude Code, Codex, OpenCode, Pi, Mistral Vibe,
-Muse Code or, on macOS, Cursor) through the `harness`
+Muse Code or, on macOS, Cursor and Antigravity CLI) through the `harness`
 MCP tool, once
 `[harness] enabled = true` stands in neosian's `config.toml`. Each turn is
 one run of that client's own headless command (`claude -p`, `codex exec`,
@@ -1433,10 +1433,9 @@ neosian's memory of its own when the store is reached without a
 credential. A Muse Code child runs with hooks off, a private configuration
 home and the session neosian names, and no MCP at all: Muse withholds
 every MCP server in a workspace it does not trust, and neosian never
-trusts a child's workspace. Both ran live (2026-11-29). Two supported clients cannot be children: Claude
-Desktop has no headless command, and Google's terms for Antigravity's
-consumer plans do not allow another agent to drive `agy`, so neosian never
-starts it; Antigravity stays an ordinary client. Read
+trusts a child's workspace. Both ran live (2026-11-29). An Antigravity child
+uses the official `agy` headless command on macOS and the CLI's own sign-in.
+The macOS policy isolates its MCP configuration, hooks and plugins. Read
 `neosian docs harness` for the
 commands, the policy, the per-client modes and what each does not guarantee.
 The tool is absent on Windows.

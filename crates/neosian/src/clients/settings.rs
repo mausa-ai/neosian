@@ -92,10 +92,11 @@ pub fn resolve_profile(
     legacy: bool,
     context: &Context,
 ) -> Result<Settings, String> {
-    let Some(selected) = crate::profile::resolve::selected(name, &context.cwd)? else {
+    let legacy = root.is_some() || url.is_some() || legacy;
+    let Some(selected) = crate::profile::resolve::for_store(name, &context.cwd, legacy)? else {
         return resolve(root, url, context);
     };
-    selected.conflicts(root.is_some() || url.is_some() || legacy)?;
+    selected.conflicts(legacy)?;
     selected.check()?;
     let mut credentials = Vec::new();
     for source in &selected.profile.sources {

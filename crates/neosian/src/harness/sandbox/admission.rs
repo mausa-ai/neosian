@@ -21,8 +21,10 @@ pub(super) fn presets(
     selection: &[String],
     directory: &Path,
 ) -> Result<Launch, String> {
-    if agent == Agent::Cursor {
-        return Err(say("cursor_macos_only", &[]));
+    match agent {
+        Agent::Cursor => return Err(say("cursor_macos_only", &[])),
+        Agent::Agy => return Err(say("agy_macos_only", &[])),
+        _ => {}
     }
     if !matches!(agent, Agent::Pi | Agent::Vibe | Agent::Muse) {
         return Ok(Launch::Presets { unset: Vec::new() });

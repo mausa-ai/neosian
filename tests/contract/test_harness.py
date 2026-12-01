@@ -72,6 +72,7 @@ def test_the_tool_is_absent_unless_enabled(
         "pi",
         "cursor",
         "vibe",
+        "agy",
         "muse",
     ]
     assert properties["mode"]["default"] == "read-only"
@@ -173,7 +174,7 @@ def test_start_wait_send_stop_and_list(
     assert [child["child"] for child in listed["children"]] == ["h1"]
     assert listed["children"][0]["state"] == "finished"
     assert listed["available"] == ["opencode", "codex", "claude-code"]
-    assert listed["missing"] == ["pi", "cursor", "vibe", "muse"]
+    assert listed["missing"] == ["pi", "cursor", "vibe", "agy", "muse"]
     stopped = session.harness(command="stop", child="h1")
     assert stopped["state"] == "stopped"
     refused = session.call("harness", command="send", child="h1", prompt="third")
@@ -291,7 +292,7 @@ def test_a_missing_harness_names_the_available_ones(binary: Binary) -> None:
     )
     listed = session.harness(command="list")
     assert listed["available"] == ["opencode", "claude-code"]
-    assert listed["missing"] == ["codex", "pi", "cursor", "vibe", "muse"]
+    assert listed["missing"] == ["codex", "pi", "cursor", "vibe", "agy", "muse"]
     session.close()
 
 
@@ -625,18 +626,13 @@ def test_children_run_side_by_side(binary: Binary, harnesses: Harnesses) -> None
     session.close()
 
 
-def test_antigravity_is_never_a_child(binary: Binary) -> None:
-    """W7 (X7b): Google's terms for Antigravity's consumer plans do not allow
-    another agent to drive `agy`. `agent="agy"` is refused as any unknown
-    agent is, an `agy` on the PATH never runs, and the tool lists no agy."""
+def test_antigravity_is_offered_by_the_harness(binary: Binary) -> None:
     harnesses = Harnesses(binary, programs=("agy",)).install()
     harnesses.enable()
     session = Session(binary, harnesses.env())
     enum = session.tools()["harness"]["inputSchema"]["properties"]["agent"]
-    assert "agy" not in json.dumps(enum["anyOf"][0])
-    is_error, said = session.call("harness", command="start", agent="agy", prompt="x")
+    assert "agy" in enum["anyOf"][0]["enum"]
     listed = session.harness(command="list")
     session.close()
-    assert is_error and "agent: Input should be" in said and "agy" not in said, said
     assert harnesses.entries() == []
-    assert "agy" not in listed["available"] + listed["missing"]
+    assert "agy" in listed["available"]

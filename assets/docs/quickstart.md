@@ -13,7 +13,8 @@ curl -fsS https://neosian.com/install | sh
 "$HOME/.neosian/bin/neosian" setup --check
 ```
 
-If your host offers device sign-in, run `neosian login --host URL` with its
+Setup works locally without an account. If your host offers device sign-in,
+run `neosian login --host URL` with its
 HTTPS discovery URL after installation and before setup. See `neosian docs login`
 for device approval, recording controls and headless connections.
 

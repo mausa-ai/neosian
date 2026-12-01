@@ -101,8 +101,8 @@ pub fn turn(
     // Admission before any client command runs: on macOS the turn's policy
     // is prepared here, and the client's metadata commands run under it with
     // the child's environment (X4e P4); the watcher prepares its own again.
-    // A Cursor chat is known once announced (X5b).
-    let announced = child.agent == Agent::Cursor;
+    // Cursor and Antigravity choose their own first session IDs.
+    let announced = matches!(child.agent, Agent::Cursor | Agent::Agy);
     let known = !announced || child.session.is_some();
     // A Vibe child's private home is made at its first turn (X6a), and a
     // Muse child's session directory outside it (X6c U5).
@@ -142,7 +142,7 @@ pub fn turn(
         Some(Status::Unknown(reason)) => notes.push(signin::unknown(child.agent, &reason)),
         Some(Status::SignedIn) | None => {}
     }
-    // A Pi, Cursor, Vibe or Muse session is continued only after
+    // A Pi, Cursor, Vibe, Antigravity or Muse session is continued only after
     // this child's own watcher filed a turn of it (X5b, X5d, X6a).
     let stateful = !matches!(
         child.agent,
@@ -168,7 +168,7 @@ pub fn turn(
     let local = super::sandbox::local_store(&store, &child.directory);
     let no_store = say("sandbox_no_store", &[]);
     match child.agent {
-        Agent::Cursor => notes.push(say("no_mcp", &[("agent", child.agent.name())])),
+        Agent::Cursor | Agent::Agy => notes.push(say("no_mcp", &[("agent", child.agent.name())])),
         Agent::Muse => notes.push(say("muse_no_mcp", &[])),
         Agent::Vibe if local => notes.push(say("child_memory", &[("agent", "vibe")])),
         Agent::Vibe if !notes.contains(&no_store) => notes.push(no_store),

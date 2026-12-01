@@ -39,11 +39,12 @@ registered project root containing the current directory, then a directory a
 login import resolved (the exact directory login bound, else the workspace
 the directory's historical scope `user:<login>/proj:<name>` was imported to,
 while it stays assigned; `neosian docs login`), then the default from machine
-login. Recorders use their
+login while signed in. Recorders use their
 client's project anchor (`--project`, or Cursor's workspace roots). Selection
 does not merge profiles. An absent, invalid or unbound selected profile fails
-closed. Legacy `--root`, `--url`, `--schema`, `--scope`, `--mount` and ambient
-`NEOSIAN_SCOPE` conflict with a profile. An ambient `NEOSIAN_POSTGRES_DSN`
+closed. Explicit `--root`, `--url`, `--schema`, `--scope` or `--mount` bypasses
+the implicit machine default. Those flags and ambient `NEOSIAN_SCOPE` still
+conflict with a named or project-assigned profile. An ambient `NEOSIAN_POSTGRES_DSN`
 also conflicts unless a selected Postgres binding explicitly references it.
 
 Profiles live at `$NEOSIAN_HOME/profiles/<name>.toml`, with private local

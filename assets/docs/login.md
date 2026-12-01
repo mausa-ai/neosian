@@ -246,7 +246,8 @@ when the remote revocation service is unavailable. Restart the bridge after
 changing its workspace assignment or process environment.
 
 `neosian logout` requests revocation of the current credential and clears
-local access. Managed selections still resolve and require login. Review
+hosted access. New sessions in unbound directories use local storage again.
+Explicitly selected or assigned managed profiles continue to require login. Review
 the host's devices page if revocation could not be confirmed. For an
 environment credential, also unset the variable. `logout --forget` removes
 the managed assignments and default. A replacement login retires the prior

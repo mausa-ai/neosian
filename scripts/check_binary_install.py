@@ -113,8 +113,22 @@ def check() -> None:
             )
             source = (ROOT / "assets/docs/quickstart.md").read_text(encoding="utf-8")
             assert docs == source.split("---", 2)[2].strip() + "\n"
+            opencode = home / ".config/opencode/opencode.json"
+            opencode.parent.mkdir()
+            entry = {"type": "local", "command": [str(binary), "mcp"], "enabled": True}
+            opencode.write_text(json.dumps({"mcp": {"neosian-memory": entry}}))
+            upgraded = subprocess.run(
+                ["sh", str(ROOT / "scripts/install.sh")],
+                env=run_env,
+                capture_output=True,
+                text=True,
+                timeout=90,
+                check=False,
+            )
+            assert upgraded.returncode == 0, upgraded.stdout + upgraded.stderr
+            assert json.loads(opencode.read_text())["mcp"] == {"neosian": entry}
             print(
-                f"installed {expected}; receipt, updater, PATH and embedded docs verified"
+                f"installed {expected}; receipt, updater, PATH, embedded docs and rename verified"
             )
         print("corrupt archive refused before installation")
 

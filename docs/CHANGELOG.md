@@ -8,6 +8,15 @@ phase close names the version.
 
 ## [Unreleased]
 
+- `neosian update` refreshes existing client registrations on the current
+  release, so it can finish a skipped MCP rename. The shell installer also
+  refreshes registrations when replacing an installed binary.
+- Signing out restores local access in unbound directories. Explicit local
+  store flags bypass the implicit hosted default while signed in.
+- The macOS harness can start and continue the official Antigravity CLI
+  using its own sign-in and the headless streaming interface. Its child
+  runs with MCP, hook and plugin configuration isolated.
+
 ## [3.0.2] - 2026-12-01
 
 - Machine login can install a profile that captures tool inputs and outputs

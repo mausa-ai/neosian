@@ -80,6 +80,7 @@ pub(super) fn drive(
     // SIGTERM is for everyone but the watcher, which sends it.
     ignore_sigterm();
     let asked = prompt.clone();
+    let prompt = plan.agent.stdin(&prompt);
     if let Some(mut stdin) = harness.stdin.take() {
         thread::spawn(move || {
             let _ = stdin.write_all(&prompt);

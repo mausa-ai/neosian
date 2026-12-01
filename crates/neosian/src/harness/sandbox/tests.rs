@@ -21,6 +21,10 @@ impl Fixture {
             std::fs::create_dir_all(scratch.path().join(dir)).unwrap();
         }
         std::fs::write(scratch.path().join("home/.neosian/.store.lock"), "\0").unwrap();
+        scratch.plant(
+            &format!("home/.gemini/antigravity-cli/conversations/{SESSION}.db"),
+            "existing Antigravity conversation",
+        );
         let private = Private::make_for(Agent::Cursor).unwrap();
         Self { scratch, private }
     }

@@ -28,8 +28,9 @@ impl Selection {
         project: &Path,
         mounts: bool,
     ) -> Result<Self, String> {
-        if let Some(selected) = crate::profile::resolve::selected(profile, project)? {
-            selected.conflicts(root.is_some() || url.is_some() || schema.is_some() || mounts)?;
+        let legacy = root.is_some() || url.is_some() || schema.is_some() || mounts;
+        if let Some(selected) = crate::profile::resolve::for_store(profile, project, legacy)? {
+            selected.conflicts(legacy)?;
             selected.check()?;
             return Ok(Self::Profile(Box::new(selected)));
         }

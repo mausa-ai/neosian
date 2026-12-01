@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use super::events::Event;
-use super::{claude, codex, cursor, muse, opencode, pi, vibe};
+use super::{agy, claude, codex, cursor, muse, opencode, pi, vibe};
 
 mod check;
 pub(super) use check::executable;
@@ -22,26 +22,29 @@ pub enum Agent {
     Pi,
     Cursor,
     Vibe,
+    Agy,
     Muse,
 }
 
 impl Agent {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::OpenCode,
         Self::Codex,
         Self::ClaudeCode,
         Self::Pi,
         Self::Cursor,
         Self::Vibe,
+        Self::Agy,
         Self::Muse,
     ];
-    pub const NAMES: [&'static str; 7] = [
+    pub const NAMES: [&'static str; 8] = [
         "opencode",
         "codex",
         "claude-code",
         "pi",
         "cursor",
         "vibe",
+        "agy",
         "muse",
     ];
 
@@ -58,6 +61,7 @@ impl Agent {
             Self::Pi => "pi",
             Self::Cursor => "cursor",
             Self::Vibe => "vibe",
+            Self::Agy => "agy",
             Self::Muse => "muse",
         }
     }
@@ -69,6 +73,15 @@ impl Agent {
         match self {
             Self::Muse => "muse-code",
             other => other.name(),
+        }
+    }
+
+    /// The bytes the harness reads on stdin for `prompt`: the prompt itself,
+    /// or for Antigravity one stream-json `user` line (X6a).
+    pub fn stdin(self, prompt: &[u8]) -> Vec<u8> {
+        match self {
+            Self::Agy => agy::stdin(prompt),
+            _ => prompt.to_vec(),
         }
     }
 
@@ -88,6 +101,7 @@ impl Agent {
             Self::Pi => "pi",
             Self::Cursor => "cursor-agent",
             Self::Vibe => "vibe",
+            Self::Agy => "agy",
             Self::Muse => "muse",
         }
     }
@@ -104,6 +118,7 @@ impl Agent {
             Self::Pi => pi::read(&event),
             Self::Cursor => cursor::read(&event),
             Self::Vibe => vibe::read(&event),
+            Self::Agy => agy::read(&event),
             Self::Muse => muse::read(&event),
         }
     }
@@ -253,6 +268,7 @@ pub fn plan(request: &Request) -> Result<Plan, Unplanned> {
         Agent::Pi => pi::plan(request)?,
         Agent::Cursor => cursor::plan(request)?,
         Agent::Vibe => vibe::plan(request)?,
+        Agent::Agy => agy::plan(request)?,
         Agent::Muse => muse::plan(request)?,
     };
     let directory = request.directory.display().to_string();

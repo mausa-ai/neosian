@@ -31,6 +31,16 @@ pub fn without_default(explicit: Option<&str>, project: &Path) -> Result<Option<
     select(explicit, project, false)
 }
 
+/// A legacy store or mount selection overrides the machine-wide default.
+/// Explicit profiles and project assignments still participate in conflict checks.
+pub fn for_store(
+    explicit: Option<&str>,
+    project: &Path,
+    legacy: bool,
+) -> Result<Option<Resolved>, String> {
+    select(explicit, project, !legacy)
+}
+
 fn select(
     explicit: Option<&str>,
     project: &Path,
@@ -63,7 +73,7 @@ fn select(
         .or_else(|| {
             state
                 .as_ref()
-                .filter(|_| default)
+                .filter(|s| default && !s.signed_out)
                 .map(|s| s.default_profile.as_str())
         })
     else {

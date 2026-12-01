@@ -12,6 +12,7 @@ use serde_json::{Map, Value, json};
 
 use super::adapter::Agent;
 
+pub mod agy;
 pub mod cursor;
 pub mod muse;
 pub mod pi;
@@ -75,6 +76,7 @@ pub fn read(agent: Agent, line: &str) -> Vec<Said> {
         Agent::Pi => pi::Reader::default().line(&event),
         Agent::Cursor => cursor::Reader::default().line(&event),
         Agent::Vibe => vibe::Reader::default().line(&event),
+        Agent::Agy => agy::Reader::default().line(&event),
         Agent::Muse => muse::Reader::default().line(&event),
     }
 }

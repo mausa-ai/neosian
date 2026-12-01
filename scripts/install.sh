@@ -78,6 +78,8 @@ CHECKSUM
     bin_dir="${NEOSIAN_INSTALL_DIR:-$HOME/.neosian/bin}"
     mkdir -p "$bin_dir"
     bin_dir="$(cd "$bin_dir" && pwd -P)"
+    replacing=no
+    if [ -x "$bin_dir/neosian" ]; then replacing=yes; fi
     NEOSIAN_INSTALL_DIR="$bin_dir" NEOSIAN_NO_MODIFY_PATH=1 sh "$scratch/install.sh"
     expected="$(printf '%s' "$version" | sed 's/rc/-rc./')"
     actual="$("$bin_dir/neosian" version | sed -n '1s/^neosian v//p')"
@@ -95,5 +97,10 @@ CHECKSUM
         echo "  Run '$bin_dir/neosian status' to inspect competing installations."
     fi
     ok "installed neosian v$actual at $bin_dir/neosian"
+    if [ "$replacing" = yes ]; then
+        "$bin_dir/neosian" setup --refresh </dev/null ||
+            fail "neosian v$actual is installed. Retry with: $bin_dir/neosian setup --refresh"
+        exit 0
+    fi
 printf '\nNext:\n  "%s/neosian" setup --write\n  "%s/neosian" setup --check\n  "%s/neosian" status\n' "$bin_dir" "$bin_dir" "$bin_dir"
     exit 0

@@ -31,7 +31,7 @@ pub struct Update {
     /// Check and print without installing the update.
     #[arg(long)]
     check: bool,
-    /// Install through this installation's updater (also the default), then refresh registrations.
+    /// Install an available update and refresh existing registrations (the default).
     #[arg(long, conflicts_with = "check")]
     write: bool,
     #[arg(long)]
@@ -159,18 +159,18 @@ fn complete(
     let mut refresh = Value::Null;
     if decision.action == "apply" {
         code = install(&decision, context, err)?;
-        if code == 0 {
-            (code, refresh) = handover::refresh(
-                &context.executable,
-                args.json,
-                &mut |stream, bytes| match stream {
-                    Stream::Out => out.write_all(bytes).and_then(|()| out.flush()),
-                    Stream::Err => err.write_all(bytes),
-                },
-            )?;
-            if !args.json {
-                writeln!(out, "{}", installed(&decision))?;
-            }
+    }
+    if !args.check && code == 0 && matches!(decision.action, "apply" | "current") {
+        (code, refresh) = handover::refresh(
+            &context.executable,
+            args.json,
+            &mut |stream, bytes| match stream {
+                Stream::Out => out.write_all(bytes).and_then(|()| out.flush()),
+                Stream::Err => err.write_all(bytes),
+            },
+        )?;
+        if decision.action == "apply" && !args.json {
+            writeln!(out, "{}", installed(&decision))?;
         }
     }
     if args.json {

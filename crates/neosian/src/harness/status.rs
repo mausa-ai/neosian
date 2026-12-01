@@ -36,6 +36,9 @@ pub fn check(
     let words = signin::command(agent)?;
     let mut command = Command::new(program);
     launch.strip(&mut command);
+    if agent == Agent::Agy {
+        command.env(super::agy::UPDATE_OFF, "true");
+    }
     // Muse is asked with the child's own configuration home (X6b).
     if agent == Agent::Muse {
         command.env(super::muse::UPDATE_OFF, "1");

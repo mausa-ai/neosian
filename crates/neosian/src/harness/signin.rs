@@ -20,8 +20,8 @@ use super::text::say;
 
 mod answers;
 use answers::{
-    MUSE_SIGNED_OUT, MUSE_TURN_SIGNED_OUT, cursor_signed_out, cursor_turn_signed_out,
-    vibe_turn_signed_out,
+    AGY_SIGNED_OUT, MUSE_SIGNED_OUT, MUSE_TURN_SIGNED_OUT, cursor_signed_out,
+    cursor_turn_signed_out, vibe_turn_signed_out,
 };
 
 /// The client's own status command, or None where the client has none
@@ -42,7 +42,9 @@ pub fn command(agent: Agent) -> Option<&'static [&'static str]> {
         // Cursor 2026.09.10-fd3934a: its model listing, which needs a usable
         // sign-in; its `status` says signed in with stale tokens (X5b).
         Agent::Cursor => Some(&["models"]),
-        // Vibe has no status command; a missing key shows in the turn (X6a).
+        // Antigravity 1.5.20: its model listing (a network call); Vibe has no
+        // status command, and a missing key shows in the turn (X6a).
+        Agent::Agy => Some(&["models"]),
         Agent::Vibe => None,
         // Muse Code 1.4.25: its usage summary, no model call (X6b).
         Agent::Muse => Some(&["usage", "--json"]),
@@ -111,6 +113,21 @@ pub fn classify(agent: Agent, code: Option<i32>, stdout: &str, stderr: &str) -> 
                 }
                 (Some(2), Some("invalid"), _) => Status::Invalid,
                 _ => unrecognized(code, stdout, stderr),
+            }
+        }
+        Agent::Agy => {
+            let said: Vec<&str> = stderr
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .collect();
+            let listed = stdout.lines().any(|line| line.split('\t').count() == 2);
+            if code == Some(0) && listed {
+                Status::SignedIn
+            } else if failed && stdout.trim().is_empty() && said == AGY_SIGNED_OUT {
+                Status::SignedOut
+            } else {
+                unrecognized(code, stdout, stderr)
             }
         }
         Agent::Vibe => unrecognized(code, stdout, stderr),
@@ -186,6 +203,7 @@ pub fn instruction(agent: Agent) -> String {
         Agent::Pi => "signin_pi",
         Agent::Cursor => "signin_cursor",
         Agent::Vibe => "signin_vibe",
+        Agent::Agy => "signin_agy",
         Agent::Muse => "signin_muse",
     };
     say(key, &[])

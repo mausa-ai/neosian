@@ -14,6 +14,40 @@ fn preview_and_explicit_write_are_mutually_exclusive() {
 
 #[cfg(unix)]
 #[test]
+fn the_current_release_repairs_registrations_only_on_an_explicit_update() {
+    use crate::testing::Scratch;
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    let scratch = Scratch::new("update-current");
+    let (context, _) = tests::installation(&scratch);
+    scratch.plant(
+        "install dir/neosian",
+        "#!/bin/sh\n[ \"$*\" = 'setup --refresh --json' ] || exit 3\necho '{\"success\":true}'\n",
+    );
+    fs::set_permissions(&context.executable, fs::Permissions::from_mode(0o700)).unwrap();
+    let latest = version::Version::parse(crate::version::VERSION).unwrap();
+    for (flag, expected) in [
+        (None, json!({"success": true})),
+        (Some("--check"), json!(null)),
+    ] {
+        let mut argv = vec!["update", "--json"];
+        argv.extend(flag);
+        let args = Command::try_parse_from(argv).unwrap().args;
+        let mut out = vec![];
+        let mut err = vec![];
+        assert_eq!(
+            complete(&args, &context, Some(&latest), "off", &mut out, &mut err).unwrap(),
+            0
+        );
+        let report: Value = serde_json::from_slice(&out).unwrap();
+        assert_eq!(report["action"], "current");
+        assert_eq!(report["refresh"], expected);
+        assert_eq!(err.is_empty(), flag.is_some());
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn explicit_updates_install_by_default_regardless_of_passive_policy() {
     use crate::testing::Scratch;
     use std::{fs, os::unix::fs::PermissionsExt};
