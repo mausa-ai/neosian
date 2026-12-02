@@ -8,6 +8,8 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.0.4] - 2026-12-02
+
 - Interactive login imports show upload progress on one line. Redirected
   output keeps its plain counts and `--verbose` names each unit.
 
@@ -4522,7 +4524,8 @@ pre-release — pin it explicitly; the API stability promise rides v1.0.0.
 - Both entry points share one `_validate_run`, so neither can skip a
   guard.
 
-[Unreleased]: https://github.com/mausa-ai/neosian/compare/v3.0.3...HEAD
+[Unreleased]: https://github.com/mausa-ai/neosian/compare/v3.0.4...HEAD
+[3.0.4]: https://github.com/mausa-ai/neosian/compare/v3.0.3...v3.0.4
 [3.0.3]: https://github.com/mausa-ai/neosian/compare/v3.0.2...v3.0.3
 [3.0.2]: https://github.com/mausa-ai/neosian/compare/v3.0.1...v3.0.2
 [3.0.1]: https://github.com/mausa-ai/neosian/compare/v3.0.0...v3.0.1
