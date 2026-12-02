@@ -245,12 +245,16 @@ def test_a_yes_in_a_terminal_imports_and_says_so(binary: Binary) -> None:
         code, raw = terminal(
             binary,
             ["login", "--host", host.url + "/host", "--workspace", "none"],
-            TRUST,
+            {**TRUST, "TERM": "xterm", "NO_COLOR": ""},
             [(QUESTION, "y\n"), AGENTS],
         )
         assert code == 0, raw
         assert routes(host) == FLOW
     text = ANSI.sub("", raw)
+    frames = re.findall(r"\r  \[([#-]+)\] (\d/5) +([0-9]+)%", text)
+    assert frames[0] == ("-" * 20, "0/5", "0")
+    assert frames[-1] == ("#" * 20, "5/5", "100")
+    assert "5/5 100%\n  ok  Imported" in text
     assert text.count("Bring this memory") == 1
     assert "This machine holds 2 memory scopes and 3 conversations," in text
     assert "1 conversation without turns will stay on this machine." in text
@@ -263,6 +267,22 @@ def test_a_yes_in_a_terminal_imports_and_says_so(binary: Binary) -> None:
     order = [text.index(s) for s in ("Your memory", "Approve this", "Import\n", "Next")]
     assert order == sorted(order)
     assert source(binary) == before
+
+
+@unix
+def test_progress_ends_before_a_transfer_error(binary: Binary) -> None:
+    seed(binary)
+    with hosting(lose={"data": {1}}) as host:
+        code, raw = terminal(
+            binary,
+            ["login", "--host", host.url + "/host", "--workspace", "none", "--import"],
+            {**TRUST, "TERM": "xterm", "NO_COLOR": ""},
+            [AGENTS],
+        )
+    text = ANSI.sub("", raw)
+    assert code == 1, text
+    assert re.search(r"\r  \[-+\] 0/5 +0%\n  x   The import stopped", text)
+    assert journal(binary)["stage"] == "transfer"
 
 
 @unix

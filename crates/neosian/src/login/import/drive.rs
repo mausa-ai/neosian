@@ -105,7 +105,11 @@ pub(crate) fn drive(
                 if begins > BEGINS {
                     return Outcome::Stopped(Why::Refused(410, Some("session_expired".into())));
                 }
-                match transfer_all(run, journal, snapshot) {
+                let outcome = transfer_all(run, journal, snapshot);
+                if let Err(error) = run.ui.finish_progress() {
+                    return Outcome::Stopped(Why::Local(error.to_string()));
+                }
+                match outcome {
                     Ok(Some(outcome)) => return outcome,
                     Ok(None) => {
                         confirm = false;
@@ -207,6 +211,9 @@ fn transfer_all(
         .into_iter()
         .cloned()
         .collect();
+    if !run.verbose {
+        run.ui.transfer_progress(0, todo.len()).map_err(lost)?;
+    }
     let mut last = Instant::now();
     for (n, unit) in todo.iter().enumerate() {
         let url = &begun.opened.transfer_url;

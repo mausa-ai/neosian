@@ -102,8 +102,8 @@ pub(crate) fn limits(
     Ok(())
 }
 
-/// Progress: a line for each unit with `--verbose`, else one every few
-/// seconds; never a moving cursor.
+/// Verbose output names every unit. A terminal redraws one transfer bar;
+/// plain output reports a count every few seconds.
 pub(crate) fn progress(
     ui: &mut View<impl Write>,
     (done, total): (usize, usize),
@@ -122,7 +122,7 @@ pub(crate) fn progress(
         };
         return ui.mark(Mark::Ok, &line);
     }
-    if last.elapsed().as_secs() >= 5 && done < total {
+    if !ui.transfer_progress(done, total)? && last.elapsed().as_secs() >= 5 && done < total {
         *last = Instant::now();
         let words = [("done", done.to_string()), ("total", count(total, "unit"))];
         ui.say(&filled("import_progress", &words))?;

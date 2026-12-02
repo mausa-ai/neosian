@@ -99,7 +99,10 @@ directory whose path is a valid scope with its `documents/`, `versions/`,
 the home is not copied, and a symbolic link among what it takes, or at the
 snapshot's own directories, is refused. On a yes the device start carries the
 offered totals, and after the machine is installed the "Import" step sends
-each unit and commits. A unit the host refuses is left out and the other
+each unit and commits. In a terminal, one progress bar shows how many of
+this transfer's units have been processed. Redirected output, narrow terminals,
+`NO_COLOR`, `TERM=dumb` and `--json` use periodic plain counts. Use
+`--verbose` for one line per unit. A unit the host refuses is left out and the other
 units go on. The result names every unit left out and why: a conversation
 without turns has no route to the host (`no_turns`), one with an item
 larger than a restore part cannot be sent (`unfit`), and the host may

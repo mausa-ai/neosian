@@ -12,6 +12,7 @@ fn a_narrow_plain_view_wraps_each_step_and_keeps_a_long_url_whole() {
         Style {
             color: false,
             width: 30,
+            ..Style::PLAIN
         },
         |v| {
             v.step("Approve this machine")?;
@@ -53,6 +54,7 @@ fn unicode_wraps_by_columns() {
         Style {
             color: false,
             width: 13,
+            ..Style::PLAIN
         },
         |v| v.say("日本語 日本語 café"),
     );
@@ -65,6 +67,7 @@ fn colour_marks_neosian_words_and_never_host_text() {
         Style {
             color: true,
             width: 80,
+            ..Style::PLAIN
         },
         |v| {
             v.step("Agents")?;
@@ -96,27 +99,60 @@ fn colour_needs_a_terminal_that_allows_it() {
         Style::detect(false, Some(50), false),
         Style {
             color: false,
-            width: 80
+            width: 80,
+            live_progress: false,
         }
     );
     assert_eq!(
         Style::detect(true, Some(50), true),
         Style {
             color: false,
-            width: 50
+            width: 50,
+            live_progress: false,
         }
     );
     assert_eq!(
         Style::detect(true, Some(50), false),
         Style {
             color: cfg!(unix),
-            width: 50
+            width: 50,
+            live_progress: true,
         }
     );
     assert_eq!(Style::detect(true, Some(5), false).width, 20);
     assert_eq!(Style::detect(true, Some(400), false).width, 100);
     assert_eq!(Style::detect(true, None, false).width, 80);
     assert_eq!(Style::detect(true, Some(0), false).width, 80);
+}
+
+#[test]
+fn progress_fits_the_terminal_and_plain_streams_stay_line_oriented() {
+    for style in [
+        Style::PLAIN,
+        Style::detect(false, Some(40), false),
+        Style::detect(true, Some(40), true),
+        Style::detect(true, None, false),
+        Style::detect(true, Some(12), false),
+    ] {
+        let text = shown(style, |v| {
+            assert!(!v.transfer_progress(0, 291)?);
+            v.finish_progress()
+        });
+        assert!(text.is_empty());
+    }
+    let text = shown(Style::detect(true, Some(24), false), |v| {
+        assert!(!v.transfer_progress(0, 0)?);
+        assert!(v.transfer_progress(0, 291)?);
+        assert!(v.transfer_progress(291, 291)?);
+        v.finish_progress()
+    });
+    let frames: Vec<_> = text.trim_end().split('\r').skip(1).collect();
+    assert_eq!(
+        frames,
+        ["  [------]   0/291   0%", "  [######] 291/291 100%"]
+    );
+    assert!(frames.iter().all(|line| line.len() < 24));
+    assert!(text.ends_with('\n'));
 }
 
 #[test]

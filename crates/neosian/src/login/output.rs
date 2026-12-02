@@ -1,10 +1,11 @@
 //! How login reads in text mode: named steps, indented lines with an
 //! outcome mark, a host's notice set apart, and prompts. Colour and bold
 //! only on a terminal that allows them; never on a pipe and never on text
-//! a host sent. Nothing moves the cursor.
+//! a host sent. A terminal can redraw one line during an upload.
 use super::terminal::{clean, wrap};
 use crate::assets::{quoted, render};
 use std::io::{self, IsTerminal, Write};
+use std::time::{Duration, Instant};
 
 const WORDS: &str = include_str!(concat!(env!("NEOSIAN_ASSETS"), "/prompts/login.yaml"));
 /// The width of output that is not a terminal, and of a terminal whose size is unknown.
@@ -37,12 +38,14 @@ pub fn host(text: &str) -> String {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Style {
     pub color: bool,
+    live_progress: bool,
     pub width: usize,
 }
 
 impl Style {
     pub const PLAIN: Self = Self {
         color: false,
+        live_progress: false,
         width: PLAIN_WIDTH,
     };
 
@@ -65,6 +68,7 @@ impl Style {
     fn detect(tty: bool, columns: Option<usize>, refuse_color: bool) -> Self {
         Self {
             color: tty && cfg!(unix) && !refuse_color,
+            live_progress: tty && !refuse_color && columns.is_some_and(|c| c >= 20),
             // A terminal that reports no width (0 columns) is read as 80.
             width: match columns {
                 Some(c) if tty && c > 0 => c.clamp(*WIDTH.start(), *WIDTH.end()),
@@ -104,6 +108,7 @@ pub struct View<W: Write> {
     style: Style,
     step: Option<String>,
     written: bool,
+    progress_drawn: Option<Instant>,
 }
 
 impl<W: Write> View<W> {
@@ -113,7 +118,48 @@ impl<W: Write> View<W> {
             style,
             step: None,
             written: false,
+            progress_drawn: None,
         }
+    }
+
+    /// Redraw a single transfer line and flush it. A pipe or tiny terminal
+    /// uses the caller's periodic plain-text progress instead.
+    pub fn transfer_progress(&mut self, done: usize, total: usize) -> io::Result<bool> {
+        if !self.style.live_progress || total == 0 {
+            return Ok(false);
+        }
+        let digits = total.to_string().len();
+        // Leave the last column free so a full frame never wraps.
+        let cells = self.style.width.saturating_sub(12 + 2 * digits).min(20);
+        if cells < 4 {
+            return Ok(false);
+        }
+        if done < total
+            && self
+                .progress_drawn
+                .is_some_and(|last| last.elapsed() < Duration::from_millis(125))
+        {
+            return Ok(true);
+        }
+        let filled = done * cells / total;
+        let percent = done * 100 / total;
+        write!(
+            self.out,
+            "\r  [{}{}] {done:>digits$}/{total} {percent:>3}%",
+            "#".repeat(filled),
+            "-".repeat(cells - filled),
+        )?;
+        self.progress_drawn = Some(Instant::now());
+        self.out.flush()?;
+        Ok(true)
+    }
+
+    pub fn finish_progress(&mut self) -> io::Result<()> {
+        if self.progress_drawn.take().is_some() {
+            writeln!(self.out)?;
+            self.out.flush()?;
+        }
+        Ok(())
     }
 
     /// A step's heading, after a blank line; the same step continues.

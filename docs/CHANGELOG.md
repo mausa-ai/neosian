@@ -8,6 +8,9 @@ phase close names the version.
 
 ## [Unreleased]
 
+- Interactive login imports show upload progress on one line. Redirected
+  output keeps its plain counts and `--verbose` names each unit.
+
 ## [3.0.3] - 2026-12-01
 
 - `neosian update` refreshes existing client registrations on the current
