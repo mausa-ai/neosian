@@ -49,6 +49,36 @@ impl Connection {
 }
 
 impl Pool {
+    /// One read-committed transaction without a conversation's lock. An
+    /// error leaves nothing behind.
+    pub(in crate::postgres) fn plain_transaction<T>(
+        &self,
+        apply: impl AsyncFnOnce(&Transaction<'_>) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        self.runtime.block_on(async {
+            let mut held = self.checkout().await?;
+            let tx = held
+                .as_mut()
+                .expect("checked out")
+                .client
+                .build_transaction()
+                .isolation_level(tokio_postgres::IsolationLevel::ReadCommitted)
+                .start()
+                .await
+                .map_err(failure)?;
+            match apply(&tx).await {
+                Ok(answer) => {
+                    tx.commit().await.map_err(failure)?;
+                    Ok(answer)
+                }
+                Err(error) => {
+                    tx.rollback().await.map_err(failure)?;
+                    Err(error)
+                }
+            }
+        })
+    }
+
     #[cfg(test)]
     pub(in crate::postgres) fn set_test_repeatable_read(&self) -> std::io::Result<()> {
         self.runtime.block_on(async {

@@ -169,6 +169,20 @@ pub fn broad(maximum: usize, what: &str, narrow: &str) -> String {
 }
 pub const BROAD: &str = "resource limit NEOSIAN_SEARCH_MAX_CANDIDATES exceeded";
 
+/// The refusal of a complete answer over a history too large to read for
+/// words that are short or in very many records. It keeps `BROAD`'s prefix:
+/// released doors then tell the agent to narrow the search.
+pub fn unread() -> String {
+    format!(
+        "{BROAD}: a search word is too short or too common for this much history; narrow the words, the conversations or the time range"
+    )
+}
+
+/// The refusal of a complete answer while an operator's indexer catches up.
+pub fn unindexed(turns: u64) -> String {
+    format!("{turns} turns are still being indexed for search; ask again shortly")
+}
+
 #[derive(Clone, Copy)]
 pub struct Knowledge {
     pub documents: u64,

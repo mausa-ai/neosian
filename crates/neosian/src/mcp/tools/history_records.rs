@@ -17,7 +17,7 @@ use crate::assets::{TOOLS, quoted, render};
 use crate::conversation::Error;
 use crate::conversation::rank::{Bounds, Order, bounds};
 use crate::conversation::record_search::{
-    Asked, derive, excerpt, header, kind_names, parse_kinds, too_broad,
+    Asked, derive, excerpt, header, kind_names, left_out, parse_kinds, too_broad,
 };
 use crate::conversation::turn_records::{Kind, RecordHit};
 use crate::mcp::server::Server;
@@ -84,16 +84,17 @@ pub fn search(call: Call, records: Option<&dyn Records>) -> Outcome {
     let Some(records) = records else {
         return derived(&call, asked, bounds);
     };
-    let hits = match asked.search(records) {
-        Ok(hits) => hits,
+    let found = match asked.search(records) {
+        Ok(found) => found,
         Err(fault) => return refused(fault),
     };
     let answer = Answer {
         order: asked.order,
         derived: false,
         unsplit: 0,
+        left_out: left_out(found.coverage.as_ref()),
     };
-    match answer.render(&call, &hits, bounds) {
+    match answer.render(&call, &found.hits, bounds) {
         Ok(text) => Outcome::ok(text),
         Err(error) => Outcome::failed("search_history", &error.text()),
     }
@@ -126,6 +127,7 @@ fn derived(call: &Call, mut asked: Asked, bounds: Bounds) -> Outcome {
         order: ranking.order(),
         derived: true,
         unsplit,
+        left_out: Vec::new(),
     };
     match answer.render(call, &hits, bounds) {
         Ok(text) => Outcome::ok(ranking.frame(text)),
@@ -156,6 +158,8 @@ struct Answer {
     order: Order,
     derived: bool,
     unsplit: usize,
+    /// What the store's answer does not cover, in sentences.
+    left_out: Vec<String>,
 }
 
 impl Answer {
@@ -193,6 +197,7 @@ impl Answer {
                 line("search_history_unsplit", &[("count", &count)])
             ));
         }
+        lines.extend(self.left_out.iter().map(|note| format!("[{note}]")));
         if rows.is_empty() {
             let listed: Vec<String> = call.terms.iter().map(|term| repr(term)).collect();
             let key = if ranked {

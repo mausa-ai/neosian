@@ -118,6 +118,13 @@ async fn capabilities(State(shared): State<super::State>, request: Request) -> R
         Ok(Err(error)) => return Fail::from(error).response(),
         Err(_) => return Fail::internal().response(),
     }
+    let store = shared.store.clone();
+    match tokio::task::spawn_blocking(move || store.supports_record_search()).await {
+        Ok(Ok(true)) => capability["record_search"] = json!({"version":1}),
+        Ok(Ok(false)) => {}
+        Ok(Err(error)) => return Fail::from(error).response(),
+        Err(_) => return Fail::internal().response(),
+    }
     json(StatusCode::OK, &capability)
 }
 

@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use super::Routed;
 use super::records::HistoryRecords;
 use crate::conversation::message;
-use crate::conversation::turn_records::{RecordHit, RecordRead, Restore, Write, records_of};
+use crate::conversation::turn_records::{RecordAnswer, RecordRead, Restore, Write, records_of};
 use crate::profile::Profile;
 use crate::profile::model::{CaptureMode, History};
 use crate::record::landing::tests::http::{Server, refusal};
@@ -85,8 +85,12 @@ fn asked(server: &Server) -> Vec<(String, Value)> {
         .collect()
 }
 
-fn ids(hits: Vec<RecordHit>) -> Vec<String> {
-    hits.into_iter().map(|hit| hit.conversation_id).collect()
+fn ids(found: RecordAnswer) -> Vec<String> {
+    found
+        .hits
+        .into_iter()
+        .map(|hit| hit.conversation_id)
+        .collect()
 }
 
 fn query(text: &str, conversations: Option<&[&str]>) -> RecordQuery {
@@ -161,6 +165,7 @@ fn a_record_search_finds_only_what_the_selection_admits() {
         records
             .search(&query("needle", Some(&[])))
             .unwrap()
+            .hits
             .is_empty()
     );
     let refused = records
@@ -178,7 +183,7 @@ fn a_record_search_finds_only_what_the_selection_admits() {
         .unwrap()
         .search(&query("needle", None));
     assert!(
-        none.unwrap().is_empty(),
+        none.unwrap().hits.is_empty(),
         "an empty selection answers no hits"
     );
 }
@@ -200,6 +205,7 @@ fn a_remote_history_source_is_sent_the_admitted_list_and_the_query_as_written() 
         records
             .search(&query("Ünïcode  NEEDLE", None))
             .unwrap()
+            .hits
             .is_empty()
     );
     let expected = json!({"query": "Ünïcode  NEEDLE", "conversations": ["w-a", "w-b"]});
@@ -210,6 +216,7 @@ fn a_remote_history_source_is_sent_the_admitted_list_and_the_query_as_written() 
         records
             .search(&query("needle", Some(&[])))
             .unwrap()
+            .hits
             .is_empty()
     );
     let refused = records

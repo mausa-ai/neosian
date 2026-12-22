@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use super::super::origin::{Item, Origin};
 use crate::conversation::turn_records::sweep::SweepPage;
 use crate::conversation::turn_records::{
-    Header, RecordHit, RecordRead, Restore, Restored, TurnRecord, Write, Written,
+    Header, RecordAnswer, RecordRead, Restore, Restored, TurnRecord, Write, Written,
 };
 use crate::conversation::{Error, Refused};
 use crate::remote::records::{RecordPage, RecordQuery};
@@ -80,7 +80,7 @@ impl Records for Paged {
         Ok(())
     }
 
-    fn search(&self, _: &RecordQuery) -> Result<Vec<RecordHit>, Fault> {
+    fn search(&self, _: &RecordQuery) -> Result<RecordAnswer, Fault> {
         not_here()
     }
 
@@ -127,7 +127,7 @@ impl Records for Refuses {
         Err(Fault::Local(Error::Conversation(refused)))
     }
 
-    fn search(&self, _: &RecordQuery) -> Result<Vec<RecordHit>, Fault> {
+    fn search(&self, _: &RecordQuery) -> Result<RecordAnswer, Fault> {
         not_here()
     }
 

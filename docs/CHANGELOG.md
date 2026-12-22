@@ -8,6 +8,20 @@ phase close names the version.
 
 ## [Unreleased]
 
+- **PostgreSQL stores a turn without indexing it for search.** Optional
+  record search extension 1 (`neosian schema search-postgres`) keeps the
+  search text apart from the records and fills it afterwards, through
+  `store/index_records` or `neosian records index`. Before, a turn that held
+  images could exceed a statement timeout on every attempt and never land.
+  Indexing only adds rows: in a measured long conversation it wrote a
+  seventh of the log the previous indexes did.
+- **A search reads only the conversations it names.** Other conversations in
+  the same database no longer slow it down, and one search reads a bounded
+  amount however large its history is.
+- **A broad search is answered instead of refused.** With record search
+  version 1, `search_history` and `neosian search` say which words they left
+  out, how far back they reached and how many turns are not indexed yet.
+
 ## [3.0.4] - 2026-12-02
 
 - Interactive login imports show upload progress on one line. Redirected

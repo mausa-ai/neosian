@@ -7,7 +7,8 @@
 use crate::conversation::Error;
 use crate::conversation::turn_records::sweep::SweepPage;
 use crate::conversation::turn_records::{
-    ReadItem, ReadPosition, RecordHit, RecordRead, RecordSearch, Restore, Restored, Write, Written,
+    Indexed, ReadItem, ReadPosition, RecordAnswer, RecordRead, RecordSearch, Restore, Restored,
+    Write, Written,
 };
 use crate::limits;
 use crate::postgres::PostgresStore;
@@ -34,7 +35,11 @@ pub trait Records {
         visit: &mut dyn FnMut(ReadItem) -> Result<(), Error>,
     ) -> Result<Option<ReadPosition>, Error>;
     /// Every hit of a record search, in answer order.
-    fn search_records(&self, search: &RecordSearch) -> Result<Vec<RecordHit>, Error>;
+    fn search_records(&self, search: &RecordSearch) -> Result<RecordAnswer, Error>;
+    /// Whether the store answers `partial` searches from an index of its own.
+    fn supports_record_search(&self) -> Result<bool, Error>;
+    /// Index about `bytes` of the text that waits for the search.
+    fn index_records(&self, bytes: u64) -> Result<Indexed, Error>;
     /// One page of the stale-draft sweep: at most `limit` conversations
     /// after the cursor, removed when `write`.
     fn sweep_records(
@@ -76,8 +81,14 @@ impl Records for FileStore {
     ) -> Result<Option<ReadPosition>, Error> {
         self.read_records(id, read, visit)
     }
-    fn search_records(&self, search: &RecordSearch) -> Result<Vec<RecordHit>, Error> {
-        self.search_records(search)
+    fn search_records(&self, search: &RecordSearch) -> Result<RecordAnswer, Error> {
+        Ok(self.search_records(search)?.into())
+    }
+    fn supports_record_search(&self) -> Result<bool, Error> {
+        Ok(false)
+    }
+    fn index_records(&self, _: u64) -> Result<Indexed, Error> {
+        Err(PostgresStore::search_absent().into())
     }
     fn sweep_records(
         &self,
@@ -120,8 +131,14 @@ impl Records for PostgresStore {
     ) -> Result<Option<ReadPosition>, Error> {
         self.read_records(id, read, visit)
     }
-    fn search_records(&self, search: &RecordSearch) -> Result<Vec<RecordHit>, Error> {
-        self.search_records(search)
+    fn search_records(&self, search: &RecordSearch) -> Result<RecordAnswer, Error> {
+        self.answer_records(search)
+    }
+    fn supports_record_search(&self) -> Result<bool, Error> {
+        Ok(self.supports_record_search()?)
+    }
+    fn index_records(&self, bytes: u64) -> Result<Indexed, Error> {
+        self.index_records(bytes)
     }
     fn sweep_records(
         &self,

@@ -5,8 +5,8 @@
 //! does. A read needs a conversation the selection admits. A search is
 //! limited to the conversations the selection admits, also when the
 //! caller names none, so a server is always sent the list; an empty
-//! selection answers no hits and asks nothing. A restore and the sweep
-//! are the operator's and are refused here, as `restore_scope` and
+//! selection answers no hits and asks nothing. A restore, the sweep and
+//! the search indexer are the operator's and are refused here, as `restore_scope` and
 //! `restore_conversation` are.
 
 use std::sync::Arc;
@@ -14,7 +14,9 @@ use std::sync::Arc;
 use super::{Routed, denied};
 use crate::conversation;
 use crate::conversation::turn_records::sweep::SweepPage;
-use crate::conversation::turn_records::{RecordHit, RecordRead, Restore, Restored, Write, Written};
+use crate::conversation::turn_records::{
+    Indexed, RecordAnswer, RecordRead, Restore, Restored, Write, Written,
+};
 use crate::remote::records::{RecordPage, RecordQuery};
 use crate::state::State;
 use crate::state::records::{Fault, Keeper, Records, Source};
@@ -79,10 +81,10 @@ impl Records for Authorized<'_> {
         self.keeper.read(id, read, visit)
     }
 
-    fn search(&self, query: &RecordQuery) -> Result<Vec<RecordHit>, Fault> {
+    fn search(&self, query: &RecordQuery) -> Result<RecordAnswer, Fault> {
         let conversations = self.routed.authorized(query.conversations.as_deref())?;
         if conversations.is_empty() {
-            return Ok(Vec::new());
+            return Ok(RecordAnswer::default());
         }
         let query = RecordQuery {
             conversations: Some(conversations),
@@ -96,6 +98,10 @@ impl Records for Authorized<'_> {
     }
 
     fn sweep(&self, _: usize, _: Option<&str>, _: bool) -> Result<SweepPage, Fault> {
+        Err(denied().into())
+    }
+
+    fn index(&self, _: u64) -> Result<Indexed, Fault> {
         Err(denied().into())
     }
 }

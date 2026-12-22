@@ -36,6 +36,7 @@ RECORD_ROUTES = {
     "/v1/conversation/search_records",
     "/v1/store/restore_records",
     "/v1/store/sweep_records",
+    "/v1/store/index_records",
 }
 TIME = re.compile(rb"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z")
 STREAM = re.compile(rb"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")

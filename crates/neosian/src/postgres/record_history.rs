@@ -20,6 +20,8 @@ pub(super) struct Context<'a, 'c> {
     pub(super) statements: &'a record_read::Statements,
     pub(super) budget: u64,
     pub(super) maximum: limits::LegacyTurn,
+    /// Whether record search extension 1 can name the candidates.
+    pub(super) pieces: bool,
 }
 
 impl PostgresStore {
@@ -64,6 +66,7 @@ impl PostgresStore {
     ) -> Result<Option<String>, Error> {
         let budget = limits::response_bytes()?;
         let maximum = limits::LegacyTurn::load()?;
+        let pieces = self.supports_record_search()?;
         self.pool.record_snapshot(async |tx, statements| {
             let cx = Context {
                 tx,
@@ -71,6 +74,7 @@ impl PostgresStore {
                 statements,
                 budget,
                 maximum,
+                pieces,
             };
             cx.search(request, resume, visit).await
         })

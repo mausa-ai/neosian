@@ -11,6 +11,7 @@ pub enum Kind {
     Postgres,
     ChangesPostgres,
     RecordsPostgres,
+    SearchPostgres,
     Changes,
     Exchange,
     Profile,
@@ -36,7 +37,7 @@ pub fn run(args: &Schema, out: &mut impl Write, err: &mut impl Write) -> io::Res
     if args.schema.is_some()
         && !matches!(
             args.kind,
-            Kind::Postgres | Kind::ChangesPostgres | Kind::RecordsPostgres
+            Kind::Postgres | Kind::ChangesPostgres | Kind::RecordsPostgres | Kind::SearchPostgres
         )
     {
         return crate::cli::usage(false, "--schema applies only to postgres", out, err);
@@ -105,7 +106,7 @@ pub fn run(args: &Schema, out: &mut impl Write, err: &mut impl Write) -> io::Res
             "/contracts/knowledge-v1.schema.json"
         ))
         .to_string(),
-        Kind::Postgres | Kind::ChangesPostgres | Kind::RecordsPostgres => {
+        Kind::Postgres | Kind::ChangesPostgres | Kind::RecordsPostgres | Kind::SearchPostgres => {
             let name = args.schema.as_deref().unwrap_or("neosian");
             if let Err(error) = crate::postgres::validate_schema(name) {
                 return crate::cli::usage(false, &error.message, out, err);
@@ -113,6 +114,9 @@ pub fn run(args: &Schema, out: &mut impl Write, err: &mut impl Write) -> io::Res
             match args.kind {
                 Kind::ChangesPostgres => {
                     include_str!(concat!(env!("NEOSIAN_ASSETS"), "/sql/changes-postgres.sql"))
+                }
+                Kind::SearchPostgres => {
+                    include_str!(concat!(env!("NEOSIAN_ASSETS"), "/sql/search-postgres.sql"))
                 }
                 Kind::RecordsPostgres if args.version == Some(2) => {
                     include_str!(concat!(

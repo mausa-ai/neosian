@@ -16,7 +16,8 @@ use crate::conversation::Error;
 use crate::conversation::rank::Order;
 use crate::conversation::turn_records::sweep::SweepPage;
 use crate::conversation::turn_records::{
-    ReadItem, ReadPosition, RecordHit, RecordRead, RecordSearch, Restore, Restored, Write, Written,
+    Indexed, ReadItem, ReadPosition, RecordAnswer, RecordRead, RecordSearch, Restore, Restored,
+    Write, Written,
 };
 use crate::limits;
 use crate::postgres::PostgresStore;
@@ -85,13 +86,18 @@ pub trait Records {
         read: &RecordRead,
         visit: &mut dyn FnMut(RecordPage) -> Result<bool, Fault>,
     ) -> Result<(), Fault>;
-    /// Every hit of one search, its query sent to a server verbatim.
-    fn search(&self, query: &RecordQuery) -> Result<Vec<RecordHit>, Fault>;
+    /// Every hit of one search, its query sent to a server verbatim, with
+    /// what the answer leaves out where the store can say so.
+    fn search(&self, query: &RecordQuery) -> Result<RecordAnswer, Fault>;
     /// One part of a restore, a probe, a commit or a discard (operator).
     fn restore(&self, id: &str, restore: Restore) -> Result<Restored, Fault>;
     /// One page of the stale-draft sweep: at most `limit` conversations
     /// after `cursor`, removed when `write` (operator).
     fn sweep(&self, limit: usize, cursor: Option<&str>, write: bool) -> Result<SweepPage, Fault>;
+    /// One step of the search indexer, about `bytes` of text (operator).
+    fn index(&self, _bytes: u64) -> Result<Indexed, Fault> {
+        Err(Error::from(PostgresStore::search_absent()).into())
+    }
 }
 
 /// A store's records while it keeps records now.
@@ -195,7 +201,7 @@ impl Records for Keeper<'_> {
         }
     }
 
-    fn search(&self, query: &RecordQuery) -> Result<Vec<RecordHit>, Fault> {
+    fn search(&self, query: &RecordQuery) -> Result<RecordAnswer, Fault> {
         // A local store folds the query's terms itself; its selection is
         // the request's.
         let local = |query: &RecordQuery| {
@@ -208,9 +214,13 @@ impl Records for Keeper<'_> {
             Ok::<_, Error>(search)
         };
         match &self.kept {
-            Kept::File(store, _) => Ok(store.search_records(&local(query)?)?),
-            Kept::Postgres(store, _) => Ok(store.search_records(&local(query)?)?),
-            Kept::Remote(store) => store.search_records(query).map_err(Fault::Remote),
+            Kept::File(store, _) => Ok(store.search_records(&local(query)?)?.into()),
+            Kept::Postgres(store, _) => {
+                let mut search = local(query)?;
+                search.partial = store.supports_record_search()?;
+                Ok(store.answer_records(&search)?)
+            }
+            Kept::Remote(store) => store.answer_records(query).map_err(Fault::Remote),
         }
     }
 
@@ -229,6 +239,14 @@ impl Records for Keeper<'_> {
             Kept::Remote(store) => store
                 .sweep_records(limit, cursor, write)
                 .map_err(Fault::Remote),
+        }
+    }
+
+    fn index(&self, bytes: u64) -> Result<Indexed, Fault> {
+        match &self.kept {
+            Kept::File(..) => Err(Error::from(PostgresStore::search_absent()).into()),
+            Kept::Postgres(store, _) => Ok(store.index_records(bytes)?),
+            Kept::Remote(store) => store.index_records(bytes).map_err(Fault::Remote),
         }
     }
 }

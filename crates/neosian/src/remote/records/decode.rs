@@ -15,8 +15,10 @@ use super::{Answered, Failure, RecordPage, RecordQuery};
 use crate::conversation::rank::{Order, bounds, within};
 use crate::conversation::turn_records::sweep::{SweepConversation, SweepPage};
 use crate::conversation::turn_records::{
-    Header, Kind, Position, RecordHit, Restored, SEARCHABLE, Staged, State, TurnRecord, Written,
+    Coverage, Header, Indexed, Kind, Position, RecordHit, Restored, SEARCHABLE, Staged, State,
+    TurnRecord, Written,
 };
+use crate::memory::search::matching::terms;
 use crate::store::time::Stamp;
 
 type Decoded<T> = Result<T, Failure>;
@@ -219,6 +221,41 @@ pub fn hits(mut data: Value, query: &RecordQuery) -> Decoded<Vec<RecordHit>> {
         previous = Some(place);
     }
     Ok(hits)
+}
+
+/// What a partial answer left out. Its words must be the query's own: they
+/// are shown to an agent, and a server puts no text of its own there.
+pub fn coverage(data: &Value, query: &RecordQuery) -> Decoded<Coverage> {
+    let asked = terms(&query.query);
+    let coverage = field(data, "coverage")?;
+    let skipped = field(coverage, "skipped")?
+        .as_array()
+        .ok_or_else(|| bad("skipped"))?;
+    let since = nullable(coverage, "since")?
+        .map(|at| Stamp::parse(&at).map_err(|_| bad("since")))
+        .transpose()?;
+    let read = Coverage {
+        skipped: skipped
+            .iter()
+            .map(|word| asked.iter().find(|one| *word == **one).cloned())
+            .map(|word| word.ok_or_else(|| bad("skipped")))
+            .collect::<Decoded<_>>()?,
+        since,
+        unindexed: number(coverage, "unindexed")?,
+    };
+    if field(coverage, "complete")?.as_bool() != Some(read.complete()) {
+        return Err(bad("complete"));
+    }
+    Ok(read)
+}
+
+pub fn indexed(data: &Value) -> Decoded<Indexed> {
+    Ok(Indexed {
+        turns: number(data, "turns")?,
+        records: number(data, "records")?,
+        bytes: number(data, "bytes")?,
+        more: field(data, "more")?.as_bool().ok_or_else(|| bad("more"))?,
+    })
 }
 
 pub fn swept(mut data: Value) -> Decoded<SweepPage> {

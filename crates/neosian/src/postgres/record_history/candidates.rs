@@ -8,7 +8,14 @@ use super::Context;
 use crate::conversation::Error;
 use crate::conversation::page::Resume;
 use crate::conversation::rank::{Order, Request};
-use crate::postgres::{connection::failure, record_search::predicate, rows::escaped, sql};
+use crate::memory::search::matching::lower;
+use crate::postgres::{
+    connection::failure,
+    record_index::blocks::{held, windows},
+    record_search::predicate,
+    rows::escaped,
+    sql,
+};
 use crate::store::time::Stamp;
 use tokio_postgres::{Portal, types::ToSql};
 
@@ -69,7 +76,35 @@ fn native_match(order: Order, terms: usize, scoped: bool) -> String {
     }
 }
 
-fn statement(schema: &str, order: Order, terms: usize, scoped: bool) -> String {
+/// A condition beside the exact match that names the only turns it can hold
+/// for: under newest those of the three longest terms that can be looked
+/// up, and under relevance those of any term, if all can be. `ILIKE` may
+/// fold other characters than ours, so only ASCII is looked up.
+fn narrowed(order: Order, terms: &[&String]) -> Option<String> {
+    let mut each: Vec<(usize, String)> = terms
+        .iter()
+        .filter_map(|term| {
+            let mut keys = windows(&lower(term));
+            keys.retain(|window| window & 0x0080_8080 == 0);
+            Some((keys.len(), held(&keys)?))
+        })
+        .collect();
+    let named = |held: &str| sql!("search/history_narrow").replace("{{held}}", held);
+    match order {
+        _ if each.is_empty() => None,
+        Order::Newest => {
+            each.sort_by_key(|(windows, _)| std::cmp::Reverse(*windows));
+            let each: Vec<_> = each.iter().take(3).map(|(_, held)| named(held)).collect();
+            Some(each.join(" AND "))
+        }
+        Order::Relevance => (each.len() == terms.len()).then(|| {
+            let any: Vec<_> = each.into_iter().map(|(_, held)| held).collect();
+            named(&any.join(" OR "))
+        }),
+    }
+}
+
+fn statement(schema: &str, order: Order, terms: usize, scoped: bool, narrow: &str) -> String {
     let (legacy_match, legacy_text, ordering) = match order {
         Order::Newest => (
             "ALL",
@@ -82,6 +117,7 @@ fn statement(schema: &str, order: Order, terms: usize, scoped: bool) -> String {
         .replace("{{legacy_match}}", legacy_match)
         .replace("{{legacy_text}}", legacy_text)
         .replace("{{native_match}}", &native_match(order, terms, scoped))
+        .replace("{{narrow}}", narrow)
         .replace("{{ordering}}", ordering)
         .replace("{{schema}}", schema)
 }
@@ -122,7 +158,14 @@ pub(super) async fn open(
         params.extend(patterns.iter().map(|p| p as &(dyn ToSql + Sync)));
     }
     let scoped = request.ids.is_some() || request.since.is_some() || request.before.is_some();
-    let query = statement(cx.schema, request.order, patterns.len(), scoped);
+    let narrow = cx.pieces.then(|| narrowed(request.order, &terms)).flatten();
+    let query = statement(
+        cx.schema,
+        request.order,
+        patterns.len(),
+        scoped || narrow.is_some(),
+        narrow.as_deref().unwrap_or("TRUE"),
+    );
     // A varying predicate must not be cached under one static template key.
     cx.tx
         .bind(query.as_str(), &params)

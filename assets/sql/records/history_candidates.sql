@@ -19,7 +19,7 @@ SELECT * FROM (
     SELECT t.conversation_id, t.turn, t.created_at, t.neosian_format, NULL::text AS search_text
     FROM scope t
     JOIN {{schema}}.record_turns m ON (m.conversation_id, m.turn) = (t.conversation_id, t.turn)
-    WHERE t.neosian_format = 2 AND NOT t.redacted AND ({{native_match}})
+    WHERE t.neosian_format = 2 AND NOT t.redacted AND ({{narrow}}) AND ({{native_match}})
 ) AS candidates
 {{ordering}}
 LIMIT $8::bigint

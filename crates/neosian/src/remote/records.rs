@@ -33,7 +33,7 @@ use super::{RemoteStore, driver};
 use crate::conversation::rank::Order;
 use crate::conversation::turn_records::sweep::SweepPage;
 use crate::conversation::turn_records::{
-    Header, Kind, RecordHit, RecordRead, Restore, Restored, TurnRecord, Write, Written,
+    Header, Indexed, Kind, RecordAnswer, RecordRead, Restore, Restored, TurnRecord, Write, Written,
 };
 use crate::limits;
 
@@ -151,9 +151,38 @@ impl RemoteStore {
     /// not page. The answer is checked against the request before a hit is
     /// trusted: its count, each hit's conversation, kind and time, the
     /// scores and the order.
-    pub fn search_records(&self, query: &RecordQuery) -> Result<Vec<RecordHit>, Failure> {
-        let data = self.records_post("conversation/search_records", encode::search(query))?;
-        decode::hits(data, query)
+    ///
+    /// A server with record search version 1 is asked for `partial`: it
+    /// says what it left out instead of refusing a broad search.
+    pub fn answer_records(&self, query: &RecordQuery) -> Result<RecordAnswer, Failure> {
+        let partial = self.supports_record_search();
+        let body = encode::search(query, partial);
+        let data = self.records_post("conversation/search_records", body)?;
+        let coverage = partial
+            .then(|| decode::coverage(&data, query))
+            .transpose()?;
+        let hits = decode::hits(data, query)?;
+        Ok(RecordAnswer { hits, coverage })
+    }
+
+    /// The hits alone.
+    #[cfg(test)]
+    pub fn search_records(
+        &self,
+        query: &RecordQuery,
+    ) -> Result<Vec<crate::conversation::turn_records::RecordHit>, Failure> {
+        Ok(self.answer_records(query)?.hits)
+    }
+
+    /// Whether the server declared record search version 1, exactly.
+    pub fn supports_record_search(&self) -> bool {
+        self.capabilities["record_search"]["version"] == 1
+    }
+
+    /// One step of the operator's search indexer.
+    pub fn index_records(&self, bytes: u64) -> Result<Indexed, Failure> {
+        let body = serde_json::json!({ "bytes": bytes }).to_string();
+        decode::indexed(&self.records_post("store/index_records", body)?)
     }
 
     /// One part of a restore, a probe, a commit or a discard.

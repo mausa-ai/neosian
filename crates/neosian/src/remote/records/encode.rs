@@ -125,7 +125,7 @@ pub fn read(id: &str, read: &RecordRead, continuation: Option<&str>) -> String {
 }
 
 /// `conversation/search_records`, the query verbatim.
-pub fn search(query: &RecordQuery) -> String {
+pub fn search(query: &RecordQuery, partial: bool) -> String {
     let mut out = Object::new();
     out.put("query", &query.query);
     out.some("conversations", &query.conversations);
@@ -136,6 +136,7 @@ pub fn search(query: &RecordQuery) -> String {
     out.some("since", &query.since);
     out.some("before", &query.before);
     out.some("limit", &query.limit);
+    out.flag("partial", partial);
     out.end()
 }
 

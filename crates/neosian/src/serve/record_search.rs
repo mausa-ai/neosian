@@ -1,9 +1,10 @@
-//! `conversation/search_records` and `store/sweep_records` (DESIGN §40.54
-//! items 11 and 13). Both bodies are decoded strictly and both answers
-//! write their keys in their table's order. A search is authorized from
+//! `conversation/search_records`, `store/sweep_records` (DESIGN §40.54
+//! items 11 and 13) and `store/index_records` (§40.55). The bodies are
+//! decoded strictly and the answers write their keys in their table's order. A search is authorized from
 //! its `conversations` before this handler runs, so nothing is scanned for
-//! a client that may not read; the sweep is a whole-store route, refused
-//! to a constrained token and to a grant that is not the operator's.
+//! a client that may not read; the sweep and the indexer are
+//! whole-store routes, refused to a constrained token and to a grant that
+//! is not the operator's.
 
 use serde_json::{Map, Value, json};
 
@@ -14,9 +15,9 @@ use super::record_kinds::kinds;
 use super::routes_records::kept;
 use super::strict::Strict;
 use crate::conversation::rank::Order;
-use crate::conversation::turn_records::RecordSearch;
+use crate::conversation::turn_records::{Coverage, INDEX_BYTES, RecordSearch};
 
-const SEARCH: [&str; 7] = [
+const SEARCH: [&str; 8] = [
     "query",
     "conversations",
     "kinds",
@@ -24,6 +25,7 @@ const SEARCH: [&str; 7] = [
     "since",
     "before",
     "limit",
+    "partial",
 ];
 const SWEEP: [&str; 3] = ["limit", "cursor", "write"];
 /// Hits answered when a search names no `limit`.
@@ -79,6 +81,7 @@ fn search(payload: &Payload) -> Result<(RecordSearch, bool), Fail> {
     Ok((
         RecordSearch {
             conversations,
+            partial: body.boolean("partial", false)?,
             ..search
         },
         named,
@@ -91,15 +94,33 @@ pub fn search_records(
     _client: &str,
 ) -> Result<Value, Fail> {
     kept(store)?;
-    let (search, named) = search(payload)?;
-    let hits = store.search_records(&search)?;
+    let (mut search, named) = search(payload)?;
+    // A store without record search reads everything or refuses. It still
+    // answers the field: a client may have read another replica's handshake.
+    let whole = search.partial && !store.supports_record_search()?;
+    search.partial &= !whole;
+    let mut found = store.search_records(&search)?;
+    if whole {
+        found.coverage = Some(Coverage::default());
+    }
     let mut answer = Map::new();
-    let hits = hits.iter().map(|hit| hit.to_json()).collect();
+    let hits = found.hits.iter().map(|hit| hit.to_json()).collect();
     answer.insert("hits".into(), Value::Array(hits));
     if named {
         answer.insert("order".into(), json!(search.order.name()));
     }
+    if let Some(coverage) = found.coverage {
+        answer.insert("coverage".into(), coverage.to_json());
+    }
     Ok(Value::Object(answer))
+}
+
+/// One step of the indexer: `bytes` of text at most, or the default.
+pub fn index_records(store: &dyn Backend, payload: &Payload, _client: &str) -> Result<Value, Fail> {
+    kept(store)?;
+    let bytes = Strict::new(payload, &["bytes"])?.unsigned("bytes")?;
+    let done = store.index_records(bytes.unwrap_or(INDEX_BYTES))?;
+    Ok(json!(done))
 }
 
 /// The sweep's `limit`, `cursor` and `write`; the store checks their

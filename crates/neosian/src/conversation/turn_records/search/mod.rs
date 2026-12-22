@@ -6,8 +6,12 @@
 //! its name too, so an occurrence spanning two records is not found and
 //! turn-level matching stays with `search_turns`. Ranking is in `rank.rs`.
 
+mod coverage;
+mod pieces;
 mod rank;
 
+pub use coverage::{Coverage, RecordAnswer};
+pub use pieces::Pieces;
 pub use rank::{RecordKey, RecordRanking};
 
 use serde_json::{Map, Value, json};
@@ -38,6 +42,9 @@ pub struct RecordSearch {
     pub order: Order,
     pub bounds: Bounds,
     pub limit: usize,
+    /// Whether an answer may leave something out and say what (`Coverage`)
+    /// instead of being refused; only for a store with record search 1.
+    pub partial: bool,
 }
 
 impl RecordSearch {
@@ -75,6 +82,7 @@ impl RecordSearch {
             order,
             bounds: bounds(since.as_deref(), before.as_deref())?,
             limit,
+            partial: false,
         })
     }
 }

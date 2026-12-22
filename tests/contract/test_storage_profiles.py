@@ -51,6 +51,7 @@ RECORD_ROUTES = (
     "/v1/conversation/search_records",
     "/v1/store/restore_records",
     "/v1/store/sweep_records",
+    "/v1/store/index_records",
 )
 # Each case starts nested runs of four cases; generous for a loaded machine.
 pytestmark = pytest.mark.timeout(900)

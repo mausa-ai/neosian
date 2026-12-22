@@ -2,7 +2,8 @@
 //! the typed failure, paging and the absence of any retry. The request and
 //! answer shapes are checked against wire.md's own examples in
 //! `examples.rs` and `shapes.rs`, the legacy paths in `compat.rs`, the
-//! checks on a search answer in `search.rs`, a read that goes backwards in
+//! checks on a search answer in `search.rs` and on what a partial one left
+//! out in `partial.rs`, a read that goes backwards in
 //! `forward.rs`, refusals with a broken or foreign body in `refusals.rs`,
 //! a real server in `live.rs`, the lander's fallback `append_turn` and
 //! headers-only first turn in `append.rs`, the lander's run against a
@@ -23,6 +24,8 @@ mod forward;
 mod lander;
 #[path = "records_tests/live.rs"]
 mod live;
+#[path = "records_tests/partial.rs"]
+mod partial;
 #[path = "records_tests/refusals.rs"]
 mod refusals;
 #[path = "records_tests/search.rs"]

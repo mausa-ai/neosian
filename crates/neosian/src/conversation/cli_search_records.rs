@@ -15,8 +15,10 @@ use serde_json::{Map, Value, json};
 use super::cli_search::{UNRANKED, each_turn, turn_order};
 use super::failed;
 use super::rank::{Bounds, Order, Request};
-use super::record_search::{Asked, RECORD_LIMIT, derive, excerpt, header, kind_names, too_broad};
-use super::turn_records::{Kind, RecordHit};
+use super::record_search::{
+    Asked, RECORD_LIMIT, derive, excerpt, header, kind_names, left_out, too_broad,
+};
+use super::turn_records::{Coverage, Kind, RecordHit};
 use crate::assets::{TOOLS, quoted, render};
 use crate::cli::usage;
 use crate::messaging::cli_history::{Hit, message_hit};
@@ -56,6 +58,7 @@ struct Mode {
     derived: bool,
     fallback: Option<String>,
     unsplit: usize,
+    coverage: Option<Coverage>,
 }
 
 impl Door<'_> {
@@ -91,14 +94,15 @@ pub fn run(
     };
     if let Some(records) = records {
         return match asked.search(records) {
-            Ok(hits) => {
+            Ok(found) => {
                 let mode = Mode {
                     order: asked.order,
                     derived: false,
                     fallback: None,
                     unsplit: 0,
+                    coverage: found.coverage,
                 };
-                answer(door, &hits, &mode, out, err)
+                answer(door, &found.hits, &mode, out, err)
             }
             Err(fault) => {
                 let text = fault.into_error().text();
@@ -136,6 +140,7 @@ pub fn run(
         derived: true,
         fallback,
         unsplit,
+        coverage: None,
     };
     answer(door, &hits, &mode, out, err)
 }
@@ -215,6 +220,9 @@ fn answer(
         if mode.unsplit > 0 {
             envelope["turns_left_out"] = json!(mode.unsplit);
         }
+        if let Some(coverage) = &mode.coverage {
+            envelope["coverage"] = coverage.to_json();
+        }
         writeln!(out, "{envelope}")?;
         return Ok(0);
     }
@@ -245,6 +253,9 @@ fn answer(
             "left out: {}",
             line("search_history_unsplit", &[("count", &count)])
         )?;
+    }
+    for note in left_out(mode.coverage.as_ref()) {
+        writeln!(out, "left out: {note}")?;
     }
     if rows.is_empty() {
         let rule = if relevance { "any" } else { "every" };

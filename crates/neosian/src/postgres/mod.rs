@@ -11,6 +11,7 @@ mod record_erase_receipt;
 mod record_fields;
 mod record_fold;
 mod record_history;
+mod record_index;
 mod record_migrate;
 mod record_read;
 mod record_restore;
@@ -44,6 +45,7 @@ pub struct PostgresStore {
     pool: connection::Pool,
     changes: std::sync::OnceLock<bool>,
     records: std::sync::OnceLock<records_extension::Layout>,
+    search: std::sync::OnceLock<bool>,
 }
 
 pub fn validate_schema(name: &str) -> Result<(), MemoryError> {
@@ -70,6 +72,7 @@ impl PostgresStore {
             pool: connection::Pool::new(dsn, schema)?,
             changes: std::sync::OnceLock::new(),
             records: std::sync::OnceLock::new(),
+            search: std::sync::OnceLock::new(),
         })
     }
 

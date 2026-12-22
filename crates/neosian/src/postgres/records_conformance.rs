@@ -11,6 +11,7 @@ mod restore_races;
 mod restore_stage;
 mod restore_transactions;
 mod seal;
+mod search_index;
 mod search_snapshot;
 mod stored;
 mod sweep;
@@ -56,6 +57,12 @@ impl Database {
         db.execute(&sql!("postgres").replace("{{version}}", "4"));
         db.execute(sql!("records-postgres"));
         db
+    }
+
+    /// Record search extension 1, seen by a store opened after it.
+    pub fn install_search(&mut self) {
+        self.execute(sql!("search-postgres"));
+        self.store = self.another_store();
     }
 
     pub fn another_store(&self) -> PostgresStore {

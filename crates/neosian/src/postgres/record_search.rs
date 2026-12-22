@@ -1,11 +1,13 @@
 //! Search the virtual records of legacy turns and the mapped physical
 //! records in one snapshot. Both sources compete for one set of winners.
+mod indexed;
 mod legacy;
 mod native;
 #[cfg(test)]
 mod tests;
 mod winners;
 
+pub(super) use indexed::Reach;
 pub(super) use native::predicate;
 
 use std::cmp::Ordering;
@@ -18,7 +20,7 @@ use super::{PostgresStore, record_read};
 use crate::conversation::Error;
 use crate::conversation::ids::parse_conversation_id;
 use crate::conversation::rank::Order;
-use crate::conversation::turn_records::{RecordHit, RecordRanking, RecordSearch};
+use crate::conversation::turn_records::{Coverage, RecordAnswer, RecordRanking, RecordSearch};
 use crate::limits;
 use crate::store::error::MemoryError;
 
@@ -28,6 +30,9 @@ pub(super) struct Context<'a, 'c> {
     pub(super) schema: &'a str,
     pub(super) search: &'a RecordSearch,
     pub(super) budget: u64,
+    /// The candidate bound of an exact relevance answer.
+    pub(super) maximum: usize,
+    pub(super) reach: Reach,
 }
 
 struct Location {
@@ -97,19 +102,29 @@ impl Candidates {
 }
 
 impl PostgresStore {
-    pub fn search_records(&self, search: &RecordSearch) -> Result<Vec<RecordHit>, Error> {
+    /// The hits of an answer whose coverage the caller did not ask for.
+    #[cfg(test)]
+    pub fn search_records(
+        &self,
+        search: &RecordSearch,
+    ) -> Result<Vec<crate::conversation::turn_records::RecordHit>, Error> {
+        Ok(self.answer_records(search)?.hits)
+    }
+
+    pub fn answer_records(&self, search: &RecordSearch) -> Result<RecordAnswer, Error> {
         let maximum = match search.order {
             Order::Relevance => limits::search_candidates()?,
             Order::Newest => 0,
         };
-        self.search_records_bounded(search, maximum)
+        self.search_records_bounded(search, maximum, Reach::default())
     }
 
     pub(super) fn search_records_bounded(
         &self,
         search: &RecordSearch,
         maximum: usize,
-    ) -> Result<Vec<RecordHit>, Error> {
+        reach: Reach,
+    ) -> Result<RecordAnswer, Error> {
         if let Some(ids) = &search.conversations {
             for id in ids {
                 parse_conversation_id(id)?;
@@ -121,9 +136,18 @@ impl PostgresStore {
             )
             .into());
         }
-        if search.kinds.is_empty() || search.conversations.as_ref().is_some_and(Vec::is_empty) {
-            return Ok(Vec::new());
+        let pieces = self.supports_record_search()?;
+        if search.partial && !pieces {
+            return Err(Self::search_absent().into());
         }
+        if search.kinds.is_empty() || search.conversations.as_ref().is_some_and(Vec::is_empty) {
+            return Ok(RecordAnswer {
+                hits: Vec::new(),
+                coverage: search.partial.then(Coverage::default),
+            });
+        }
+        // What a partial answer keeps is bounded by what it reads.
+        let kept = if search.partial { usize::MAX } else { maximum };
         let budget = limits::response_bytes()?;
         self.pool.record_snapshot(async |tx, statements| {
             let cx = Context {
@@ -132,14 +156,24 @@ impl PostgresStore {
                 schema: self.pool.schema(),
                 search,
                 budget,
+                maximum,
+                reach,
             };
             let mut candidates = Candidates {
-                ranking: RecordRanking::with_order(search, maximum, newest),
+                ranking: RecordRanking::with_order(search, kept, newest),
                 ids: (search.order == Order::Relevance).then(HashSet::new),
             };
-            native::offer(&cx, &mut candidates).await?;
+            let coverage = if pieces {
+                indexed::offer(&cx, &mut candidates).await?
+            } else {
+                native::offer(&cx, &mut candidates).await?;
+                Coverage::default()
+            };
             legacy::offer(&cx, &mut candidates).await?;
-            winners::hits(&cx, candidates.winners()).await
+            Ok(RecordAnswer {
+                hits: winners::hits(&cx, candidates.winners()).await?,
+                coverage: search.partial.then_some(coverage),
+            })
         })
     }
 }

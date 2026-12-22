@@ -10,6 +10,7 @@ mod convert;
 mod digest;
 mod draft;
 mod facts;
+mod index;
 mod json;
 pub(crate) mod migration;
 mod read;
@@ -29,6 +30,7 @@ pub use convert::{each_record, records_of};
 pub use digest::{Header, TimeRefusal, UnitDigest, cut, restore_time};
 pub use draft::{State, Write, Written, check_draft_id, check_id, conflict, size_refusal};
 pub use facts::TextFacts;
+pub use index::{BYTES as INDEX_BYTES, Indexed};
 pub use json::{JsonCheck, Shape, depth};
 pub use read::{FOREIGN, ReadItem, ReadPosition, RecordRead, head, tail};
 pub use rebuild::messages_of;
@@ -38,7 +40,8 @@ pub use restore::{
     restore_id,
 };
 pub use search::{
-    RecordHit, RecordKey, RecordRanking, RecordSearch, SEARCHABLE, record_excerpt, record_facts,
+    Coverage, Pieces, RecordAnswer, RecordHit, RecordKey, RecordRanking, RecordSearch, SEARCHABLE,
+    record_excerpt, record_facts,
 };
 pub use size::Sizes;
 pub use split::{encoded_len, split};

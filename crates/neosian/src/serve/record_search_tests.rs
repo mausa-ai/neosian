@@ -1,4 +1,4 @@
-//! The two bodies of `record_search` as the stores receive them: every
+//! The bodies of `record_search` as the stores receive them: every
 //! field, its default when absent, and each refusal by name.
 
 use serde_json::{Value, json};
@@ -226,5 +226,20 @@ fn a_sweep_takes_its_defaults_and_refuses_what_it_does_not_know() {
         ),
     ] {
         assert_eq!(refused(sweep(&body(value.clone()))), why, "{value}");
+    }
+}
+
+#[test]
+fn partial_is_a_boolean_that_is_false_when_absent() {
+    assert!(!search(&body(json!({"query": "x"}))).unwrap().0.partial);
+    for asked in [true, false] {
+        let named = body(json!({"query": "x", "partial": asked}));
+        assert_eq!(search(&named).unwrap().0.partial, asked);
+    }
+    for value in [json!(null), json!(1), json!("true")] {
+        assert_eq!(
+            refused(search(&body(json!({"query": "x", "partial": value})))),
+            "parameter 'partial' must be a boolean"
+        );
     }
 }

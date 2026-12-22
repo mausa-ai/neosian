@@ -15,7 +15,7 @@ use super::trail::Trail;
 use crate::conversation::Redaction;
 use crate::conversation::turn_records::sweep::SweepPage;
 use crate::conversation::turn_records::{
-    RecordHit, RecordRead, Restore, Restored, Staged, Write, Written, restore_id,
+    RecordAnswer, RecordRead, Restore, Restored, Staged, Write, Written, restore_id,
 };
 use crate::remote::records::{Failure, RecordPage, RecordQuery, Refusal};
 use crate::state::records::{Fault, Records, Source};
@@ -54,7 +54,7 @@ impl Records for Stepped<'_> {
         unreachable!("the import only restores")
     }
 
-    fn search(&self, _: &RecordQuery) -> Result<Vec<RecordHit>, Fault> {
+    fn search(&self, _: &RecordQuery) -> Result<RecordAnswer, Fault> {
         unreachable!("the import only restores")
     }
 

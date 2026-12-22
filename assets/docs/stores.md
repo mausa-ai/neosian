@@ -561,16 +561,77 @@ turns are converted into records during a search. Both formats contribute
 to the same relevance scores and candidate limit. PostgreSQL uses `ILIKE`
 for membership and Unicode lowercase for scoring.
 
-For frequent substring searches on stored records, the schema owner can
-install `pg_trgm` and add a GIN index on each searched column. Terms of
-three or more characters can use these indexes. These commands use the
-default schema.
+### Record search extension 1
+
+Without this extension a search reads every record in its scope. Install it
+on a PostgreSQL store that serves searches. It needs records extension 1 or
+2 and no PostgreSQL extension, and servers keep writing while it is
+installed.
+
+```sh
+neosian schema search-postgres --schema neosian | psql -v ON_ERROR_STOP=1 "$DSN"
+neosian records index --schema neosian
+```
+
+Before restarting the servers, grant their role (here `servers`) what they
+read, and what indexing writes to the role that calls it:
 
 ```sql
-CREATE EXTENSION IF NOT EXISTS pg_trgm;
-CREATE INDEX turn_records_text_trgm ON neosian.turn_records USING gin (text gin_trgm_ops);
-CREATE INDEX turn_records_name_trgm ON neosian.turn_records USING gin (name gin_trgm_ops);
+GRANT SELECT ON neosian.neosian_record_search, neosian.record_search_turns,
+    neosian.record_search, neosian.record_search_blocks TO servers;
+GRANT INSERT ON neosian.record_search, neosian.record_search_blocks TO servers;
+GRANT UPDATE ON neosian.record_search_turns TO servers;
 ```
+
+When `records index` ends, restart the servers: they detect the extension
+once, and until then search as before. A server started without the first
+grant refuses its requests and says the extension is incomplete.
+
+Storing a turn adds one row to `record_search_turns` and nothing else, so no
+upload waits for the search. A trigger that runs as the schema owner adds it,
+so storing needs no grant on these tables. Keep indexing afterwards by calling
+`store/index_records` every few seconds, or `neosian records index` from a
+timer. If that stops, turns are still stored and still found, read directly
+up to a limit; `queued_at` of the oldest row that is not `done` shows how far
+behind it is.
+
+The indexer keeps a folded copy of the searched text, compressed, and one
+fingerprint for each 16,000 bytes of it. On source code the two took about
+three fifths of the text's size. It adds rows and never rewrites one, so a
+turn costs the same to index however long its conversation is. A search scans
+the fingerprints of the conversations it names, less than a tenth of their
+text, then reads the few blocks they point to; other conversations do not
+slow it down. `neosian docs wire` lists what it reads at most and what it
+says about the rest.
+
+Earlier releases advised two trigram indexes on `turn_records`. PostgreSQL
+updates them inside the request that stores a turn, where text such as an
+image in base64 can take longer than a statement timeout. Drop them once
+every server runs with this extension:
+
+```sql
+DROP INDEX CONCURRENTLY neosian.turn_records_text_trgm;
+DROP INDEX CONCURRENTLY neosian.turn_records_name_trgm;
+```
+
+To remove the extension, stop calling the indexer, then drop the trigger, the
+tables and the functions as the schema owner and restart the servers. No
+conversation is affected. Do this before removing the records extension.
+
+```sql
+BEGIN;
+DROP TRIGGER record_search_queue ON neosian.record_turns;
+DROP TABLE neosian.record_search_blocks, neosian.record_search,
+    neosian.record_search_turns, neosian.neosian_record_search;
+DROP FUNCTION neosian.record_search_queue();
+COMMIT;
+```
+
+| Table | Stable columns | Meaning an operator may rely on |
+|---|---|---|
+| `record_search_turns` | `conversation_id`, `turn`, `queued_at`, `done` | one row per visible turn stored as records; deleted with its `record_turns` row |
+| `record_search` | `conversation_id`, `turn` | the turn's text for the search; deleted with its `record_search_turns` row |
+| `record_search_blocks` | `conversation_id`, `turn` | which three bytes in a row that text holds; deleted with its `record_search_turns` row |
 
 ### Records extension 1 operator contract
 
@@ -588,10 +649,7 @@ The other columns (`message`, `role`, `content`, `block`, `call`, `chunk`,
 extension version. An operator **may** read every table; delete every row
 of a conversation in one transaction across the four record tables and
 schema 4's `turns`, `projections`, `turn_redactions` and `conversations`
-(closing an account); add indexes, in particular
-`CREATE INDEX ... ON turn_records USING gin (text gin_trgm_ops)` and the same
-on `name`, which the predicates of item 6 can use for terms of three
-characters or more; set storage parameters such as lz4 compression on
+(closing an account), which removes the turns' search text too; add indexes; set storage parameters such as lz4 compression on
 `text`; run `VACUUM`. An operator **must not** insert or update rows, or
 delete part of a conversation's records: erasure is `redact_turns`, and
 stale drafts and restores go through `store/sweep_records`. This query sums
@@ -814,8 +872,9 @@ exceeds `NEOSIAN_MAX_TURN_BYTES` or the Postgres
 its rank position. The HTTP answer counts it in `omitted` and leaves its body
 and score out of the returned arrays. Size-paged answers count the
 omission once and continue from the last ranked position they passed.
-The optional trigram indexes described above can also serve the native
-record predicates for history search. See `neosian docs memory` and
+Record search extension 1 also narrows this search to the turns that can
+match. A word inside an unbroken run of 1,024 or more base64 characters is
+then not found. See `neosian docs memory` and
 `neosian docs wire` for the history ranking contract and its conformance
 cases for custom services.
 

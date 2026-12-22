@@ -14,7 +14,9 @@ use super::continue_conversation;
 use crate::conversation::recall::View;
 use crate::conversation::sessions::{HANDOFF_PATH, handoff_document};
 use crate::conversation::turn_records::sweep::SweepPage;
-use crate::conversation::turn_records::{RecordHit, RecordRead, Restore, Restored, Write, Written};
+use crate::conversation::turn_records::{
+    RecordAnswer, RecordRead, Restore, Restored, Write, Written,
+};
 use crate::conversation::{Error, Projection, Turn};
 use crate::remote::records::{RecordPage, RecordQuery};
 use crate::state::State;
@@ -214,7 +216,7 @@ impl Records for Counted<'_> {
         })
     }
 
-    fn search(&self, _: &RecordQuery) -> Result<Vec<RecordHit>, Fault> {
+    fn search(&self, _: &RecordQuery) -> Result<RecordAnswer, Fault> {
         not_here()
     }
 

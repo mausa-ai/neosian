@@ -624,9 +624,13 @@ end of this section for what an older client meets).
 |---|---|---|
 | `conversation/write_records` | `conversation_id`, `draft`, `records` req; `turn_bytes`, `seal`, `discard`, `actor` | `draft`, `state`, `next_seq`, `turn`, `stored_bytes`, `freed_bytes` |
 | `conversation/read_records` | `conversation_id` req; `turn`, `after`, `through`, `seq`, `piece`, `kinds`, `heads`, `page_bytes`, `continuation` | `turns`, `records`, `continuation` |
-| `conversation/search_records` | `query` req; `conversations`, `kinds`, `order`, `since`, `before`, `limit` | `hits`; `order` when the request named one |
+| `conversation/search_records` | `query` req; `conversations`, `kinds`, `order`, `since`, `before`, `limit`, `partial` | `hits`; `order` when the request named one; `coverage` when `partial` was true |
 | `store/restore_records` | `conversation_id`, `restore` req; `turns`, `records`, `projections_from`, `projections`, `redactions_from`, `redactions`, `commit`, `discard` | `restore`, `state`, `position`, `stored_bytes`, `freed_bytes`, `digest` |
 | `store/sweep_records` | `limit`, `cursor`, `write` | `conversations`, `next_cursor`, `write` |
+| `store/index_records` | `bytes` | `turns`, `records`, `bytes`, `more` |
+
+`partial` and `store/index_records` belong to record search version 1
+(below), which a store declares apart from turn records.
 
 **Shared rules.** These routes differ from the legacy ones in four ways.
 
@@ -644,8 +648,8 @@ end of this section for what an older client meets).
   part counted together. A longer body is `413 value_error` with the
   message `request body exceeds 4194304 bytes`, refused while it is read and
   before it is parsed, inside the bearer gate; more items are
-  `400 value_error`. `read_records`, `search_records` and `sweep_records`
-  keep the general 64 MiB ceiling.
+  `400 value_error`. `read_records`, `search_records`, `sweep_records` and
+  `index_records` keep the general 64 MiB ceiling.
 - **Authorization.** `write_records` needs the conversation inside the
   token's allowance and, with grants, `append` on it; `read_records` needs
   the same allowance and, with grants, `read`. Both are checked from the
@@ -660,7 +664,8 @@ end of this section for what an older client meets).
   to a client its allowance and its grants admit: any token without
   grants, and with grants any client that has a grant entry. A client with
   no grant entry is refused, also for `[]`.
-  `store/restore_records` and `store/sweep_records` are whole-store
+  `store/restore_records`, `store/sweep_records` and
+  `store/index_records` are whole-store
   routes: a constrained token is refused whatever its body names, the
   conversation inside its allowance included, and with grants only an
   `operator` client is allowed.
@@ -1055,11 +1060,13 @@ stays with `conversation/search_turns`.
 | `order` | `newest` or `relevance`, default `newest` | echoed when given, also as `newest` |
 | `since`, `before` | RFC 3339 instants ending in `Z` | compared with the turn's `created_at`: `since` inclusive, `before` exclusive, `since` before `before` |
 | `limit` | integer 1 to 100, default 20 | the most hits answered; this route does not page |
+| `partial` | boolean, default false | for a store with record search version 1 (below); another store answers completely, or refuses as without it |
 
 | response field (in this order) | type | meaning |
 |---|---|---|
 | `hits` | list of hits | in the order asked |
 | `order` | string | only when the request named one |
+| `coverage` | object | only when `partial` was true (record search version 1, below) |
 
 A hit has these keys, in this order: `conversation_id`, `turn`, `seq`,
 `message`, `kind`, `call_id` (string or null), `name` (string or null: a
@@ -1362,6 +1369,55 @@ POST /v1/store/sweep_records
      "next_cursor":"WyJzd2VlcC12MSIsInctMTExMTIyMjItN2M5ZCJd","write":true}
 ```
 
+**Record search version 1.** A store declares `"record_search": {"version":
+1}` when it indexes its records for search apart from storing them, as
+Postgres does with its record search extension (`neosian docs stores`).
+Storing a turn then does no work for the search, and one search reads the
+entries of the conversations it names and of no other. A turn is found from
+the moment it is stored: until it is indexed, it is read directly.
+
+One search does a bounded amount of work. Up to 64 MiB of stored turns are
+read whole when a word cannot be looked up, so a search of such a scope is
+always complete. In a larger one, a word is left out beside a rarer word
+when it is shorter than three bytes or in more than 2,048 blocks of about
+16,000 bytes; when every word is like that, the search reads 64 MiB of turns
+from the newest back. The words looked up are in at most 4,096 blocks
+together. No search looks past the newest 1 GiB of its scope, and at most
+16 MiB of turns not indexed yet are read directly.
+
+With `partial: true` the answer says what this left out, in `coverage`, with
+its keys in this order:
+
+| `coverage` field | type | meaning |
+|---|---|---|
+| `complete` | boolean | nothing was left out |
+| `skipped` | list of strings | the folded terms that selected and scored no record; under `newest` always empty, because every term is required |
+| `since` | instant or null | the `created_at` of the oldest turn read, when the search stopped before the first one |
+| `unindexed` | integer | turns in scope neither indexed nor read |
+
+Without `partial` an answer is always complete, and a search that cannot be
+is refused with `400 value_error`: past the candidate bound as before; with
+the same prefix, `resource limit NEOSIAN_SEARCH_MAX_CANDIDATES exceeded: `,
+when a word is too short or too common for the scope; and with a message
+that ends `turns are still being indexed for search; ask again shortly`
+after 64 MiB of turns not indexed yet.
+
+Two rules of matching differ from the ones above. For turns stored as
+records the folded text decides which records hold a term, so no database
+collation takes part. An unbroken run of 1,024 or more of the characters
+`A-Z a-z 0-9 + / = _ -` is taken for a file's bytes, such as an image in
+base64, and is not searched, nor is a word that runs into one; the record
+keeps it and is read with it. A record's length in the ranking still counts
+it. `conversation/search_turns` keeps its own matching, except that once a
+turn is indexed it does not find a word inside such a run either.
+
+**`store/index_records`** indexes waiting turns, the newest first, until it
+has read about `bytes` of text (1,024 to 67,108,864, default 8,388,608) or no
+turn waits. It answers `turns` (those completed), `records` and `bytes`
+read, and `more`, whether turns still wait. It resumes inside a turn, and
+several may run at once. A service calls it every few seconds; `neosian
+records index` repeats it until `more` is false.
+
 **Compatibility.** Turn records change no existing route's request and add
 one key to one existing answer. A client released before this capability
 meets the following on a server that declares it.
@@ -1457,6 +1513,9 @@ field needs these and no others for turn records version 1.
 | `restore_records` answer | `restore`, `state`, `position` (`turn`, `seq`, `complete`, `projections`, `redactions`), `stored_bytes`, `freed_bytes`, `digest` |
 | `sweep_records` request | `limit`, `cursor`, `write` |
 | `sweep_records` answer | `conversations` (each `conversation_id`, `drafts`, `restores`, `freed_bytes`), `next_cursor`, `write` |
+| record search version 1 | capability `record_search`, `record_search.version`; `search_records` request `partial`; its answer `coverage` (`complete`, `skipped`, `since`, `unindexed`) |
+| `index_records` request | `bytes` |
+| `index_records` answer | `turns`, `records`, `bytes`, `more` |
 | `search_turns` answer (an existing route) | `omitted`, last, only when not 0 |
 | error details | `next_seq`, `seq`, `turn`, `draft`, `turn_bytes`, `bytes`, `limit`, `restore`, `position` |
 | error code (registry) | `storage_exceeded` |

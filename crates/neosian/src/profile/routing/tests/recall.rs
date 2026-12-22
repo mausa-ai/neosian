@@ -117,12 +117,12 @@ fn the_search_door_finds_records_only_where_the_profile_admits() {
     };
     // Naming none searches what the selection admits, never the whole store.
     let implicit = asked(None).search(records.as_ref()).unwrap();
-    assert_eq!(found(implicit), ["w-a", "w-b"]);
+    assert_eq!(found(implicit.hits), ["w-a", "w-b"]);
     let named = asked(Some(&["w-b"])).search(records.as_ref()).unwrap();
-    assert_eq!(found(named), ["w-b"]);
+    assert_eq!(found(named.hits), ["w-b"]);
     let refused = asked(Some(&["x-c"])).search(records.as_ref()).unwrap_err();
     assert_eq!(refused.into_error().text(), OUTSIDE);
     // Through a direct store the same request reaches every conversation.
     let everything = asked(None).search(&keeper).unwrap();
-    assert_eq!(found(everything), ["w-a", "w-b", "x-c"]);
+    assert_eq!(found(everything.hits), ["w-a", "w-b", "x-c"]);
 }

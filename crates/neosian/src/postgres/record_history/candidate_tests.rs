@@ -84,7 +84,7 @@ fn actual_history_predicates_find_a_decisive_seventeenth_term() {
                     String::new()
                 };
                 let name = format!("h_{scope}_{}_{count}", order.name());
-                let query = statement("{{schema}}", order, count, scope == "named");
+                let query = statement("{{schema}}", order, count, scope == "named", "TRUE");
                 db.execute(&format!("PREPARE {name} AS {query}"));
                 let execute = format!(
                     "EXECUTE {name}(ARRAY[{terms}],{ids},NULL,NULL,NULL,NULL,NULL,{limit}{tail})"

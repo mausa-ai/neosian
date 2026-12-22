@@ -56,6 +56,7 @@ def test_undeclared_capabilities_refuse_their_operations(storage: Storage) -> No
             "conversation/search_records",
             "store/restore_records",
             "store/sweep_records",
+            "store/index_records",
         ]:
             for body in [{}, {"conversation_id": storage.conversation, "note": 1}]:
                 refused(

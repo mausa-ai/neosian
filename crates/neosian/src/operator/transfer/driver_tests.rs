@@ -14,7 +14,7 @@ use super::trail::Trail;
 use crate::conversation::message::{self, Message};
 use crate::conversation::turn_records::sweep::SweepPage;
 use crate::conversation::turn_records::{
-    RecordHit, RecordRead, Restore, Restored, Staged, Write, Written, restore_id,
+    RecordAnswer, RecordRead, Restore, Restored, Staged, Write, Written, restore_id,
 };
 use crate::conversation::{Projection, Redaction, Turn};
 use crate::remote::records::{Failure, RecordPage, RecordQuery};
@@ -70,7 +70,7 @@ impl Records for Faulty<'_> {
         unreachable!("the import only restores")
     }
 
-    fn search(&self, _: &RecordQuery) -> Result<Vec<RecordHit>, Fault> {
+    fn search(&self, _: &RecordQuery) -> Result<RecordAnswer, Fault> {
         unreachable!("the import only restores")
     }
 

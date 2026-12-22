@@ -199,6 +199,19 @@
                       ],
                       "additionalProperties": false,
                       "description": "Optional turn records version 1: conversation/write_records, conversation/read_records, conversation/search_records, store/restore_records and store/sweep_records. Declared only by a store that keeps records; it depends on no other capability, and version 1 fixes every bound of the five routes, so the object carries nothing else. No new access authority."
+                    },
+                    "record_search": {
+                      "type": "object",
+                      "properties": {
+                        "version": {
+                          "const": 1
+                        }
+                      },
+                      "required": [
+                        "version"
+                      ],
+                      "additionalProperties": false,
+                      "description": "Optional record search version 1: partial on conversation/search_records, and store/index_records. Declared only beside turn_records, by a store that indexes its records for search apart from storing them. No new access authority."
                     }
                   },
                   "required": [
@@ -4999,6 +5012,11 @@
                     "maximum": 100,
                     "default": 20,
                     "description": "The most hits answered. A bound: this route does not page."
+                  },
+                  "partial": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "For a store that declares record_search version 1. True: a search too broad to answer whole is answered in part instead of being refused, and coverage says what is missing. Another store answers completely, with a complete coverage, or refuses as without it."
                   }
                 },
                 "required": [
@@ -5010,7 +5028,7 @@
         },
         "responses": {
           "200": {
-            "description": "Success; keys in this order: hits, then order when the request named one. A 200 answer is at most limit * (16384 + 6 * u(actor)) + 64 bytes, actor being the longest actor among the turns hit; the bound is of 200 answers, not of refusals",
+            "description": "Success; keys in this order: hits, then order when the request named one, then coverage when partial was true. A 200 answer is at most limit * (16384 + 6 * u(actor)) + 8192 bytes, actor being the longest actor among the turns hit; the bound is of 200 answers, not of refusals",
             "content": {
               "application/json": {
                 "schema": {
@@ -5031,6 +5049,44 @@
                         "relevance"
                       ],
                       "description": "Only when the request named one."
+                    },
+                    "coverage": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "complete": {
+                          "type": "boolean",
+                          "description": "True when the other three say nothing is missing."
+                        },
+                        "skipped": {
+                          "type": "array",
+                          "maxItems": 16,
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "Folded query terms that selected and scored no record: shorter than three bytes, or in too many records of a large scope."
+                        },
+                        "since": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time",
+                          "description": "When the search stopped early, the created_at of the oldest turn it read; null when it read every turn it had to."
+                        },
+                        "unindexed": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "Turns in scope that were neither indexed nor read."
+                        }
+                      },
+                      "required": [
+                        "complete",
+                        "skipped",
+                        "since",
+                        "unindexed"
+                      ],
+                      "description": "Only when the request's partial was true; keys in this order."
                     }
                   },
                   "required": [
@@ -5041,7 +5097,7 @@
             }
           },
           "400": {
-            "description": "Invalid parameters, a kind that is not searchable, more relevance candidates than NEOSIAN_SEARCH_MAX_CANDIDATES (value_error), a conversation id outside the id grammar (agent_conversation_id_invalid), a stored turn that cannot be read as records (agent_conversation_format_unsupported), or agent_configuration_error on a store without records",
+            "description": "Invalid parameters, a kind that is not searchable, more relevance candidates than NEOSIAN_SEARCH_MAX_CANDIDATES, a search too broad to answer whole or turns still being indexed when partial is not true, a conversation id outside the id grammar (agent_conversation_id_invalid), a stored turn that cannot be read as records (agent_conversation_format_unsupported), or agent_configuration_error on a store without records",
             "content": {
               "application/json": {
                 "schema": {
@@ -5210,6 +5266,131 @@
           },
           "400": {
             "description": "Invalid parameters, a malformed cursor (value_error), stale work whose stored state or byte counts cannot be read (agent_conversation_format_unsupported), or agent_configuration_error on a store without records",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "state-v1.schema.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bearer; plain text, not the JSON envelope",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "type": "string",
+                  "const": "Bearer"
+                }
+              }
+            },
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string",
+                  "const": "unauthorized"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A whole-store route: refused to a constrained token and, under grants, to every client but an operator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "state-v1.schema.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body exceeds 67108864 bytes (value_error)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "state-v1.schema.json#/$defs/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal/driver error, plain text with no storage envelope",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/store/index_records": {
+      "post": {
+        "operationId": "store_index_records",
+        "summary": "Index waiting turns for search, the newest first (operator; optional record search version 1)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": 1024,
+                    "maximum": 67108864,
+                    "default": 8388608,
+                    "description": "About how much text this call reads. It stops between records, and a later call goes on from there."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success; keys in this order: turns, records, bytes, more",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "turns": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Turns whose last record this call indexed."
+                    },
+                    "records": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Records read."
+                    },
+                    "bytes": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Text read, in bytes."
+                    },
+                    "more": {
+                      "type": "boolean",
+                      "description": "Whether turns are still waiting."
+                    }
+                  },
+                  "required": [
+                    "turns",
+                    "records",
+                    "bytes",
+                    "more"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid parameters (value_error), or agent_configuration_error on a store without records or without record search",
             "content": {
               "application/json": {
                 "schema": {

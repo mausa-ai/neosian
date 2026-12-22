@@ -3,6 +3,7 @@
 //! stale-draft sweep on a FileStore, PostgreSQL or a server (`sweep.rs`).
 //! An explicit root must exist. Without one the commands use the neosian home.
 
+mod index;
 mod sweep;
 
 use std::collections::HashSet;
@@ -36,6 +37,9 @@ pub enum Command {
         #[command(flatten)]
         flags: Flags,
     },
+    /// Index stored turns for search, on PostgreSQL or a server named with
+    /// --url: one JSON line per step, until no turn is waiting.
+    Index(Flags),
     /// Turn whole turns into records, one JSON line per conversation.
     Migrate {
         /// Migrate this conversation; repeat for more. Default: every one.
@@ -60,6 +64,7 @@ pub enum Command {
 pub fn run(command: &Command, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
     let flags = match command {
         Command::Enable(flags)
+        | Command::Index(flags)
         | Command::Drafts { flags, .. }
         | Command::Migrate { flags, .. }
         | Command::Fold { flags, .. } => flags,
@@ -70,6 +75,11 @@ pub fn run(command: &Command, out: &mut impl Write, err: &mut impl Write) -> io:
     };
     let answer = (|| {
         let root = match (&selection, command) {
+            (Selection::File(_), Command::Index(_)) => {
+                let why = "a FileStore needs no search index; `records index` is for PostgreSQL or a server";
+                return Err(MemoryError::configuration(why).into());
+            }
+            (_, Command::Index(_)) => return index::run(&Source::open(&selection)?, out),
             (Selection::File(root), _) => root,
             (Selection::Postgres { dsn, schema }, Command::Migrate { conversations, .. }) => {
                 let store = PostgresStore::open(dsn, schema)?;
@@ -119,6 +129,7 @@ pub fn run(command: &Command, out: &mut impl Write, err: &mut impl Write) -> io:
                 Command::Drafts { .. } => "`records drafts` requires an existing store",
                 Command::Migrate { .. } => "`records migrate` requires an existing store",
                 Command::Fold { .. } => "`records fold` requires an existing store",
+                Command::Index(_) => unreachable!("answered above"),
             };
             return Err(MemoryError::configuration(format!(
                 "no store at {}: {why}",
@@ -129,6 +140,7 @@ pub fn run(command: &Command, out: &mut impl Write, err: &mut impl Write) -> io:
         let store = FileStore::open(root)?;
         match command {
             Command::Enable(_) => enable(&store, root, flags.json, out),
+            Command::Index(_) => unreachable!("answered above"),
             Command::Drafts { discard, .. } => sweep::drafts(&Source::File(store), *discard, out),
             Command::Migrate { conversations, .. } => {
                 migrate(LocalStore::File(&store), conversations, out)

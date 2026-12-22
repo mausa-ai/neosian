@@ -12,9 +12,9 @@
 use super::Turn;
 use super::rank::Order;
 use super::turn_records::{
-    Kind, RecordHit, RecordSearch, record_excerpt, record_facts, records_of,
+    Coverage, Kind, RecordAnswer, RecordHit, RecordSearch, record_excerpt, record_facts, records_of,
 };
-use crate::assets::{TOOLS, quoted};
+use crate::assets::{TOOLS, quoted, render};
 use crate::remote::records::RecordQuery;
 use crate::repr::repr;
 use crate::state::records::{Fault, Records};
@@ -96,7 +96,7 @@ impl Asked {
 
     /// Every hit of the routed record search, the order always stated. A
     /// refusal stays a refusal: nothing is asked again.
-    pub fn search(&self, records: &dyn Records) -> Result<Vec<RecordHit>, Fault> {
+    pub fn search(&self, records: &dyn Records) -> Result<RecordAnswer, Fault> {
         records.search(&RecordQuery {
             query: self.query.clone(),
             conversations: self.conversations.clone(),
@@ -107,6 +107,30 @@ impl Asked {
             limit: Some(self.limit),
         })
     }
+}
+
+/// What an answer left out, a sentence for each; none for a whole answer.
+pub fn left_out(coverage: Option<&Coverage>) -> Vec<String> {
+    let Some(coverage) = coverage else {
+        return Vec::new();
+    };
+    let line = |key: &str, name: &str, value: &str| {
+        let template = quoted(TOOLS, key).expect("tools.yaml carries the coverage notes");
+        render(&template, &[(name, value)])
+    };
+    let mut lines = Vec::new();
+    if !coverage.skipped.is_empty() {
+        let words: Vec<String> = coverage.skipped.iter().map(|word| repr(word)).collect();
+        lines.push(line("search_history_skipped", "terms", &words.join(", ")));
+    }
+    if let Some(since) = coverage.since {
+        lines.push(line("search_history_since", "since", &since.z()));
+    }
+    if coverage.unindexed > 0 {
+        let count = coverage.unindexed.to_string();
+        lines.push(line("search_history_unindexed", "count", &count));
+    }
+    lines
 }
 
 /// The record hits one returned turn holds, by the matcher of `search`,
