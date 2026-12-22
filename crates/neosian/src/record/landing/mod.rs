@@ -13,7 +13,8 @@
 //! keep: the oldest closed turns are deleted and counted (`keep.rs`,
 //! `drops.rs`). What recording keeps and what its destinations answered is
 //! read for `neosian status` and told once at session start (`snapshot.rs`,
-//! `notice.rs`, `told.rs`, `startup.rs`).
+//! `notice.rs`, `told.rs`, `startup.rs`), and a history tool on this machine
+//! says which turns its store has not received (`unlanded.rs`).
 
 pub mod admit;
 pub mod answer;
@@ -48,6 +49,7 @@ pub mod startup;
 pub mod state;
 pub mod told;
 pub mod turn;
+pub mod unlanded;
 pub mod usage;
 pub mod verb;
 

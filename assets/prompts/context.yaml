@@ -231,6 +231,32 @@ notice_dropped_bytes: >-
   To stay within {{limit}} on this machine, neosian deleted {{size}} of a
   turn that had not been recorded.
 
+# The line a stdio history tool adds when turns recorded on this machine
+# have not reached the store it reads (`record/landing/unlanded.rs`). Only
+# safe values are filled in: {{turns}} (`unlanded_turn` or
+# `unlanded_turns`), the counts {{waiting}} and {{held}}, {{since}} (a time
+# in UTC, or `unlanded_since_unknown`) and {{ids}} (at most three
+# `unlanded_id`, newest first). What a server said is never put here.
+
+unlanded: >-
+  [neosian: this answer cannot include {{turns}} recorded on this machine
+  that the store has not received ({{waiting}} waiting to be sent,
+  {{held}} held; oldest closed {{since}}). Newest: {{ids}}. They cannot be
+  searched or recalled until they arrive. Tell the user: `neosian status`
+  shows why and `neosian record held` lists held turns.]
+
+unlanded_turn: >-
+  1 turn
+
+unlanded_turns: >-
+  {{count}} turns
+
+unlanded_id: >-
+  conversation="{{id}}"
+
+unlanded_since_unknown: >-
+  at an unknown time
+
 profile_header: |-
   [neosian workspace {{workspace}}: {{name}}]
   These are selected context sources. Use memory view / to discover all mounted

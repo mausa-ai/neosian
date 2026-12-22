@@ -260,7 +260,8 @@ pub fn run(args: &Mcp, out: &mut impl Write, err: &mut impl Write) -> io::Result
         mounts,
         actor,
     };
-    let mut server = Server::new(memory, history, instructions);
+    let reads = crate::record::landing::unlanded::Reads::of(&selected);
+    let mut server = Server::new(memory, history, instructions).with_unlanded(reads);
     #[cfg(unix)]
     {
         let mut warned = Vec::new();

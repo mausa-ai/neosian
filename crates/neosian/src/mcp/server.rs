@@ -13,10 +13,14 @@ use super::tools::{Outcome, Tool, served};
 use crate::memory::dispatch::Memory;
 use crate::memory::heat::Heat;
 use crate::memory::skill::{Skill, list_skills, load_skill, shipped_skills};
+use crate::record::landing::unlanded::Reads;
 use crate::state::records::HistoryReader;
+use crate::store::time::Stamp;
 use crate::version;
 
 pub const SERVER_NAME: &str = "neosian";
+/// The tools whose answers come from recorded turns.
+const HISTORY: [&str; 3] = ["search_history", "recall_turn", "continue_session"];
 
 /// What the server holds for its one session.
 pub struct Server {
@@ -33,6 +37,9 @@ pub struct Server {
     /// The same store as `memory.store`, with its records when it keeps
     /// them: what `recall_turn` reads (§40.54 item 19).
     history: HistoryReader,
+    /// What the stdio server reads, as this machine's queue names it: its
+    /// history tools say which turns have not arrived (`unlanded.rs`).
+    unlanded: Option<Reads>,
     /// The stdio server's children when the harness tool is served (§40.50).
     #[cfg(unix)]
     harness: Option<crate::harness::registry::Registry>,
@@ -50,9 +57,18 @@ impl Server {
             heat: Heat::default(),
             reader: uuid::Uuid::new_v4().to_string(),
             history,
+            unlanded: None,
             #[cfg(unix)]
             harness: None,
         }
+    }
+
+    /// Tell, with each history answer, the turns recorded on this machine
+    /// that the store read has not received: the stdio door alone, which
+    /// runs where the turns are queued.
+    pub fn with_unlanded(mut self, reads: Option<Reads>) -> Self {
+        self.unlanded = reads;
+        self
     }
 
     pub fn history(&self) -> &HistoryReader {
@@ -143,7 +159,14 @@ impl Server {
                 Outcome::fail(format!("Invalid arguments for tool '{name}': {message}"))
             }
         };
-        result(outcome)
+        let line = self.unlanded.as_ref().filter(|_| HISTORY.contains(&name));
+        match line.and_then(|reads| reads.line(Stamp::now())) {
+            Some(line) => {
+                let raw = |key: &&str| arguments.get(*key).is_some_and(|value| !value.is_null());
+                result(outcome.told(&line, ["call", "seq", "part"].iter().any(raw)))
+            }
+            None => result(outcome),
+        }
     }
 
     fn prompts(&self) -> Answer {

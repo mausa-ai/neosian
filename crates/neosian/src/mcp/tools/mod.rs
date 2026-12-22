@@ -52,6 +52,20 @@ impl Outcome {
         self
     }
 
+    /// With `line` last: after the reminder when there is one, as the
+    /// reminder when the answer is a `raw` piece of a turn, whose bytes stay
+    /// as stored, and else after the answer.
+    pub fn told(mut self, line: &str, raw: bool) -> Self {
+        let apart = raw && self.result.is_ok();
+        let (Ok(text) | Err(text)) = &mut self.result;
+        match &mut self.reminder {
+            Some(hint) => *hint = format!("{hint}\n\n{line}"),
+            None if apart => self.reminder = Some(line.to_string()),
+            None => *text = format!("{text}\n\n{line}"),
+        }
+        self
+    }
+
     /// `Tool '<name>' failed: <error>`: the execution-failure text of
     /// `agent/tool_exec.py`, for a store the body could not read.
     pub fn failed(name: &str, error: &str) -> Self {

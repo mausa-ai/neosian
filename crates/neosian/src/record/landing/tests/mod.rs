@@ -35,6 +35,7 @@ mod rules;
 mod sealing;
 mod start;
 mod stays;
+mod unlanded;
 mod unservable;
 
 const ID: &str = "7c1e2b3a-4d5f-4a6b-8c9d-0e1f2a3b4c5d";
