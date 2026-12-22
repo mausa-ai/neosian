@@ -24,9 +24,11 @@
 //! A turn whose state cannot be read or names no destination is held
 //! `unreadable` under its conversation's lock, since no destination's
 //! landing reaches it; a conversation is any directory whose name the id
-//! grammar takes (ruling G7). A pass that landed or held a turn is
-//! followed by another, for turns closed meanwhile; the run ends after a
-//! pass that did neither, or at its ten minutes (`cap.rs`). It prints one
+//! grammar takes (ruling G7). A conversation whose first pending turn has
+//! failed goes after every other of its tree (`failing.rs`). A pass that
+//! landed or held a turn is followed by another, for turns closed
+//! meanwhile; the run ends after a pass that did neither, or at its ten
+//! minutes (`cap.rs`). It prints one
 //! JSON line of what it did, every message in it cleaned (`kept.rs`), a
 //! queue it cannot list among its faults, and exits 1 only for a local
 //! fault.
@@ -39,6 +41,8 @@ use clap::Args;
 use serde_json::{Value, json};
 
 use super::cap::{Cap, PASSED, Patience};
+use super::destination::stamp;
+use super::failing;
 use super::files::{Part, entries};
 use super::gate::{self, Gated};
 use super::kept::{credentials, cut, kept};
@@ -48,6 +52,7 @@ use super::slots;
 use super::spawn::LANDER_URL;
 use super::state::{Destination, State};
 use crate::conversation::ids::check_conversation_id;
+use crate::store::time::Stamp;
 
 /// Land the closed turns queued under a neosian home.
 #[derive(Args)]
@@ -74,6 +79,8 @@ struct Tally {
     /// The destinations and the conversations not asked again in this run.
     stops: Vec<Destination>,
     waits: Vec<String>,
+    /// When a conversation that landed a turn at a destination was begun.
+    took: Vec<(Destination, Stamp)>,
     capped: bool,
 }
 
@@ -179,7 +186,7 @@ fn land_tree(
     tally: &mut Tally,
 ) -> io::Result<()> {
     let queue = Queue::new(root);
-    for id in conversations(root)? {
+    for id in failing::last(&queue, conversations(root)?) {
         if cap.passed() {
             return Ok(());
         }
@@ -241,7 +248,10 @@ fn land_tree(
                 tally.left.push(id.clone());
                 continue;
             };
-            let here = serving.here(cap, patience);
+            let mut here = serving.here(cap, patience);
+            let took = tally.took.iter().rev().find(|(to, _)| to == destination);
+            here.landed = took.map(|(_, began)| *began);
+            let began = stamp(cap.now());
             let said = credentials(here.selection);
             match gate::land(&queue, &id, &here, &args.home) {
                 Ok(Gated::Closed) => {
@@ -252,6 +262,9 @@ fn land_tree(
                 Ok(Gated::Ran(run)) => {
                     tally.landed += run.landed.len();
                     tally.held += run.refused.len();
+                    if !run.landed.is_empty() || run.undocumented.is_some() {
+                        tally.took.push((destination.clone(), began));
+                    }
                     // Nothing more of a paused conversation in this run (E19).
                     if run.paused {
                         tally.paused.push(id.clone());

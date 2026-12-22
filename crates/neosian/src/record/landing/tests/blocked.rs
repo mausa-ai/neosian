@@ -27,6 +27,7 @@ fn wait(seconds: u64, failing: bool) -> Stop {
         seconds,
         failing,
         message,
+        sent: None,
     }
 }
 

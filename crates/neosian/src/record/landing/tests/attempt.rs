@@ -135,6 +135,7 @@ fn a_retry_after_of_at_most_10_s_is_waited_within_30_s_a_run_then_written_as_a_w
                     seconds: after,
                     failing: false,
                     message: "the destination answered 429: {}".into(),
+                    sent: None,
                 };
                 assert_eq!(stop, Some(wait));
                 let until = super::super::destination::stamp(at(after as i64));

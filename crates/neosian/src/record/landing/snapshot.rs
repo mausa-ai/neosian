@@ -21,11 +21,20 @@ use super::gate::host;
 use super::keep;
 use super::serving::{profiled, serving};
 use super::slots::directory;
-use super::state::{ACTOR_CHANGED, Destination, MISMATCH, POLICY_CHANGED, REFUSED, UNREADABLE};
+use super::state::{
+    ACTOR_CHANGED, Destination, FAILING, MISMATCH, POLICY_CHANGED, REFUSED, UNREADABLE,
+};
 use crate::remote::selection::Selection;
 
 /// The held reasons a notice may name; any other reads `unknown`.
-const REASONS: [&str; 5] = [POLICY_CHANGED, UNREADABLE, REFUSED, MISMATCH, ACTOR_CHANGED];
+const REASONS: [&str; 6] = [
+    POLICY_CHANGED,
+    UNREADABLE,
+    REFUSED,
+    MISMATCH,
+    ACTOR_CHANGED,
+    FAILING,
+];
 
 /// Turns and their bytes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

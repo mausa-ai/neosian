@@ -12,7 +12,8 @@
 //! lander may hold (ruling G1 of the T1e1 plan), so it goes behind every
 //! queued turn. Its bytes, `closed_at`, draft id, `attempt` and confirmed
 //! `next_seq` stay as they were, and so does the mark of a seal sent for
-//! it, unless `duplicate` allows the turn to be stored twice (`seal.rs`).
+//! it, unless `duplicate` allows the turn to be stored twice (`seal.rs`);
+//! the count of its failures starts again (`failing.rs`).
 //! Its reason file goes with it: beside a pending turn it tells the keep
 //! limit that this turn's number does not follow when it closed
 //! (`keep.rs`). The pending state and reason are
@@ -49,7 +50,7 @@ use super::lock::tidy;
 use super::queue::Queue;
 use super::run::UNREADABLE_ANSWER;
 use super::seal::SEAL_GONE;
-use super::state::{Destination, State, UNREADABLE};
+use super::state::{Destination, FAILING, State, UNREADABLE};
 use crate::record::spool::Spool;
 use crate::store::fileio::{atomic_write, remove_file};
 
@@ -214,6 +215,10 @@ pub fn retry(
             || (said.reason == UNREADABLE && said.message.as_deref() == Some(UNREADABLE_ANSWER));
         if answered && !ask.duplicate {
             let why = match said.message.as_deref() {
+                _ if said.reason == FAILING => {
+                    "its seal was sent before the store failed on it, so the store may \
+                     hold it already; --allow-duplicate retries it anyway"
+                }
                 Some(SEAL_GONE) => {
                     "its seal was sent and the store holds no draft of it, so the store may \
                      hold it already; --allow-duplicate retries it anyway"
@@ -227,6 +232,8 @@ pub fn retry(
         }
         // A duplicate is allowed: a seal sent earlier no longer holds it.
         state.sealing &= !ask.duplicate;
+        // Its failures are counted anew (`failing.rs`).
+        (state.failed, state.failing_since) = (0, None);
         if let Some(theirs) = state.fingerprint.clone() {
             let found = match (ask.find)(&state) {
                 Ok(found) => found,

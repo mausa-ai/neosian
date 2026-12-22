@@ -104,6 +104,8 @@ fn hold_changed(
             parent: recorder.parent.map(str::to_string),
             project: None,
             sealing: false,
+            failed: 0,
+            failing_since: None,
         };
         let n = queue.close(&span, &bytes, id, Some(&reason), state, || Ok(()))?;
         queue.persist(&queue.held_dir(id), n)?;

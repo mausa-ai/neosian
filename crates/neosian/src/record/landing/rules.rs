@@ -93,6 +93,9 @@ pub enum Stop {
         seconds: u64,
         failing: bool,
         message: String,
+        /// Set when a request of the turn's own failed, which the turn's
+        /// state counts (`failing.rs`).
+        sent: Option<Failed>,
     },
     /// The destination is blocked until it resumes (17.5), with the status
     /// and code of the answer that blocked it, which its record keeps.
@@ -103,6 +106,11 @@ pub enum Stop {
         code: Option<String>,
     },
 }
+
+/// A request of the turn's own that failed: the status of a 5xx, or none
+/// when no answer arrived or the answer could not be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Failed(pub Option<u16>);
 
 /// What a block is for, so the right resume ends it (17.5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,11 +152,12 @@ impl Stop {
     }
 }
 
-fn failing(message: String) -> Action {
+fn failing(message: String, sent: Option<Failed>) -> Action {
     Action::Keep(Stop::Wait {
         seconds: WAIT_SECONDS,
         failing: true,
         message,
+        sent,
     })
 }
 
@@ -199,6 +208,7 @@ pub fn unopened(error: &Error) -> Stop {
             seconds: WAIT_SECONDS,
             failing: true,
             message,
+            sent: None,
         },
     }
 }
@@ -230,10 +240,10 @@ fn own_draft(refusal: &Refusal) -> bool {
 fn written(written: &Written) -> Action {
     match (written.state, &written.turn) {
         (DraftState::Sealed, Some(header)) => Action::Stored(header.clone()),
-        (DraftState::Sealed, None) => failing(format!(
-            "draft {} answered sealed without its turn",
-            written.draft
-        )),
+        (DraftState::Sealed, None) => failing(
+            format!("draft {} answered sealed without its turn", written.draft),
+            Some(Failed(None)),
+        ),
         (state, _) => Action::Took(state, written.next_seq),
     }
 }
@@ -243,11 +253,13 @@ pub fn decide(route: Route, answer: &Answer) -> Action {
     let refusal = match answer {
         Answer::Written(answered) => return written(answered),
         Answer::Refused(refusal) => refusal,
-        Answer::Lost(_) | Answer::Unreadable(_) => return failing(said(answer)),
+        Answer::Lost(_) | Answer::Unreadable(_) => {
+            return failing(said(answer), Some(Failed(None)));
+        }
         Answer::Unasked { credential, .. } if *credential => {
             return block(Block::Credential, said(answer));
         }
-        Answer::Unasked { .. } => return failing(said(answer)),
+        Answer::Unasked { .. } => return failing(said(answer), None),
         Answer::Unsupported => return Action::Whole,
     };
     let said = said(answer);
@@ -266,6 +278,7 @@ pub fn decide(route: Route, answer: &Answer) -> Action {
                 seconds: seconds.unwrap_or(WAIT_SECONDS),
                 failing: false,
                 message: said,
+                sent: None,
             }),
         },
         (413, Some(STORAGE), _) => refused_by(Block::Storage, refusal, said),
@@ -289,6 +302,6 @@ pub fn decide(route: Route, answer: &Answer) -> Action {
         (404, ..) => refused_by(Block::Forbidden, refusal, said),
         (400, Some(CONFIGURATION), _) if route == Route::Records => Action::Reread(said),
         (400..=499, ..) => Action::Hold(reason(REFUSED, refusal, said)),
-        _ => failing(said),
+        _ => failing(said, Some(Failed(Some(refusal.status)))),
     }
 }

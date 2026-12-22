@@ -214,6 +214,7 @@ fn retried(halt: &Halt, stop: Stop) -> Option<Stop> {
             seconds,
             failing: false,
             message,
+            sent: None,
         }),
         other => Some(other),
     }
@@ -225,6 +226,7 @@ fn waits(message: String) -> Ended {
         seconds: WAIT_SECONDS,
         failing: true,
         message,
+        sent: None,
     })
 }
 
@@ -298,6 +300,7 @@ fn appended(
                 "append_turn was answered as a records route: {}",
                 super::answer::said(&answer)
             ),
+            sent: None,
         }),
     })
 }

@@ -99,6 +99,7 @@ fn a_hook_finds_a_queued_turn_whose_destination_waits_or_is_blocked_short_of_its
         seconds: 60,
         failing: true,
         message: "down".into(),
+        sent: None,
     };
     note(&landing, &key, "h", &waits, now).unwrap();
     assert_eq!(found("waiting"), (true, false, true, "waiting".into()));

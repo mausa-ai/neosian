@@ -41,7 +41,7 @@ use super::admit::Admit;
 use super::answer::{Answer, said};
 use super::cap::{Halt, PASSED};
 use super::pack::{Draft, Parts};
-use super::rules::{Action, Route, Stop, WAIT_SECONDS, decide};
+use super::rules::{Action, Failed, Route, Stop, WAIT_SECONDS, decide};
 use super::sink::Records;
 use super::state::{MISMATCH, Reason, State};
 use crate::conversation::Error;
@@ -215,6 +215,7 @@ fn broken(message: String) -> Sent {
         seconds: WAIT_SECONDS,
         failing: true,
         message,
+        sent: Some(Failed(None)),
     })
 }
 

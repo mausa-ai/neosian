@@ -6,7 +6,7 @@
 use serde_json::{Value, json};
 
 use super::super::answer::Answer;
-use super::super::rules::{Action, Block, Route, Stop, decide};
+use super::super::rules::{Action, Block, Failed, Route, Stop, decide};
 use super::super::state::Reason;
 use crate::conversation::turn_records::{Header, State as DraftState, Written};
 use crate::remote::records::Refusal;
@@ -81,11 +81,22 @@ fn kind(action: Action) -> Option<(Block, String)> {
 }
 
 fn wait(seconds: u64, failing: bool, message: &str) -> Action {
+    sent(seconds, failing, message, None)
+}
+
+/// A wait after a request of the turn's own failed, or after none did.
+fn sent(seconds: u64, failing: bool, message: &str, sent: Option<Failed>) -> Action {
     Action::Keep(Stop::Wait {
         seconds,
         failing,
         message: message.into(),
+        sent,
     })
+}
+
+/// The wait after a request of the turn's own failed with `status`.
+fn failed(status: Option<u16>, message: &str) -> Action {
+    sent(60, true, message, Some(Failed(status)))
 }
 
 #[test]
@@ -97,7 +108,7 @@ fn a_200_records_the_draft_s_place_or_stores_the_turn() {
     let sealed = written(DraftState::Sealed, 3, Some(header()));
     assert_eq!(records(&sealed), Action::Stored(header()));
     let headless = written(DraftState::Sealed, 3, None);
-    let expected = wait(60, true, "draft p0 answered sealed without its turn");
+    let expected = failed(None, "draft p0 answered sealed without its turn");
     assert_eq!(records(&headless), expected);
 }
 
@@ -204,25 +215,29 @@ fn an_expired_draft_starts_again_and_open_drafts_stop_the_conversation() {
 #[test]
 fn faults_make_the_destination_wait_and_a_credential_that_cannot_be_read_blocks() {
     let setting = "NEOSIAN_MAX_RESPONSE_BYTES must be an integer in 1..1073741824";
-    for (answer, told) in [
+    // Only a request that was sent counts against its turn (`failing.rs`).
+    for (answer, told, sent) in [
         (
             refusal(503, None, "", Value::Null),
             "the destination answered 503",
+            Some(Failed(Some(503))),
         ),
         (
             Answer::Lost("reset".into()),
             "no answer from the destination: reset",
+            Some(Failed(None)),
         ),
-        (Answer::Unreadable("bad".into()), "bad"),
+        (Answer::Unreadable("bad".into()), "bad", Some(Failed(None))),
         (
             Answer::Unasked {
                 credential: false,
                 message: setting.into(),
             },
             setting,
+            None,
         ),
     ] {
-        assert_eq!(records(&answer), wait(60, true, told));
+        assert_eq!(records(&answer), self::sent(60, true, told, sent));
     }
     let signed_out = "machine disconnected; run neosian login";
     let credential = Answer::Unasked {
@@ -263,10 +278,8 @@ fn answers_17_4_does_not_name_follow_d10_as_e15_rules() {
         assert!(matches!(records(&answer), Action::Hold(_)), "{answer:?}");
     }
     let odd = refusal(600, None, "", Value::Null);
-    assert_eq!(
-        records(&odd),
-        wait(60, true, "the destination answered 600")
-    );
+    let told = "the destination answered 600";
+    assert_eq!(records(&odd), failed(Some(600), told));
     // Only a conversation's own stop lets the run go on to its destination.
     assert!(!Stop::Conversation("x".into()).destination());
     assert!(matches!(records(&throttled(None)), Action::Keep(stop) if stop.destination()));

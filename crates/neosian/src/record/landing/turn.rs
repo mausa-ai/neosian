@@ -10,7 +10,9 @@
 //! direct turn whose destination is not this process's is left pending for
 //! a process whose environment names it; a turn that fails its checks is
 //! held `unreadable`; a turn refused in a way that would repeat is held
-//! with the refusal's status, code and message. A held or left turn never
+//! with the refusal's status, code and message; a turn its store keeps
+//! failing on is held `failing` once the store is seen to take other turns
+//! (`failing.rs`). A held or left turn never
 //! stops a later one; a turn that stays queued stops the conversation, so
 //! no later turn overtakes it. Before each turn the run reads under the
 //! conversation's lock whether the conversation is paused and whether its
@@ -28,6 +30,7 @@ use super::admit::{Admission, Admit};
 use super::cap::{Cap, Halt, PASSED, Patience};
 use super::document::{self, Session};
 use super::draft::belongs;
+use super::failing::{self, Due};
 use super::gate::Trial;
 use super::kept::{self, credentials};
 use super::queue::{Queue, opening_of};
@@ -41,12 +44,14 @@ use crate::conversation::sessions::sessions_path;
 use crate::record::payload::{Record, last_prompt, messages_of};
 use crate::record::spool::{parse, text_of};
 use crate::remote::selection::Selection;
+use crate::store::time::Stamp;
 
 /// What this process can serve, and what a turn closed under a policy
 /// it no longer knows takes from it; for a lander, its `Retry-After`
 /// budget, the attempt at a blocked destination (`gate.rs`) and the
 /// destination as it serves it, which its admission reads again
-/// (`admit.rs`; `None` for a Stop's inline landing).
+/// (`admit.rs`; `None` for a Stop's inline landing), and what its run
+/// landed there before.
 #[derive(Clone)]
 pub struct Here<'a> {
     pub selection: &'a Selection,
@@ -59,6 +64,9 @@ pub struct Here<'a> {
     pub patience: Option<&'a Patience>,
     pub trial: Option<&'a Trial<'a>>,
     pub serving: Option<&'a Serving>,
+    /// When this lander's run last began a conversation that landed a turn
+    /// at the destination (`failing.rs`).
+    pub landed: Option<Stamp>,
 }
 
 /// A landed turn, as the envelope reports it; no document when the
@@ -86,6 +94,24 @@ pub struct Run {
     pub paused: bool,
 }
 
+impl Run {
+    /// Takes the end of turn `n`; a turn that stays queued hands back why,
+    /// and its hold when it is due one.
+    fn take(&mut self, n: u64, outcome: Outcome) -> Option<(Stop, Option<Due>)> {
+        match outcome {
+            Outcome::Landed(recorded) => self.landed.push((n, recorded)),
+            Outcome::Undocumented(error) => {
+                self.undocumented = self.undocumented.take().or(Some(error));
+            }
+            Outcome::Refused(message) => self.refused.push((n, message)),
+            Outcome::Kept(stop, due) => return Some((stop, due)),
+            Outcome::Aside => {}
+            Outcome::Paused => self.paused = true,
+        }
+        None
+    }
+}
+
 /// One pending turn's end in this run.
 enum Outcome {
     Landed(Recorded),
@@ -93,8 +119,9 @@ enum Outcome {
     Undocumented(Error),
     /// Refused and held with this message.
     Refused(String),
-    /// Kept in the queue: this run lands nothing more of the conversation.
-    Kept(Stop),
+    /// Kept in the queue: this run lands nothing more of the conversation,
+    /// unless the turn is due to be held as one its store keeps failing on.
+    Kept(Stop, Option<Due>),
     /// Held, left for another process, or removed as empty.
     Aside,
     /// The conversation was paused mid-turn: the turn was removed.
@@ -118,7 +145,8 @@ pub fn land_queue(queue: &Queue, id: &str, here: &Here) -> Result<Option<Run>, E
     };
     let mut sink = None;
     let mut run = Run::default();
-    for n in queue.pending(id)? {
+    let mut turns = queue.pending(id)?.into_iter().peekable();
+    while let Some(n) = turns.next() {
         if queue.paused(id)? {
             run.paused = true;
             break;
@@ -127,19 +155,33 @@ pub fn land_queue(queue: &Queue, id: &str, here: &Here) -> Result<Option<Run>, E
             run.stopped = Some(Stop::Conversation(PASSED.to_string()));
             break;
         }
-        match land_one(queue, id, n, here, &mut sink)? {
-            Outcome::Landed(recorded) => run.landed.push((n, recorded)),
-            Outcome::Undocumented(error) => {
-                run.undocumented = run.undocumented.or(Some(error));
-            }
-            Outcome::Refused(message) => run.refused.push((n, message)),
-            Outcome::Kept(stop) => {
-                run.stopped = Some(stop);
+        let outcome = land_one(queue, id, n, here, &mut sink)?;
+        let Some((stop, due)) = run.take(n, outcome) else {
+            if run.paused {
                 break;
             }
-            Outcome::Aside => {}
-            Outcome::Paused => {
-                run.paused = true;
+            continue;
+        };
+        // A turn its store keeps failing on is held on proof that the store
+        // takes turns: another conversation's landed in this run, or the
+        // next turn, tried once in its place, lands (`failing.rs`).
+        let mut proved = due.as_ref().is_some_and(|due| due.proved);
+        if let (Some(_), false, Some(&next)) = (&due, proved, turns.peek())
+            && !queue.paused(id)?
+            && !here.cap.passed()
+        {
+            let tried = land_one(queue, id, next, here, &mut sink)?;
+            proved = matches!(tried, Outcome::Landed(_) | Outcome::Undocumented(_));
+            run.take(next, tried);
+            turns.next();
+        }
+        match due {
+            Some(due) if proved && failing::hold(queue, id, n, &due)? => {
+                run.refused
+                    .push((n, due.reason.message.unwrap_or_default()));
+            }
+            _ => {
+                run.stopped = Some(stop);
                 break;
             }
         }
@@ -229,7 +271,7 @@ fn land_one(
         // as a fault of its destination, or a credential it refused (17.4).
         None => match Sink::open(here.selection) {
             Ok(opened) => sink.insert(opened),
-            Err(error) => return Ok(Outcome::Kept(unopened(&error))),
+            Err(error) => return Ok(Outcome::Kept(unopened(&error), None)),
         },
     };
     let directory = queue.pending_dir(id);
@@ -263,7 +305,10 @@ fn land_one(
             queue.hold(id, n, &reason)?;
             return Ok(Outcome::Refused(reason.message.unwrap_or_default()));
         }
-        Ended::Kept(stop) => return Ok(Outcome::Kept(stop)),
+        Ended::Kept(stop) => {
+            let due = failing::note(&mut state, &stop, here, &queued, halt.ours()?)?;
+            return Ok(Outcome::Kept(stop, due));
+        }
         // As the pause removes the turns it finds (ruling E19).
         Ended::Paused => {
             if halt.ours()? {

@@ -17,6 +17,7 @@ mod checks;
 mod close;
 mod destination;
 mod draft;
+mod failing;
 mod fresh;
 mod held;
 pub(crate) mod http;
@@ -66,6 +67,8 @@ fn state(line: &str, bytes: u64) -> State {
         parent: None,
         project: Some("/work".into()),
         sealing: false,
+        failed: 0,
+        failing_since: None,
     }
 }
 

@@ -664,7 +664,8 @@ in a session and process group of its own on Unix, with `DETACHED_PROCESS` and
 a new process group on Windows, the hook's environment inherited. It lands the
 home's queues (or the one `--spool DIR` tree the hook was given) conversation
 by conversation, each under its landing lock and in the order its turns
-closed, and exits when nothing is landable or after ten minutes, finishing the
+closed, a conversation whose first queued turn has failed after every other
+of its tree, and exits when nothing is landable or after ten minutes, finishing the
 part in flight; what is left waits for the next hook event. At most two
 landers run per home: `spool/landing/slot-1.lock` and `slot-2.lock` each hold
 one lander's pid, and a hook that finds both taken starts none. Stop starts one
@@ -751,7 +752,7 @@ the state keeps neither.
   takes each turn as one `append_turn` with the bytes released clients send.
 - `held/<session_id>/<n>.jsonl` keeps a turn set aside with its state and a
   `<n>.reason` (`policy_changed`, `unreadable`, `refused`, `mismatch`,
-  `actor_changed`). A held turn is never sent by itself and never stops a
+  `actor_changed`, `failing`). A held turn is never sent by itself and never stops a
   later one. A queued turn that has lost its opening line, its state or its
   length, or whose state's draft id is not the one its opening line gives,
   is held `unreadable` rather than sent; one whose state cannot be
@@ -835,6 +836,24 @@ the state keeps neither.
   credential that cannot be read block it until a sign-in. A lost answer to
   `append_turn` sends the turn again at the next landing, as released
   clients do; a stop landing inside it exits 1 with the answer.
+- A turn the store keeps failing on does not keep the others queued. Each
+  5xx, lost answer or unreadable answer to a request of the turn's own is
+  counted in its state (`failed`, and `failing_since`, when the first one
+  was; neither key is written before a failure). Nothing else is counted:
+  not a store that cannot be reached, a 429, a block, a pause, the lander's
+  ten minutes, or the one attempt at a blocked destination. A lander tries
+  a conversation whose first queued turn has failed after every other, so
+  the others land first. Once a turn has failed 5 times, the first at least
+  an hour ago, it is held `failing`, but only on proof that the store takes
+  turns: in that same run the lander landed a turn of another conversation
+  at the destination after the turn's first failure, or the conversation's
+  next queued turn, tried once in its place, lands. Without that proof the
+  turn stays queued in its place however long, so an outage holds nothing.
+  Its reason file holds the last status and "the store failed on this turn
+  N times since T while it took other turns; the last time: ...", and
+  `"may_be_stored": true` when its seal had been sent, so that only
+  `--allow-duplicate` puts it back. Its draft is not discarded: a retry
+  continues it, with the failures counted anew.
 - A destination that waits or is blocked has a record,
   `spool/landing/<key>.json`, where `<key>` is the first 32 hex digits of
   the SHA-256 of the destination as the state names it. It holds the

@@ -21,6 +21,14 @@ phase close names the version.
 - **A broad search is answered instead of refused.** With record search
   version 1, `search_history` and `neosian search` say which words they left
   out, how far back they reached and how many turns are not indexed yet.
+- The stdio MCP history tools (`search_history`, `recall_turn`,
+  `continue_session`) end with one line when turns recorded on this machine
+  for the store they read are still pending or held, so a search that finds
+  nothing no longer looks like a conversation that does not exist.
+- A turn the server keeps failing on no longer keeps other conversations
+  from landing: it is tried after them, and once it has failed 5 times over
+  at least an hour while the store took other turns it is held `failing`,
+  for `neosian record held --retry`; an outage still holds nothing.
 
 ## [3.0.4] - 2026-12-02
 

@@ -44,6 +44,8 @@ fn queued_state() -> State {
         parent: None,
         project: None,
         sealing: false,
+        failed: 0,
+        failing_since: None,
     }
 }
 
@@ -113,6 +115,7 @@ fn a_capability_still_advertised_after_a_configuration_refusal_keeps_the_turn() 
         seconds: 60,
         failing: true,
         message,
+        sent: None,
     }) = ended
     else {
         panic!("kept, not {ended:?}")

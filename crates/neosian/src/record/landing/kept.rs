@@ -96,10 +96,12 @@ pub fn stop(stop: Stop, credentials: &[String]) -> Stop {
             seconds,
             failing,
             message,
+            sent,
         } => Stop::Wait {
             seconds,
             failing,
             message: clean(message),
+            sent,
         },
         Stop::Block {
             block,

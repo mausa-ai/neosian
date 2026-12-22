@@ -52,6 +52,7 @@ impl Serving {
             patience: Some(patience),
             trial: None,
             serving: Some(self),
+            landed: None,
         }
     }
 

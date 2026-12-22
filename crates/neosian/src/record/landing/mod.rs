@@ -14,7 +14,9 @@
 //! `drops.rs`). What recording keeps and what its destinations answered is
 //! read for `neosian status` and told once at session start (`snapshot.rs`,
 //! `notice.rs`, `told.rs`, `startup.rs`), and a history tool on this machine
-//! says which turns its store has not received (`unlanded.rs`).
+//! says which turns its store has not received (`unlanded.rs`). A turn its
+//! store keeps failing on goes last, and is held once the store is seen to
+//! take other turns (`failing.rs`).
 
 pub mod admit;
 pub mod answer;
@@ -25,6 +27,7 @@ pub mod destination;
 pub mod document;
 pub mod draft;
 pub mod drops;
+pub mod failing;
 pub mod files;
 pub mod gate;
 pub mod held;

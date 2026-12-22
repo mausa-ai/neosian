@@ -268,6 +268,8 @@ fn state(settings: &Settings, id: &str, actor: &Actor, line: &str, bytes: u64) -
         parent: settings.parent.clone(),
         project: Some(project.to_string_lossy().into_owned()),
         sealing: false,
+        failed: 0,
+        failing_since: None,
     }
 }
 
@@ -285,5 +287,6 @@ pub fn here<'a>(settings: &'a Settings, cap: &'a Cap) -> Here<'a> {
         patience: None,
         trial: None,
         serving: None,
+        landed: None,
     }
 }

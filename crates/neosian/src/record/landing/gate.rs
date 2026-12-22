@@ -62,6 +62,7 @@ impl Trial<'_> {
                 seconds,
                 failing: false,
                 message,
+                sent: None,
             },
             _ => {
                 let (status, code) = match answer {

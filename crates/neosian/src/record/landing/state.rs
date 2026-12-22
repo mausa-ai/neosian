@@ -77,12 +77,24 @@ pub struct State {
     /// reads as before.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sealing: bool,
+    /// How often a request of the turn's own failed (a 5xx, no answer, an
+    /// unreadable answer) and when it first did (`failing.rs`). Written
+    /// only when set, as `sealing` is.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub failed: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failing_since: Option<String>,
+}
+
+fn is_zero(count: &u32) -> bool {
+    *count == 0
 }
 
 /// Why a turn was set aside, written as `<n>.reason`: the reason, for a
-/// `refused` turn the status and code the store answered (ruling E10, D3),
-/// `"may_be_stored": true` for a turn whose append was answered by a 2xx
-/// that could not be read (ruling E14), then the message. Keys in that
+/// `refused` turn the status and code the store answered (ruling E10, D3)
+/// and for a `failing` one the last status, `"may_be_stored": true` for a
+/// turn whose append was answered by a 2xx that could not be read (ruling
+/// E14) or whose seal was in flight, then the message. Keys in that
 /// order.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Reason {
@@ -116,6 +128,8 @@ pub const REFUSED: &str = "refused";
 pub const MISMATCH: &str = "mismatch";
 /// The draft was opened under another actor (`draft_actor`, 17.4).
 pub const ACTOR_CHANGED: &str = "actor_changed";
+/// The store kept failing on the turn while it took others (`failing.rs`).
+pub const FAILING: &str = "failing";
 
 impl Reason {
     pub fn of(reason: &'static str) -> Self {
@@ -148,7 +162,7 @@ impl Reason {
     }
 
     /// A reason that carries the answer's status, code and message:
-    /// `refused`, `mismatch` or `actor_changed`.
+    /// `refused`, `mismatch`, `actor_changed` or `failing`.
     pub fn answered(
         reason: &'static str,
         status: Option<u16>,
