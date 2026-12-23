@@ -8,6 +8,19 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-23
+
+- **Logged-in agent feedback (`report_feedback` MCP tool).** Hosts can now
+  advertise a same-origin `feedback_endpoint` in `/api/v1/machine/host` and
+  profile documents; when logged into such a host, stdio `neosian mcp` exposes
+  `report_feedback` (withheld for local-only homes, pinned child servers and
+  `--read-only` sessions) and scrubs all text through the client-side secret
+  scrubber before submission.
+- **Cross-project read-only reminder guidance.** The `memory` tool instructions
+  now guide agents to leave actionable reminders via `messages` on `me` citing
+  documents in `context` rather than attempting writes on read-only sibling
+  project mounts.
+
 ## [3.2.0] - 2026-12-23
 
 - **Client-side secret scrubbing before spooling.** Recorded prompts, replies,
