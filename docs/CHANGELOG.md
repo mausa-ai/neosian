@@ -8,6 +8,8 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-23
+
 - **PostgreSQL stores a turn without indexing it for search.** Optional
   record search extension 1 (`neosian schema search-postgres`) keeps the
   search text apart from the records and fills it afterwards, through
@@ -29,6 +31,8 @@ phase close names the version.
   from landing: it is tried after them, and once it has failed 5 times over
   at least an hour while the store took other turns it is held `failing`,
   for `neosian record held --retry`; an outage still holds nothing.
+- `serde_json` is updated past three published advisories, none of which
+  neosian could reach.
 
 ## [3.0.4] - 2026-12-02
 
@@ -4546,7 +4550,8 @@ pre-release — pin it explicitly; the API stability promise rides v1.0.0.
 - Both entry points share one `_validate_run`, so neither can skip a
   guard.
 
-[Unreleased]: https://github.com/mausa-ai/neosian/compare/v3.0.4...HEAD
+[Unreleased]: https://github.com/mausa-ai/neosian/compare/v3.1.0...HEAD
+[3.1.0]: https://github.com/mausa-ai/neosian/compare/v3.0.4...v3.1.0
 [3.0.4]: https://github.com/mausa-ai/neosian/compare/v3.0.3...v3.0.4
 [3.0.3]: https://github.com/mausa-ai/neosian/compare/v3.0.2...v3.0.3
 [3.0.2]: https://github.com/mausa-ai/neosian/compare/v3.0.1...v3.0.2

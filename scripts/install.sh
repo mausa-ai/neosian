@@ -3,7 +3,7 @@
 # cargo-dist owns platform selection, archive verification and update receipts.
 set -eu
 
-NEOSIAN_RELEASE="3.0.4"
+NEOSIAN_RELEASE="3.1.0"
 
 version="${NEOSIAN_VERSION:-$NEOSIAN_RELEASE}"
 
