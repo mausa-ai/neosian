@@ -34,6 +34,9 @@ pub struct State {
     pub account: Account,
     pub device: Option<Device>,
     pub state_url: String,
+    /// Optional feedback endpoint from the machine document; absent when disabled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback_endpoint: Option<String>,
     pub default_profile: String,
     pub managed: BTreeSet<String>,
     pub installed: BTreeMap<String, String>,
@@ -204,6 +207,9 @@ pub fn state(home: &Path) -> Result<Option<State>> {
             return Err("unsupported or invalid login state".into());
         }
         host::endpoint(&s.host, &s.state_url, false)?;
+        if let Some(feedback) = &s.feedback_endpoint {
+            host::endpoint(&s.host, feedback, false)?;
+        }
         s.discovery.validate(&s.host)?;
     }
     Ok(state)
@@ -262,6 +268,12 @@ impl MachineCredential {
 }
 
 impl State {
+    pub fn feedback_endpoint(&self) -> Option<&str> {
+        self.feedback_endpoint
+            .as_deref()
+            .or(self.discovery.feedback_endpoint.as_deref())
+    }
+
     pub fn token(&self, home: &Path) -> Result<String> {
         let refused = "not logged in with the assigned credential; run neosian login";
         if self.signed_out {

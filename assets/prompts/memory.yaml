@@ -23,7 +23,10 @@ tool: >-
   occurrence of old_str with new_str; 'insert' adds insert_text after line
   insert_line (0 = top); 'delete' removes a document; 'rename' moves
   old_path to new_path. Paths look like /mount/topic-name and are listed
-  in the memory index. Check the index before creating anything new.
+  in the memory index. Check the index before creating anything new. If a
+  mounted sibling project is read-only (ro), do not attempt to write to it;
+  leave an actionable reminder via messages on /me citing the document in
+  context, or ask the user.
 
 # Parameter prose by parameter name (DESIGN §27.9), every command's
 # arguments in one map; `file_text` and `view_range` are the

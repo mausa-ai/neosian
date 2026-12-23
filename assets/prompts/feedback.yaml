@@ -1,0 +1,24 @@
+# Model-facing description and responses for the `report_feedback` MCP tool.
+# Only served when logged into a host that advertises a `feedback_endpoint`.
+
+tool: >-
+  Send a short bug report, friction note, or feature request to the connected
+  neosian host. Use only for neosian or neosian cloud product feedback. Never
+  include source code, credentials, tokens, file contents, or personal data.
+  If unsure whether to file a report, ask the user first.
+
+params:
+  kind: "Feedback category: 'bug', 'friction', or 'feature'."
+  summary: "Short, factual description of the neosian issue or request (10 to 2000 characters); exclude code, secrets, file contents, and personal data."
+  tool: "Optional neosian tool or command name where the issue occurred (at most 64 characters)."
+  error_code: "Optional neosian error code observed (at most 64 characters)."
+
+submitted: "Feedback submitted (id: {{id}}). Thank you."
+submitted_no_id: "Feedback submitted. Thank you."
+summary_length: "summary must be between 10 and 2000 characters (got {{len}})."
+field_length: "{{field}} must be at most 64 characters (got {{len}})."
+rate_limited: "Feedback rate limit reached on the connected host; please try again later."
+unauthorized: "The connected host refused the credential; run neosian login."
+rejected: "The connected host rejected the feedback report (HTTP {{status}})."
+unreachable: "Could not submit feedback to the connected host: {{error}}."
+not_configured: "Feedback reporting is not enabled on this server."

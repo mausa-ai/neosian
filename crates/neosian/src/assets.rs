@@ -26,6 +26,9 @@ pub fn too_broad(sentence: &str, asset: &str, key: &str) -> Option<String> {
 /// section.
 pub const MEMORY: &str = include_str!(concat!(env!("NEOSIAN_ASSETS"), "/prompts/memory.yaml"));
 
+/// `assets/prompts/feedback.yaml`: the `report_feedback` tool description and prose.
+pub const FEEDBACK: &str = include_str!(concat!(env!("NEOSIAN_ASSETS"), "/prompts/feedback.yaml"));
+
 /// The binary's own skills, `assets/skills/*.md`, by name: the
 /// directory the MCP server lists after the mounts' (§24.3). A unit test
 /// keeps this list equal to the directory.
@@ -142,7 +145,7 @@ pub fn render(template: &str, variables: &[(&str, &str)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        CONTEXT, MEMORY, MESSAGES, TOOLS, block, folded, literal, mapping, quoted, render,
+        CONTEXT, FEEDBACK, MEMORY, MESSAGES, TOOLS, block, folded, literal, mapping, quoted, render,
     };
 
     #[test]
@@ -177,6 +180,11 @@ mod tests {
                 .unwrap()
                 .starts_with("Read and edit your persistent memory directory.")
         );
+        let memory_tool = folded(MEMORY, "tool").unwrap();
+        assert!(memory_tool.contains("read-only (ro)"));
+        assert!(memory_tool.len() <= 1024);
+        assert!(folded(FEEDBACK, "tool").unwrap().len() <= 1024);
+        assert_eq!(mapping(FEEDBACK, "params").unwrap().len(), 4);
         assert!(
             literal(MEMORY, "system_section")
                 .unwrap()

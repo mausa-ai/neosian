@@ -144,4 +144,7 @@ def test_stdio_tools_history_and_refusals(binary: Binary) -> None:
     assert "before is an exact as-of cutoff" in history_search
     assert "A later turn can supersede an earlier one" in history_search
     # OpenAI-compatible clients cap function descriptions at 1024 characters.
-    assert max(len(memory_search), len(history_search)) <= 1024
+    memory_desc = tools["memory"]["description"]
+    assert "read-only (ro)" in memory_desc
+    assert "messages on /me" in memory_desc
+    assert max(len(memory_desc), len(memory_search), len(history_search)) <= 1024

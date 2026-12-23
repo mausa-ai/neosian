@@ -52,6 +52,7 @@ mod tests {
                 revocation_endpoint: url("logout"),
                 workspaces_endpoint: None,
                 import_endpoint: None,
+                feedback_endpoint: None,
                 scopes: vec!["state:read".into()],
             },
             account: Account {
@@ -60,6 +61,7 @@ mod tests {
             },
             device: None,
             state_url: url("state"),
+            feedback_endpoint: None,
             default_profile: "personal".into(),
             managed: ["personal".to_string()].into(),
             installed: Default::default(),

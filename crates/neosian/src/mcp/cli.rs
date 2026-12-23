@@ -262,6 +262,11 @@ pub fn run(args: &Mcp, out: &mut impl Write, err: &mut impl Write) -> io::Result
     };
     let reads = crate::record::landing::unlanded::Reads::of(&selected);
     let mut server = Server::new(memory, history, instructions).with_unlanded(reads);
+    if let Some((endpoint, cred, client)) =
+        super::tools::feedback::from_selection(&selected, &server.memory.actor, args.pinned)
+    {
+        server = server.with_feedback(endpoint, cred, client);
+    }
     #[cfg(unix)]
     {
         let mut warned = Vec::new();

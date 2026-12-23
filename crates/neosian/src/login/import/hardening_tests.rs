@@ -41,6 +41,7 @@ fn signed_in(home: &Path, digest: &str) {
             revocation_endpoint: url("logout"),
             workspaces_endpoint: None,
             import_endpoint: Some(url("import-sessions")),
+            feedback_endpoint: None,
             scopes: vec!["state:read".into()],
         },
         account: Account {
@@ -49,6 +50,7 @@ fn signed_in(home: &Path, digest: &str) {
         },
         device: None,
         state_url: url("state"),
+        feedback_endpoint: None,
         default_profile: "personal".into(),
         managed: ["personal".to_string()].into(),
         installed: Default::default(),

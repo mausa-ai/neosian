@@ -43,6 +43,8 @@ pub struct Server {
     /// The stdio server's children when the harness tool is served (§40.50).
     #[cfg(unix)]
     harness: Option<crate::harness::registry::Registry>,
+    /// Connected host feedback endpoint when logged into a host advertising one.
+    feedback: Option<super::tools::feedback::Config>,
 }
 
 impl Server {
@@ -60,6 +62,7 @@ impl Server {
             unlanded: None,
             #[cfg(unix)]
             harness: None,
+            feedback: None,
         }
     }
 
@@ -87,6 +90,28 @@ impl Server {
     #[cfg(unix)]
     pub fn harness(&self) -> Option<&crate::harness::registry::Registry> {
         self.harness.as_ref()
+    }
+
+    /// Serve `report_feedback` against a connected host's feedback endpoint.
+    pub fn with_feedback(
+        mut self,
+        endpoint: impl Into<String>,
+        token: impl Into<super::tools::feedback::Auth>,
+        client: impl Into<String>,
+    ) -> Self {
+        if self.feedback.is_none() {
+            self.tools.push(super::tools::feedback::tool());
+        }
+        self.feedback = Some(super::tools::feedback::Config::new(
+            endpoint.into(),
+            token.into(),
+            client.into(),
+        ));
+        self
+    }
+
+    pub(crate) fn feedback(&self) -> Option<&super::tools::feedback::Config> {
+        self.feedback.as_ref()
     }
 
     /// A read-only server (X7c Y2): only the tools that change nothing, and

@@ -80,6 +80,9 @@ pub struct Discovery {
     /// Where an import at login begins (L1c); absent when the host has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub import_endpoint: Option<String>,
+    /// Where logged-in agents may submit product feedback; absent when disabled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback_endpoint: Option<String>,
     pub scopes: Vec<String>,
 }
 
@@ -114,9 +117,13 @@ impl Discovery {
         ] {
             endpoint(url, path, false)?;
         }
-        for optional in [&self.workspaces_endpoint, &self.import_endpoint]
-            .into_iter()
-            .flatten()
+        for optional in [
+            &self.workspaces_endpoint,
+            &self.import_endpoint,
+            &self.feedback_endpoint,
+        ]
+        .into_iter()
+        .flatten()
         {
             endpoint(url, optional, false)?;
         }
@@ -140,6 +147,8 @@ pub struct Machine {
     pub account: Account,
     pub device: Option<Device>,
     pub state_url: String,
+    #[serde(default)]
+    pub feedback_endpoint: Option<String>,
     pub default_profile: String,
     #[serde(default = "default_refresh")]
     pub refresh_after_seconds: u64,
@@ -194,6 +203,9 @@ pub fn fetch(
         .map(str::to_string);
     let doc: Machine = body(&mut response)?;
     endpoint(host, &doc.state_url, false)?;
+    if let Some(feedback) = &doc.feedback_endpoint {
+        endpoint(host, feedback, false)?;
+    }
     if doc.machine_format != 1
         || !display(&doc.account.id, 128)
         || doc
@@ -246,3 +258,7 @@ pub fn revoke(agent: &ureq::Agent, url: &str, bearer: &str) -> Result<()> {
         .map_err(transport)?;
     status(&response, &[200, 204])
 }
+
+#[cfg(test)]
+#[path = "host_tests.rs"]
+mod tests;

@@ -5,6 +5,7 @@
 //! history pair, the handoff pair, then docs, history metadata and memory search.
 
 mod changes;
+pub mod feedback;
 mod handoff;
 #[cfg(unix)]
 pub mod harness;

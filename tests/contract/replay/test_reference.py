@@ -84,6 +84,13 @@ def retained(value: Any) -> Any:
             # frozen corpus is compared through this one field, never re-cut.
             if result["serverInfo"].get("name") == "neosian-memory":
                 result["serverInfo"]["name"] = "neosian"
+        if result.get("name") == "memory" and "inputSchema" in result:
+            result["description"] = result["description"].replace(
+                " If a mounted sibling project is read-only (ro), do not attempt "
+                "to write to it; leave an actionable reminder via messages on /me "
+                "citing the document in context, or ask the user.",
+                "",
+            )
         if result.get("name") == "messages" and "inputSchema" in result:
             # S7's optional reference inputs have independent authority/codec tests.
             for field in ("context", "context_version", "change_id"):

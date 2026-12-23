@@ -217,6 +217,7 @@ impl Session<'_> {
             account: doc.account.clone(),
             device,
             state_url: doc.state_url.clone(),
+            feedback_endpoint: doc.feedback_endpoint.clone(),
             default_profile: doc.default_profile.clone(),
             managed: doc.profiles.keys().cloned().collect(),
             installed: Default::default(),
