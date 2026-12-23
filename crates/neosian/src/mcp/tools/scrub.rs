@@ -1,5 +1,6 @@
-//! Deterministic, regex-free client-side secret scrubber applied before
-//! recorded hook spans hit the local spool or remote store.
+//! Deterministic, regex-free secret scrubber for `report_feedback` text, which
+//! leaves this machine for the host's operator. Recording never uses it: a
+//! turn is kept exactly as the client sent it.
 
 mod patterns;
 #[cfg(test)]
@@ -8,9 +9,6 @@ mod tokens;
 
 use std::borrow::Cow;
 
-use serde_json::Value;
-
-use super::payload::Record;
 use patterns::{match_bearer, match_env_line, match_pem, match_uri, word_boundary_before};
 use tokens::{match_jwt, match_prefix_token};
 
@@ -87,31 +85,4 @@ pub fn scrub_text(input: &str) -> (String, usize) {
         out.push_str(&input[last..]);
         (out, count)
     }
-}
-
-/// Recursively scrub secrets from string values inside a JSON `Value`.
-pub fn scrub_value(value: &mut Value) -> usize {
-    match value {
-        Value::String(text) => {
-            let (scrubbed, count) = scrub_text(text);
-            if count > 0 {
-                *text = scrubbed;
-            }
-            count
-        }
-        Value::Array(items) => items.iter_mut().map(scrub_value).sum(),
-        Value::Object(map) => map.values_mut().map(scrub_value).sum(),
-        _ => 0,
-    }
-}
-
-/// Scrub secret-bearing content fields of a reduced spool `Record` in place.
-pub fn scrub_record(record: &mut Record) -> usize {
-    let mut total = 0;
-    for key in ["text", "input", "response"] {
-        if let Some(value) = record.get_mut(key) {
-            total += scrub_value(value);
-        }
-    }
-    total
 }

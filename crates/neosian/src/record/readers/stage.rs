@@ -29,14 +29,12 @@ pub fn text(payload: &Payload, key: &str) -> String {
 }
 
 /// The record the recorder keeps of a payload: the profile's filter when
-/// one applies, else the plain reduction, scrubbed before staging or spooling.
+/// one applies, else the plain reduction.
 pub fn record_of(payload: &Payload, policy: Option<&Capture>) -> Option<Record> {
-    let mut record = match policy {
+    match policy {
         Some(policy) => crate::profile::filter::record(payload, policy),
         None => reduce_payload(payload).1,
-    }?;
-    crate::record::scrub::scrub_record(&mut record);
-    Some(record)
+    }
 }
 
 /// A tool's output as the filter keeps it: scrubbed, or empty when the

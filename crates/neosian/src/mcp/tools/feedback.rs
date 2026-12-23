@@ -5,13 +5,13 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 
+use super::scrub::scrub_text;
 use super::{Outcome, Tool, text};
 use crate::assets::{FEEDBACK, folded, mapping, quoted, render};
 use crate::login::local::MachineCredential;
 use crate::mcp::schema::{Field, Kind, Presence};
 use crate::mcp::server::Server;
 use crate::profile::files::Endpoint;
-use crate::record::scrub::scrub_text;
 use crate::remote::selection::Selection;
 use crate::store::grammar::Actor;
 use crate::text::{head, len, strip};

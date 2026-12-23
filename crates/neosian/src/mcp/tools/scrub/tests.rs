@@ -1,5 +1,3 @@
-use serde_json::json;
-
 use super::*;
 
 #[test]
@@ -179,27 +177,4 @@ fn avoids_false_positives_on_prose_code_urls_and_placeholders() {
         let (out, n) = scrub_text(text);
         assert_eq!((out.as_str(), n), (text, 0), "false positive on: {text}");
     }
-}
-
-#[test]
-fn scrubs_nested_json_values_and_spool_records() {
-    let mut payload = json!({
-        "kind": "tool",
-        "id": "toolu_0123456789abcdef",
-        "name": "Bash",
-        "input": {
-            "command": "curl -H 'Authorization: Bearer my_very_long_bearer_secret_value_123' https://api.test",
-            "nested": ["ghp_1234567890abcdefghij123456", 42, true]
-        },
-        "response": "DB_PASSWORD=realpassword99\nok"
-    });
-    let count = scrub_record(payload.as_object_mut().unwrap());
-    assert_eq!(count, 3);
-    assert_eq!(payload["id"], "toolu_0123456789abcdef");
-    assert_eq!(
-        payload["input"]["command"],
-        "curl -H 'Authorization: Bearer [REDACTED:bearer_token]' https://api.test"
-    );
-    assert_eq!(payload["input"]["nested"][0], "[REDACTED:github_token]");
-    assert_eq!(payload["response"], "DB_PASSWORD=[REDACTED:env_secret]\nok");
 }

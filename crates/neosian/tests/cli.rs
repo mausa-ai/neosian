@@ -136,20 +136,25 @@ fn doctor_json_and_bundle_run_cleanly_offline() {
 }
 
 #[test]
-fn record_scrubs_secrets_before_spooling_and_storing() {
+fn record_keeps_text_exactly_as_the_client_sent_it() {
     use std::io::Write;
     use std::process::Stdio;
 
-    let scratch = Scratch::new("bin-scrub");
+    let scratch = Scratch::new("bin-verbatim");
     let home = scratch.path().join(".isolated-neosian");
+    let kept = [
+        "sk-ant-api03-secretvalue1234567890abcd",
+        "postgres://admin:s3cr3tpass@db.local/app",
+        "OPENAI_API_KEY=plainsecretvalue9999",
+    ];
     let payloads = [
-        r#"{"session_id":"scrub-e2e","hook_event_name":"UserPromptSubmit","prompt":"Use sk-ant-api03-secretvalue1234567890abcd and postgres://admin:s3cr3tpass@db.local/app"}"#,
-        r#"{"session_id":"scrub-e2e","hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"cmd":"cat .env"},"tool_response":"OPENAI_API_KEY=plainsecretvalue9999\n"}"#,
-        r#"{"session_id":"scrub-e2e","hook_event_name":"Stop","last_assistant_message":"done"}"#,
+        r#"{"session_id":"verbatim-e2e","hook_event_name":"UserPromptSubmit","prompt":"Use sk-ant-api03-secretvalue1234567890abcd and postgres://admin:s3cr3tpass@db.local/app"}"#,
+        r#"{"session_id":"verbatim-e2e","hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"cmd":"cat .env"},"tool_response":"OPENAI_API_KEY=plainsecretvalue9999\n"}"#,
+        r#"{"session_id":"verbatim-e2e","hook_event_name":"Stop","last_assistant_message":"done"}"#,
     ];
     for (idx, body) in payloads.iter().enumerate() {
         let mut child = support::binary(scratch.path())
-            .args(["record", "--scope", "user:scrub", "--json"])
+            .args(["record", "--scope", "user:verbatim", "--json"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -167,25 +172,11 @@ fn record_scrubs_secrets_before_spooling_and_storing() {
             "step {idx}: {}",
             String::from_utf8_lossy(&out.stderr)
         );
-        if idx < 2 {
-            // Check raw spool file before Stop lands it.
-            let spool = std::fs::read_to_string(home.join("spool/scrub-e2e.jsonl")).unwrap();
-            assert!(!spool.contains("secretvalue1234567890abcd"), "{spool}");
-            assert!(!spool.contains("s3cr3tpass"), "{spool}");
-            assert!(!spool.contains("plainsecretvalue9999"), "{spool}");
-        }
     }
-    let stored = std::fs::read_to_string(home.join("conversations/scrub-e2e/turns.jsonl")).unwrap();
-    assert!(!stored.contains("secretvalue1234567890abcd"), "{stored}");
-    assert!(!stored.contains("s3cr3tpass"), "{stored}");
-    assert!(!stored.contains("plainsecretvalue9999"), "{stored}");
-    assert!(stored.contains("[REDACTED:anthropic_key]"), "{stored}");
-    assert!(
-        stored.contains("postgres://admin:[REDACTED:password]@db.local/app"),
-        "{stored}"
-    );
-    assert!(
-        stored.contains("OPENAI_API_KEY=[REDACTED:env_secret]"),
-        "{stored}"
-    );
+    let stored =
+        std::fs::read_to_string(home.join("conversations/verbatim-e2e/turns.jsonl")).unwrap();
+    for text in kept {
+        assert!(stored.contains(text), "{text} is missing from {stored}");
+    }
+    assert!(!stored.contains("[REDACTED"), "{stored}");
 }

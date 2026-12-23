@@ -8,6 +8,16 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.3.1] - 2026-12-23
+
+- **Recording keeps text exactly as the client sent it.** The automatic secret
+  scrubbing that 3.2.0 added to recording is removed: prompts, replies, tool
+  arguments and tool results are spooled and stored unchanged again, so a
+  secret in a session is recorded with it. The capture rules of a profile
+  (excluded tools, removed keys, replacements) work as before, and text
+  recorded by 3.2.0 or 3.3.0 keeps its `[REDACTED:<kind>]` marks.
+- `report_feedback` still scrubs its text before it leaves the machine.
+
 ## [3.3.0] - 2026-12-23
 
 - **Logged-in agent feedback (`report_feedback` MCP tool).** Hosts can now

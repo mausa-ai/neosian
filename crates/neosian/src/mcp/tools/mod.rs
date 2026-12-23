@@ -16,6 +16,7 @@ mod knowledge;
 mod memory;
 mod messages;
 mod operator;
+mod scrub;
 mod search_memory;
 mod skills;
 mod upkeep;

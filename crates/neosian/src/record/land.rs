@@ -88,9 +88,7 @@ pub fn land(
     event: &str,
     record: &Record,
 ) -> Result<Landed, Error> {
-    let mut cleaned = record.clone();
-    super::scrub::scrub_record(&mut cleaned);
-    let kept = super::landing::keep::append(settings, spool, id, &cleaned)?;
+    let kept = super::landing::keep::append(settings, spool, id, record)?;
     let cursor = settings.agent == "cursor";
     if event != STOP_EVENT && !(cursor && event == RESPONSE_EVENT) {
         return Ok(only(if kept { "spooled" } else { "dropped" }));
