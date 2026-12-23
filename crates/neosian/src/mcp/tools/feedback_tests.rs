@@ -18,7 +18,6 @@ use crate::profile::files::{Binding, Endpoint};
 use crate::profile::resolve::Resolved;
 use crate::remote::selection::Selection;
 use crate::state::records::HistoryReader;
-use crate::store::fileio::{atomic_write, private_mkdir};
 use crate::store::grammar::Actor;
 use crate::testing::Scratch;
 
@@ -298,19 +297,17 @@ fn selection_wires_feedback_only_for_unpinned_logged_in_remote_profiles() {
          scopes = ['state:read']\n"
     );
     let state: State = toml::from_str(&state_toml).unwrap();
-    private_mkdir(&scratch.path().join("login")).unwrap();
     local::write(scratch.path(), local::STATE, &state).unwrap();
-    let cred_toml = format!(
-        "credential_format = 1\nhost = 'https://cloud.neosian.com/api/v1/machine/host'\n\
-         revocation_endpoint = 'https://cloud.neosian.com/logout'\n\
-         account_id = 'acct-1'\ntoken_id = 'tok-1'\nname = 'test'\ntoken = '{token}'\n"
-    );
-    atomic_write(
-        &scratch.path().join("login").join(local::CREDENTIAL),
-        &cred_toml,
-        true,
-    )
-    .unwrap();
+    let cred = json!({
+        "credential_format": 1,
+        "host": "https://cloud.neosian.com/api/v1/machine/host",
+        "revocation_endpoint": "https://cloud.neosian.com/logout",
+        "account_id": "acct-1",
+        "token": token,
+        "token_id": "tok-1",
+        "name": "test",
+    });
+    local::write(scratch.path(), local::CREDENTIAL, &cred).unwrap();
     let mut bindings = BTreeMap::new();
     bindings.insert(
         "cloud".into(),
