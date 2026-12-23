@@ -8,6 +8,34 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-23
+
+- **Client-side secret scrubbing before spooling.** Recorded prompts, replies,
+  tool arguments and tool results are scanned locally before hitting the spool
+  or remote store, replacing PEM private keys, high-confidence API tokens,
+  Bearer credentials, JWTs, credentialed URIs and `.env` secret assignments with
+  `[REDACTED:<kind>]`.
+- **Real OS hostnames on macOS, Linux and Windows.** `neosian login` resolves
+  the machine's actual local hostname (`scutil --get LocalHostName` / `hostname`
+  / `/etc/hostname` / `$COMPUTERNAME`) instead of relying on unexported
+  `$HOSTNAME`.
+- **Glanceable `neosian status` and accurate cloud session reporting.** Default
+  text output is now a compact summary (use `-v`/`--verbose` for full raw
+  registration JSON and paths), and cloud/profile homes report their latest
+  landed session instead of printing `session none recorded`.
+- **Diagnostics with `neosian doctor`.** Checks binary/PATH integrity, login
+  state, live endpoint reachability and latency (`--offline` to skip), active
+  workspace, wired agents and spool health; `--bundle` emits a content-free
+  diagnostic report for bug reports.
+- **Human-readable held turns with short-prefix selectors.** `neosian record
+  held` prints short `[<hash>/<n>]` handles, plain-English hints and next-step
+  actions, and `--retry` / `--discard` accept unambiguous short prefixes.
+- **Cleaner CLI help, warmer login and readable SessionStart actors.**
+  `neosian --help` removes internal specification references and adds a quick
+  start guide; `neosian login` defaults `Connect your agents now?` to `[Y/n]`;
+  `where we left off` shortens verbose cloud actor URIs into readable agent
+  labels.
+
 ## [3.1.0] - 2026-12-23
 
 - **PostgreSQL stores a turn without indexing it for search.** Optional
@@ -4550,7 +4578,8 @@ pre-release — pin it explicitly; the API stability promise rides v1.0.0.
 - Both entry points share one `_validate_run`, so neither can skip a
   guard.
 
-[Unreleased]: https://github.com/mausa-ai/neosian/compare/v3.1.0...HEAD
+[Unreleased]: https://github.com/mausa-ai/neosian/compare/v3.2.0...HEAD
+[3.2.0]: https://github.com/mausa-ai/neosian/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/mausa-ai/neosian/compare/v3.0.4...v3.1.0
 [3.0.4]: https://github.com/mausa-ai/neosian/compare/v3.0.3...v3.0.4
 [3.0.3]: https://github.com/mausa-ai/neosian/compare/v3.0.2...v3.0.3
