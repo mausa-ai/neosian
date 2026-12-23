@@ -25,6 +25,7 @@ pub(crate) mod payload;
 pub(crate) mod profile;
 mod readers;
 pub(crate) mod retry;
+pub(crate) mod scrub;
 mod settings;
 mod spool;
 // Only the Unix-only `harness-file` verb hands a watched event over.

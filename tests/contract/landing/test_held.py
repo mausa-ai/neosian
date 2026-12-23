@@ -129,6 +129,10 @@ def test_held_lists_a_refused_turn_and_a_turn_this_environment_does_not_serve(
         f"Held turns (1, {listed['bytes']} B); nothing sends them again by itself:",
         f"  {name}  closed {listed['closed_at']}  {listed['bytes']} B  "
         "refused (400 value_error): refused here",
+        "    hint: server rejected this turn permanently; inspect or discard",
+        "Actions:",
+        f"  neosian record held --retry {name}    (or --retry --all)",
+        f"  neosian record held --discard {name}  (or --discard --all)",
         f"Pending turns this environment does not serve (1, {unserved['bytes']} B); "
         "a hook whose environment names their destination lands them:",
         f"  held-wait/{w}  closed {unserved['closed_at']}  {unserved['bytes']} B  "
@@ -273,7 +277,11 @@ def test_a_turn_named_in_two_spool_trees_is_refused_until_one_is_named(
     done, answer = held(binary, "--discard", name, "--spool", tree)
     assert (done, answer["turns"][0]["spool"]) == (0, tree)
     assert held_file(binary, name).is_file() and not (copy / f"{n}.jsonl").exists()
-    names = [line.split("  ")[1] for line in text(binary)[1:]]
+    names = [
+        line.split("  ")[1]
+        for line in text(binary)[1:]
+        if line.startswith("  ") and "  closed " in line
+    ]
     assert names == [name]
 
 

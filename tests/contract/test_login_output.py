@@ -80,7 +80,8 @@ def test_a_piped_login_is_plain_and_says_the_notice_once(binary: Binary) -> None
             "  ok  Ready: personal (default)\n"
             "\n"
             "Next\n"
-            "  1. Connect your agents with neosian setup --write, then restart them.\n"
+            "  1. Connect your agents with neosian setup --write, then restart them. Run\n"
+            "     neosian doctor anytime to check your setup.\n"
         )
         again = run(binary, "login", "--refresh", env=env)
         assert again.returncode == 0
@@ -258,7 +259,7 @@ def clients(binary: Binary, codex_cli: bool) -> dict[str, str]:
     return {"PATH": f"{tools}{os.pathsep}/usr/bin{os.pathsep}/bin"}
 
 
-AGENTS = [(r"\[y/N\]", "y\n"), (r"q cancels:", "\n")]
+AGENTS = [(r"\[Y/n\]", "\n"), (r"q cancels:", "\n")]
 
 
 @unix
@@ -291,7 +292,10 @@ def test_a_first_login_in_a_terminal_reads_as_steps(binary: Binary) -> None:
     # Setup's own checklist chose the agents; each has one line.
     assert "  Connect clients\n    1. [x] Codex\n    2. [x] Cursor\n" in text
     assert "  ok  Codex\n  ok  Cursor\n" in text
-    assert "  1. Restart your agents.\n" in text
+    assert (
+        "  1. Restart your agents. Run neosian status or neosian doctor anytime to check\n     your setup.\n"
+        in text
+    )
     assert "  2. In Codex, open /hooks and approve the new hook.\n" in text
     # Paths, commands and setup's JSON stay behind --verbose.
     assert "mcp.json" not in text and "sources [" not in text
@@ -305,7 +309,7 @@ def test_a_narrow_terminal_without_colour_declines_setup(binary: Binary) -> None
             binary,
             ["login", "--host", url, "--workspace", "none"],
             {**BEARER, **clients(binary, False)},
-            [(r"\[y/N\]", "n\n")],
+            [(r"\[Y/n\]", "n\n")],
             columns=40,
         )
     assert code == 0 and "\x1b" not in text, text
@@ -313,7 +317,11 @@ def test_a_narrow_terminal_without_colour_declines_setup(binary: Binary) -> None
         assert len(row) <= 40 or " " not in row.strip() or RELEASED.match(row), row
     assert text.count("Notice from Test host:") == 1
     assert text.endswith(
-        "Next\n  1. Connect your agents with neosian\n     setup --write, then restart them.\n"
+        "Next\n"
+        "  1. Connect your agents with neosian\n"
+        "     setup --write, then restart them.\n"
+        "     Run neosian doctor anytime to check\n"
+        "     your setup.\n"
     )
 
 
@@ -331,7 +339,8 @@ def test_a_partial_setup_failure_names_the_agent(binary: Binary) -> None:
         ) in text
         assert text.endswith(
             "Next\n"
-            "  1. Restart your agents.\n"
+            "  1. Restart your agents. Run neosian status or neosian doctor anytime to check\n"
+            "     your setup.\n"
             "  2. In Codex, open /hooks and approve the new hook.\n"
             "  3. See what Codex needs with neosian setup --client codex.\n"
         )

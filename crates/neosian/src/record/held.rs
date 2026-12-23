@@ -16,6 +16,11 @@
 //! prints is `held/print.rs`.
 
 mod print;
+mod select;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use select::short_handle;
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -128,26 +133,18 @@ fn list(trees: &[PathBuf], home: &Path, json: bool, out: &mut impl Write) -> io:
     Ok(0)
 }
 
-/// A held turn as chosen: its tree, conversation, number and opening line.
-type Target = (PathBuf, String, u64, Option<String>);
+use select::{Target, resolve_one};
 
 /// The held turns `id` names (one, unless it is ambiguous) or every held
 /// turn, each with the opening line it begins with now, in the order they
-/// closed within each conversation.
+/// closed within each conversation. Supports exact `<conversation id>/<n>`
+/// as well as unambiguous short prefixes / hash prefixes `<short>/<n>`.
 fn chosen(id: &str, trees: &[PathBuf]) -> io::Result<Vec<Target>> {
+    if let Some((selector, n)) = parse(id) {
+        return resolve_one(selector, n, id, trees);
+    }
     let mut found = Vec::new();
     let file = |tree: &Path, id: &str, n| Queue::part(&Queue::new(tree).held_dir(id), n, "jsonl");
-    if let Some((id, n)) = parse(id) {
-        for tree in trees.iter().filter(|tree| file(tree, id, n).is_file()) {
-            found.push((
-                tree.clone(),
-                id.to_string(),
-                n,
-                opening(&file(tree, id, n))?,
-            ));
-        }
-        return Ok(found);
-    }
     for tree in trees {
         let mut entries = held(tree)?;
         entries.sort_by_key(|entry| (entry.id.clone(), entry.closed_at.clone(), entry.n));

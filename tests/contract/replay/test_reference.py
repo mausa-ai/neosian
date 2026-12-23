@@ -182,13 +182,24 @@ def retained(value: Any) -> Any:
     if isinstance(value, str) and value.startswith("Available skills:"):
         return value.removesuffix(", upkeep")
     if isinstance(value, str):
-        # This release names the server `neosian` in the footer (§40.53 item 6).
-        return value.replace(
-            "on the neosian server to re-read",
-            "on the neosian-memory server to re-read",
-        ).replace(
-            "tool on the\nneosian server, the note",
-            "tool on the\nneosian-memory server, the note",
+        # This release names the server `neosian` in the footer (§40.53 item 6)
+        # and polishes the handoff confirmation ack while keeping v1 frozen.
+        return (
+            value.replace(
+                "on the neosian server to re-read",
+                "on the neosian-memory server to re-read",
+            )
+            .replace(
+                "tool on the\nneosian server, the note",
+                "tool on the\nneosian-memory server, the note",
+            )
+            .replace(
+                "[handoff note recorded — saved for the next session in this scope; "
+                "confirm concisely to the user that the handoff is saved and ready to "
+                "resume with continue_session()]",
+                "[handoff note recorded — the next session in this scope sees it at "
+                "start, and continue_session() there delivers this conversation]",
+            )
         )
     return value
 

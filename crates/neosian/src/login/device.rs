@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     io::{IsTerminal, Write},
+    process::Stdio,
     time::{Duration, Instant},
 };
 
@@ -61,13 +62,79 @@ fn open_browser(url: &str) {
     let mut command = std::process::Command::new(cmd);
     #[cfg(target_os = "windows")]
     command.arg("url.dll,FileProtocolHandler");
-    use std::process::Stdio;
     let _ = command
         .arg(url)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .stdout(Stdio::null())
         .spawn();
+}
+
+/// Clean a raw hostname candidate: first line, trimmed, trailing `.local`
+/// removed, and validated through `host::display`.
+pub(crate) fn sanitize_machine_name(raw: &str) -> Option<String> {
+    let first = raw.lines().next()?.trim();
+    let stripped = if first.len() >= 6 && first[first.len() - 6..].eq_ignore_ascii_case(".local") {
+        first[..first.len() - 6].trim()
+    } else {
+        first
+    };
+    host::display(stripped, 128).then(|| stripped.to_string())
+}
+
+fn cmd_hostname(program: &str, args: &[&str]) -> Option<String> {
+    let output = std::process::Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(output.stdout).ok()?;
+    sanitize_machine_name(&text)
+}
+
+fn env_hostname(keys: &[&str]) -> Option<String> {
+    keys.iter().find_map(|key| {
+        std::env::var(key)
+            .ok()
+            .and_then(|v| sanitize_machine_name(&v))
+    })
+}
+
+fn machine_name_from(candidates: &[Option<String>]) -> String {
+    candidates
+        .iter()
+        .find_map(|c| c.as_deref().and_then(sanitize_machine_name))
+        .unwrap_or_else(|| "this machine".into())
+}
+
+/// Determine a human-readable machine name from the OS rather than relying
+/// only on shell-exported `$HOSTNAME` (which macOS zsh omits).
+pub(crate) fn machine_name() -> String {
+    #[cfg(target_os = "macos")]
+    let found = cmd_hostname("scutil", &["--get", "LocalHostName"])
+        .or_else(|| cmd_hostname("hostname", &["-s"]))
+        .or_else(|| cmd_hostname("hostname", &[]))
+        .or_else(|| env_hostname(&["HOSTNAME", "HOST"]));
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let found = std::fs::read_to_string("/etc/hostname")
+        .ok()
+        .and_then(|s| sanitize_machine_name(&s))
+        .or_else(|| cmd_hostname("hostname", &["-s"]))
+        .or_else(|| cmd_hostname("hostname", &[]))
+        .or_else(|| env_hostname(&["HOSTNAME"]));
+
+    #[cfg(target_os = "windows")]
+    let found = env_hostname(&["COMPUTERNAME"]).or_else(|| cmd_hostname("hostname", &[]));
+
+    #[cfg(not(any(unix, target_os = "windows")))]
+    let found = env_hostname(&["HOSTNAME", "COMPUTERNAME"]);
+
+    machine_name_from(&[found])
 }
 
 pub fn authorize(
@@ -79,11 +146,7 @@ pub fn authorize(
     out: &mut impl Write,
     ui: &mut View<impl Write>,
 ) -> Result<Credential> {
-    let machine = std::env::var("HOSTNAME")
-        .or_else(|_| std::env::var("COMPUTERNAME"))
-        .ok()
-        .filter(|s| host::display(s, 128))
-        .unwrap_or_else(|| "this machine".into());
+    let machine = machine_name();
     let name: String = format!("neosian on {machine} ({})", std::env::consts::OS)
         .chars()
         .take(64)
@@ -172,5 +235,56 @@ pub fn authorize(
             Some("expired_token") => return Err("device code expired".into()),
             _ => return Err("device poll failed".into()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_strips_local_suffix_and_whitespace() {
+        assert_eq!(
+            sanitize_machine_name("  Buraks-MacBook-Pro.local\n").as_deref(),
+            Some("Buraks-MacBook-Pro")
+        );
+        assert_eq!(
+            sanitize_machine_name("workstation.LOCAL\r\n").as_deref(),
+            Some("workstation")
+        );
+        assert_eq!(
+            sanitize_machine_name("dev-box\nignored-line").as_deref(),
+            Some("dev-box")
+        );
+    }
+
+    #[test]
+    fn sanitize_rejects_empty_control_chars_and_oversized_names() {
+        assert_eq!(sanitize_machine_name(""), None);
+        assert_eq!(sanitize_machine_name("   \n"), None);
+        assert_eq!(sanitize_machine_name(".local"), None);
+        assert_eq!(sanitize_machine_name("bad\x07host"), None);
+        assert_eq!(sanitize_machine_name(&"a".repeat(129)), None);
+        assert_eq!(
+            sanitize_machine_name(&"a".repeat(128)),
+            Some("a".repeat(128))
+        );
+    }
+
+    #[test]
+    fn machine_name_falls_back_to_this_machine() {
+        assert_eq!(
+            machine_name_from(&[None, Some("   ".into())]),
+            "this machine"
+        );
+        assert_eq!(
+            machine_name_from(&[None, Some("studio.local".into())]),
+            "studio"
+        );
+        let detected = machine_name();
+        assert!(
+            host::display(&detected, 128),
+            "invalid detected name: {detected:?}"
+        );
     }
 }

@@ -133,6 +133,35 @@ fn whole(store: &dyn State, id: &str) -> Result<Option<Session>, Error> {
     Ok((!turns.is_empty()).then_some(Session::Whole(turns)))
 }
 
+/// Format verbose cloud gateway actor strings (`client:cloud/p:.../c:.../<agent>:<id>`)
+/// into readable agent labels while preserving non-cloud actors verbatim.
+pub(super) fn display_actor(actor: &str) -> &str {
+    let Some(rest) = actor.strip_prefix("client:cloud/") else {
+        return actor;
+    };
+    let last = rest.rsplit('/').next().unwrap_or(rest);
+    match last.split_once(':') {
+        Some(("mcp", agent))
+            if matches!(
+                agent,
+                "claude-code"
+                    | "codex"
+                    | "cursor"
+                    | "opencode"
+                    | "pi"
+                    | "muse-code"
+                    | "agy"
+                    | "vibe"
+            ) =>
+        {
+            agent
+        }
+        Some((agent, _)) if !agent.is_empty() => agent,
+        _ if !last.is_empty() => last,
+        _ => actor,
+    }
+}
+
 /// The "where we left off" block, at most `budget_chars` long: every
 /// chosen session as log lines under an even share of what the frame
 /// lines leave (the fold line says what is hidden).
@@ -162,7 +191,10 @@ pub fn render_left_off(
     let heads: Vec<String> = sessions
         .iter()
         .map(|(conversation_id, session)| {
-            let actor = session.actor().filter(|actor| !actor.is_empty());
+            let actor = session
+                .actor()
+                .filter(|actor| !actor.is_empty())
+                .map(display_actor);
             render(
                 &prompt("start_session"),
                 &[

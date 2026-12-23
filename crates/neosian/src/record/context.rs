@@ -78,8 +78,9 @@ pub fn render_note(
         .map_or(String::new(), |conversation| {
             format!("conversation=\"{conversation}\"")
         });
+    let actor = left_off::display_actor(baton.actor.as_str());
     let frame = [
-        ("actor", baton.actor.as_str()),
+        ("actor", actor),
         ("written", written.as_str()),
         ("argument", argument.as_str()),
     ];

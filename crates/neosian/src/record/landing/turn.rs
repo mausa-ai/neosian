@@ -74,6 +74,7 @@ pub struct Here<'a> {
 /// once the store had the turn.
 pub struct Recorded {
     pub conversation_id: String,
+    pub agent: String,
     pub turn: u64,
     pub document: Option<String>,
     pub client: Option<String>,
@@ -343,6 +344,7 @@ fn land_one(
     }
     Ok(Outcome::Landed(Recorded {
         conversation_id: turn.conversation_id,
+        agent: state.agent,
         turn: turn.turn,
         document: documented.then(|| format!("/{mount}/{}", sessions_path(id))),
         client: sink.state().client().map(str::to_string),

@@ -25,10 +25,55 @@ use super::queue::Queue;
 use super::rules::{Action, Block, Stop};
 use super::slots::directory;
 use super::state::public_url;
-use super::turn::{Here, Run, land_queue};
+use super::turn::{Here, Recorded, Run, land_queue};
 use crate::conversation::Error;
 use crate::profile::files::Endpoint;
 use crate::remote::selection::Selection;
+use crate::store::fileio::atomic_write;
+use crate::store::time::Stamp;
+use serde::{Deserialize, Serialize};
+
+const LAST_LANDED: &str = "last-landed.toml";
+
+/// Content-free metadata of the most recently landed turn for this home,
+/// kept as TOML so `landing/*.json` stays strictly destination records.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastLanded {
+    pub conversation: String,
+    pub agent: String,
+    pub updated_at: String,
+    pub host: String,
+    pub destination_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<String>,
+    pub path: String,
+}
+
+fn note_last_landed(
+    landing: &Path,
+    dest_key: &str,
+    host: &str,
+    profile: Option<&str>,
+    recorded: &Recorded,
+) {
+    let record = LastLanded {
+        conversation: recorded.conversation_id.clone(),
+        agent: recorded.agent.clone(),
+        updated_at: Stamp::now().z(),
+        host: host.to_string(),
+        destination_key: dest_key.to_string(),
+        profile: profile.map(str::to_string),
+        path: format!("sessions/{}", recorded.conversation_id),
+    };
+    if let Ok(text) = toml::to_string(&record) {
+        let _ = atomic_write(&landing.join(LAST_LANDED), &text, false);
+    }
+}
+
+pub fn read_last_landed(home: &Path) -> Option<LastLanded> {
+    let text = std::fs::read_to_string(directory(home).join(LAST_LANDED)).ok()?;
+    toml::from_str(&text).ok()
+}
 
 /// The one attempt at a blocked destination whose six hours have passed.
 pub struct Trial<'a> {
@@ -140,6 +185,13 @@ pub fn land(queue: &Queue, id: &str, here: &Here, home: &Path) -> Result<Gated, 
             let stored = !run.landed.is_empty() || run.undocumented.is_some();
             if record.is_some() && stored {
                 landed(&landing, &key)?;
+            }
+            if let Some((_, last)) = run.landed.last() {
+                let profile = match &here.destination {
+                    super::state::Destination::Profile { name, .. } => Some(name.as_str()),
+                    _ => None,
+                };
+                note_last_landed(&landing, &key, &host(here.selection), profile, last);
             }
         }
     }

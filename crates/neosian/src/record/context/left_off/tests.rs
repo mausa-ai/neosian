@@ -262,3 +262,21 @@ fn a_turn_records_cannot_carry_is_one_line_read_around() {
     };
     assert!(left(plain, "", "startup", 6_000).contains("[2] USER: look"));
 }
+
+#[test]
+fn cloud_actors_are_formatted_cleanly_while_local_actors_stay_exact() {
+    use super::display_actor;
+
+    assert_eq!(
+        display_actor(
+            "client:cloud/p:11111111-2222-3333-4444-555555555555/c:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee/claude-code:99999999"
+        ),
+        "claude-code"
+    );
+    assert_eq!(display_actor("client:cloud/p:1/c:2/agy:sess-42"), "agy");
+    assert_eq!(display_actor("client:cloud/p:1/c:2/codex:sess-42"), "codex");
+    assert_eq!(display_actor("client:cloud/p:1/c:2/mcp:cursor"), "cursor");
+    // Non-cloud actors keep their exact frozen representation.
+    assert_eq!(display_actor("claude-code:8"), "claude-code:8");
+    assert_eq!(display_actor("codex:f064376c"), "codex:f064376c");
+}

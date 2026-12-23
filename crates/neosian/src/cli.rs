@@ -11,11 +11,19 @@ use serde_json::json;
 use crate::conversation::{cli_continue, cli_recall, cli_search};
 use crate::{clients, docs, mcp, memory, messaging, operator, record, serve, update, version};
 
+const AFTER_HELP: &str = "\
+Quick start:
+  neosian login       Connect this machine to neosian cloud
+  neosian setup       Wire your agents (Claude Code, Codex, Cursor, ...)
+  neosian status      Inspect connection, workspace and wired agents
+  neosian doctor      Check setup, endpoint reachability and spool health";
+
 #[derive(Parser)]
 #[command(
     name = "neosian",
     version = version::VERSION,
-    about = "The state layer for LLM agents",
+    about = "The memory and context core for LLM agents",
+    after_help = AFTER_HELP,
     disable_help_subcommand = true
 )]
 struct Cli {
@@ -25,10 +33,50 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Connect this machine to a host and install its assigned profiles.
+    // --- Getting started & machine management ---
+    /// Connect this machine to a host and install its assigned workspaces.
     Login(crate::login::Login),
     /// Revoke this machine's credential.
     Logout(crate::login::Logout),
+    /// Wire installed agents to this store (MCP server and session hooks).
+    Setup(clients::setup::Setup),
+    /// Show connection, active workspace, wired agents and recording status.
+    Status(clients::status::Status),
+    /// Diagnose setup, login, endpoint reachability, agents and spool health.
+    Doctor(clients::doctor::Doctor),
+    /// Display cache information from a client's statusline JSON on stdin.
+    Statusline(clients::statusline::Statusline),
+    /// Install a newer release and refresh registrations, or preview with --check.
+    Update(update::Update),
+    /// Display version information.
+    Version,
+
+    // --- Memory, knowledge, skills & workspaces ---
+    /// Read and write agent memory from the shell.
+    Memory {
+        #[command(subcommand)]
+        command: memory::grammar::Command,
+    },
+    /// Import, structure, review, retrieve and export scoped knowledge.
+    Knowledge {
+        #[command(subcommand)]
+        command: crate::knowledge::cli::Command,
+    },
+    /// Manage reusable skills, supporting files and profile revision guards.
+    Skill {
+        #[command(subcommand)]
+        command: crate::skill::cli::Command,
+    },
+    /// Review memory quality and apply explicitly approved, guarded changes.
+    Upkeep {
+        #[command(subcommand)]
+        command: crate::upkeep::cli::Command,
+    },
+    /// Create, exchange and bind portable workspace profiles.
+    Profile {
+        #[command(subcommand)]
+        command: crate::profile::cli::Command,
+    },
     /// Capture explicitly registered native memory files into local memory.
     NativeMemory {
         #[command(subcommand)]
@@ -44,51 +92,24 @@ enum Command {
         #[command(subcommand)]
         command: crate::changes::cli::Command,
     },
-    /// Review memory quality and apply explicitly approved, guarded changes.
-    Upkeep {
-        #[command(subcommand)]
-        command: crate::upkeep::cli::Command,
-    },
-    /// Manage reusable skills, supporting files and profile revision guards.
-    Skill {
-        #[command(subcommand)]
-        command: crate::skill::cli::Command,
-    },
-    /// Import, structure, review, retrieve and export scoped knowledge.
-    Knowledge {
-        #[command(subcommand)]
-        command: crate::knowledge::cli::Command,
-    },
-    /// Create, exchange and bind portable workspace profiles.
-    Profile {
-        #[command(subcommand)]
-        command: crate::profile::cli::Command,
-    },
-    /// Wire the installed agents to this store: MCP and the hooks.
-    Setup(clients::setup::Setup),
-    /// Is this machine set up? The home and the clients.
-    Status(clients::status::Status),
-    /// Display cache information from a client's statusline JSON on stdin.
-    Statusline(clients::statusline::Statusline),
-    /// Install a newer binary release and refresh existing registrations, or preview it with --check.
-    Update(update::Update),
-    /// Display version information.
-    Version,
-    /// Print a machine-readable contract or operator-owned Postgres DDL.
-    Schema(crate::schema::Schema),
-    /// Print a shipped docs page, or list the topics.
-    Docs {
-        /// Topic to print (omit to list the topics)
-        topic: Option<String>,
-        /// One JSON object on stdout
-        #[arg(long = "json")]
-        json: bool,
-    },
-    /// Read and write agent memory from the shell.
-    Memory {
-        #[command(subcommand)]
-        command: memory::grammar::Command,
-    },
+
+    // --- Sessions, history & messaging ---
+    /// Search recorded turns by keywords, best match first or newest.
+    Search(cli_search::Search),
+    /// Show one recorded turn verbatim or by view/part.
+    Recall(cli_recall::Recall),
+    /// Print a recorded conversation as continue_session delivers it.
+    Continue(cli_continue::Continue),
+    /// Durable messages and reminders across sessions.
+    Messages(messaging::cli::Messages),
+    /// Record an agent's session from hooks, or manage held/queued turns.
+    Record(record::cli::Record),
+
+    // --- Servers, documentation & operator tools ---
+    /// Serve neosian memory and history to MCP clients over stdio.
+    Mcp(mcp::cli::Mcp),
+    /// Serve neosian memory and conversations over HTTP.
+    Serve(serve::cli::Serve),
     /// Read a scope's ledger, optionally merged with one conversation.
     Audit(operator::audit::Audit),
     /// Export selected scopes and conversations to a FileStore archive.
@@ -99,37 +120,35 @@ enum Command {
     Redact(operator::erasure::Redact),
     /// Erase conversations whose newest turn predates a cutoff.
     Prune(operator::erasure::Prune),
-    /// Keep turns written in parts as bounded records (DESIGN §40.54).
+    /// Manage bounded turn records storage on a FileStore.
     Records {
         #[command(subcommand)]
         command: operator::records::Command,
     },
-    /// Find recorded turns by their words, best match first or newest (DESIGN §32, §40.43).
-    Search(cli_search::Search),
-    /// Show one recorded turn as recall_turn does, or one part of a piece of it (§40.54).
-    Recall(cli_recall::Recall),
-    /// Print a recorded conversation as continue_session delivers it (§33).
-    Continue(cli_continue::Continue),
-    /// Durable messages and reminders.
-    Messages(messaging::cli::Messages),
-    /// Record a foreign agent's session from its hooks: one payload on stdin per call (§20.9).
-    Record(record::cli::Record),
-    /// Serve neosian memory to MCP clients on stdio (§39.3).
-    Mcp(mcp::cli::Mcp),
-    /// Serve neosian memory and conversations over HTTP: the state process (§18).
-    Serve(serve::cli::Serve),
-    /// One harness turn's watcher, started by the MCP server (§40.50).
+    /// Print a machine-readable contract or operator-owned Postgres DDL.
+    Schema(crate::schema::Schema),
+    /// Print a shipped docs page, or list the topics.
+    Docs {
+        /// Topic to print (omit to list the topics)
+        topic: Option<String>,
+        /// One JSON object on stdout
+        #[arg(long = "json")]
+        json: bool,
+    },
+
+    // --- Internal hidden verbs ---
+    /// One harness turn's watcher, started by the MCP server.
     #[cfg(unix)]
     #[command(name = "harness-watch", hide = true)]
     HarnessWatch(crate::harness::watch::Watch),
-    /// One event of a watched turn, filed by its watcher (X6c U1).
+    /// One event of a watched turn, filed by its watcher.
     #[cfg(unix)]
     #[command(name = "harness-file", hide = true)]
     HarnessFile(crate::harness::file::File),
-    /// Land the closed turns queued under a home (§40.54 item 17.3).
+    /// Land the closed turns queued under a home.
     #[command(name = "record-land", hide = true)]
     RecordLand(crate::record::landing::verb::Land),
-    /// The login import's snapshot, for diagnostics; sends nothing (L1b).
+    /// The login import's snapshot, for diagnostics; sends nothing.
     #[command(name = "login-snapshot", hide = true)]
     LoginSnapshot(crate::login::import::LoginSnapshot),
 }
@@ -167,8 +186,6 @@ where
     let cli = match Cli::try_parse_from(&args) {
         Ok(cli) => cli,
         Err(error) => {
-            // The grammar's own text stays on stderr; a caller that asked
-            // for JSON also reads the refusal as JSON (DESIGN §30.1).
             if error.use_stderr() && args.iter().any(|arg| arg == "--json") {
                 let text = error.to_string();
                 let hint = text.lines().next().unwrap_or_default();
@@ -239,6 +256,7 @@ where
         Command::Profile { command } => crate::profile::cli::run(&command, &mut out, &mut err),
         Command::Setup(args) => clients::setup::run(&args, &mut out, &mut err),
         Command::Status(args) => clients::status::run(&args, &mut out, &mut err),
+        Command::Doctor(args) => clients::doctor::run(&args, &mut out, &mut err),
         Command::Statusline(args) => clients::statusline::run(&args, &mut out, &mut err),
         Command::Update(args) => update::run(&args, &mut out, &mut err),
         Command::Version => writeln!(out, "{}", version::line()).map(|()| 0),
@@ -271,7 +289,6 @@ where
 fn finish(code: io::Result<u8>, err: &mut impl Write) -> ExitCode {
     match code {
         Ok(code) => ExitCode::from(code),
-        // A closed pipe is the reader's choice, not an error of ours.
         Err(error) if error.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
         Err(error) => {
             let _ = writeln!(err, "error: {error}");

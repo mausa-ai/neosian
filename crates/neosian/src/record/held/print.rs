@@ -68,6 +68,27 @@ fn plural(count: usize) -> &'static str {
     if count == 1 { "turn" } else { "turns" }
 }
 
+fn reason_hint(reason: &str) -> Option<&'static str> {
+    match reason {
+        "actor_changed" => Some("draft belonged to another session/actor; retry or discard"),
+        "refused" => Some("server rejected this turn permanently; inspect or discard"),
+        "mismatch" => Some("draft contents conflicted with server state; retry or discard"),
+        "policy_changed" => {
+            Some("capture policy changed; retry once the original policy applies, or discard")
+        }
+        "unreadable" => Some("local spool data could not be read; discard unless recoverable"),
+        "failing" => Some("repeated server errors while other turns landed; retry when ready"),
+        _ => None,
+    }
+}
+
+fn display_selector(entry: &Entry) -> String {
+    match super::short_handle(&entry.id) {
+        Some(handle) => format!("{handle}/{}", entry.n),
+        None => entry.name(),
+    }
+}
+
 /// The held turns and the pending turns no environment here serves.
 pub fn list(kept: &[Entry], waiting: &[Entry], json: bool, out: &mut impl Write) -> io::Result<()> {
     let row = |entry: &Entry| {
@@ -99,7 +120,10 @@ pub fn list(kept: &[Entry], waiting: &[Entry], json: bool, out: &mut impl Write)
     let head = |entry: &Entry, name: &str| {
         let at = entry.closed_at.as_deref().unwrap_or("at an unknown time");
         let name = named(&entry.tree, name, &all);
-        format!("  {name}  closed {at}  {}", size(entry.bytes))
+        let prefix = super::short_handle(&entry.id)
+            .map(|h| format!("[{h}/{}] ", entry.n))
+            .unwrap_or_default();
+        format!("  {prefix}{name}  closed {at}  {}", size(entry.bytes))
     };
     match kept.len() {
         0 => writeln!(out, "No turn is held.")?,
@@ -111,6 +135,7 @@ pub fn list(kept: &[Entry], waiting: &[Entry], json: bool, out: &mut impl Write)
     }
     for (name, entry) in &names[..kept.len()] {
         let said = entry.said.clone().unwrap_or_default();
+        let reason_key = said.reason.clone();
         let mut why = match said.reason.as_str() {
             "" => "no readable reason".to_string(),
             reason => reason.to_string(),
@@ -124,6 +149,16 @@ pub fn list(kept: &[Entry], waiting: &[Entry], json: bool, out: &mut impl Write)
             why = format!("{why}: {}", line(&message));
         }
         writeln!(out, "{}  {why}", head(entry, name))?;
+        if let Some(hint) = reason_hint(&reason_key) {
+            writeln!(out, "    hint: {hint}")?;
+        }
+    }
+    if let Some(first) = kept.first() {
+        let example = display_selector(first);
+        writeln!(
+            out,
+            "Actions:\n  neosian record held --retry {example}    (or --retry --all)\n  neosian record held --discard {example}  (or --discard --all)"
+        )?;
     }
     if !waiting.is_empty() {
         writeln!(

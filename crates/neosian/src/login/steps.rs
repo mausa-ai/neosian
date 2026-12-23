@@ -57,6 +57,14 @@ pub fn recording(ui: &mut View<impl Write>, off: bool) -> io::Result<()> {
     ui.say(&say(if off { "capture_off" } else { "capture_on" }))
 }
 
+/// Whether an interactive `[Y/n]` prompt answer accepts the default Yes.
+pub(crate) fn accepted_default_yes(response: &str) -> bool {
+    matches!(
+        response.trim().to_ascii_lowercase().as_str(),
+        "" | "y" | "yes"
+    )
+}
+
 /// The rest of a text-mode login that succeeded; its exit code.
 /// `next` holds the actions an import left (L1c), listed first.
 pub fn finish(
@@ -75,8 +83,8 @@ pub fn finish(
         ui.step(&say("step_agents"))?;
         ui.prompt(&say("agents_offer"))?;
         let mut response = String::new();
-        io::stdin().read_line(&mut response)?;
-        if matches!(response.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+        let read = io::stdin().read_line(&mut response)?;
+        if read > 0 && accepted_default_yes(&response) {
             code = agents(ui, args.verbose, &mut next)?;
         } else {
             next.push(say("next_setup"));
@@ -248,4 +256,19 @@ fn details(doc: &Value, ui: &mut View<impl Write>) -> io::Result<()> {
         ui.pair(&label, pad, &value)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::accepted_default_yes;
+
+    #[test]
+    fn agents_prompt_accepts_enter_and_yes_and_declines_no() {
+        for yes in ["", "\n", "  \r\n", "y", "Y", "yes", "YES", " Yes \n"] {
+            assert!(accepted_default_yes(yes), "expected yes for {yes:?}");
+        }
+        for no in ["n", "N", "no", "NO", "nope", "q"] {
+            assert!(!accepted_default_yes(no), "expected no for {no:?}");
+        }
+    }
 }

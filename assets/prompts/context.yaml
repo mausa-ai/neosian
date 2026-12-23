@@ -160,8 +160,9 @@ continue_footer: >-
   its next turn]
 
 handoff_recorded: >-
-  [handoff note recorded — the next session in this scope sees it at
-  start, and continue_session() there delivers this conversation]
+  [handoff note recorded — saved for the next session in this scope;
+  confirm concisely to the user that the handoff is saved and ready to
+  resume with continue_session()]
 
 handoff_guide: >-
   Say what the next agent needs, not a summary of the chat: what was
