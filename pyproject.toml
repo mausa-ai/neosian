@@ -1,19 +1,19 @@
 # Python is for development and tests only; this is not a distribution.
 [dependency-groups]
 dev = [
-    "black>=26.5.1",
+    "black>=26.12.0",
     "cryptography>=48",
-    "httpx>=0.28.1",
+    "httpx>=0.29.0",
     "jsonschema>=4.26",
-    "mypy>=2.4.1",
+    "mypy>=2.5.0",
     "pip-audit>=2.9",
-    "psycopg[binary]>=3.3.8",
+    "psycopg[binary]>=3.3.10",
     "pytest>=9.2.0",
     "pytest-timeout>=2.3",
-    "pyyaml>=6.0.3",
+    "pyyaml>=6.0.5",
     "referencing>=0.37",
-    "ruff>=0.17.3",
-    "types-pyyaml>=6.0.12.20261103",
+    "ruff>=0.17.8",
+    "types-pyyaml>=6.0.12.20261220",
 ]
 
 [tool.pytest.ini_options]
