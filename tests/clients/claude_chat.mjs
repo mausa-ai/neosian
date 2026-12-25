@@ -23,6 +23,10 @@ async function harness(extra = {}) {
     plugin: { root: '/plugin' },
     clock: { after: (ms, fn) => { timers.push({ ms, fn }); return { cancel: () => {} }; } },
     session: { id: async () => 'native-1' },
+    mcp: { connect: async server => {
+      assert.equal(server, 'neosian');
+      return extra.connect?.() ?? { isConnected: true, server };
+    } },
     fs: { read: async path => {
       assert.equal(path, '/plugin/bridge.json');
       return extra.bridge ?? '{"neosian":"/bin/neosian"}';
@@ -101,6 +105,38 @@ test('an idle session gets the notice at once, as the plugin and not the person'
   assert.equal(host.prompts.length, 0);
   await host.say(notice.slice(30));
   assert.deepEqual(host.prompts, [{ text: JSON.parse(notice).notice }]);
+});
+
+test('a notice waits for the tool it names, and no longer than that', async () => {
+  let ready;
+  const host = await started({ connect: () => new Promise(resolve => { ready = resolve; }) });
+  await host.say(told(ROOM, 'Bo') + told(OTHER, 'Cy'));
+  assert.equal(host.prompts.length, 0);
+  ready({ isConnected: true, server: 'neosian' });
+  await settle();
+  assert.equal(host.prompts.length, 1);
+  assert.equal(host.prompts[0].text.split('\n\n').length, 2);
+
+  // The turn that began meanwhile is not interrupted.
+  await host.say(told(ROOM, 'Bo'));
+  await host.raise('turn.start', {});
+  ready({ isConnected: true, server: 'neosian' });
+  await settle();
+  assert.equal(host.prompts.length, 1);
+
+  const without = await started({ connect: () => Promise.reject(new Error('no such server')) });
+  await without.say(told(ROOM, 'Bo'));
+  assert.equal(without.prompts.length, 1);
+});
+
+test('a session resumed with a notice waits for the tool, any other prompt does not', async () => {
+  let asked = 0;
+  const host = await started({ connect: () => { asked += 1; return { isConnected: true }; } });
+  const prompt = { text: `${JSON.parse(told(ROOM, 'Bo')).notice}\nRead it.` };
+  assert.deepEqual(await host.raise('prompt.submit', prompt), prompt);
+  assert.equal(asked, 1);
+  await host.raise('prompt.submit', { text: 'What is in my chats?' });
+  assert.equal(asked, 1);
 });
 
 test('a busy session gets one notice for each chat when its turn is over', async () => {

@@ -93,7 +93,7 @@ pub fn run(
         selected
     };
     let startup = super::landing::startup::profile(&payload, &selected.home);
-    let unread = crate::chat::unread::line(&payload);
+    let unread = crate::chat::unread::line(&payload, &args.agent);
     let reserve = startup.as_ref().map_or(0, |startup| startup.reserve())
         + crate::chat::unread::room(unread.as_ref());
     let native = payload["session_id"].as_str().unwrap_or("-").to_string();

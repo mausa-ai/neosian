@@ -3,6 +3,68 @@
 
 use std::path::Path;
 
+/// Who reads and writes: the host needs it to tell whose messages these are.
+/// One addressed to another of the person's agents stays unread for that one.
+#[derive(Clone, Default)]
+pub struct Me {
+    /// The agent's name, as the other side sees it.
+    pub agent: Option<String>,
+    pub project: Option<String>,
+    /// The session answers should come back to.
+    pub session: Option<String>,
+}
+
+/// A session, agent or project name as the host stores one. What does not
+/// look like that is neither sent to it nor shown from it.
+pub fn is_name(text: &str) -> bool {
+    let plain = |ch: char| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | ':');
+    (1..=128).contains(&text.len()) && text.chars().all(plain)
+}
+
+fn is_slug(text: &str) -> bool {
+    let plain = |ch: char| ch.is_ascii_lowercase() || ch.is_ascii_digit();
+    text.len() <= 64
+        && text.starts_with(plain)
+        && text.chars().all(|ch| plain(ch) || matches!(ch, '-' | '_'))
+}
+
+impl Me {
+    /// An agent working in the current directory.
+    pub fn here(agent: Option<&str>, session: Option<&str>) -> Self {
+        let directory = std::env::current_dir().ok();
+        Self {
+            agent: agent.map(str::to_owned),
+            project: directory.as_deref().and_then(project),
+            session: session.filter(|name| !name.is_empty()).map(str::to_owned),
+        }
+    }
+
+    /// The names the host can use, by the names it gives them.
+    pub fn known(&self) -> impl Iterator<Item = (&'static str, &str)> {
+        let slug = |name: &&str| is_slug(name);
+        [
+            ("agent", self.agent.as_deref().filter(slug)),
+            ("project", self.project.as_deref().filter(slug)),
+            (
+                "session",
+                self.session.as_deref().filter(|name| is_name(name)),
+            ),
+        ]
+        .into_iter()
+        .filter_map(|(key, name)| Some((key, name?)))
+    }
+
+    /// `path` asked for this reader. The names need no escaping.
+    pub fn asking(&self, path: &str) -> String {
+        let mut path = path.to_owned();
+        for (key, name) in self.known() {
+            let mark = if path.contains('?') { '&' } else { '?' };
+            path.push_str(&format!("{mark}{key}={name}"));
+        }
+        path
+    }
+}
+
 /// The ID neosian gives the native session `native` of `agent`, as its
 /// hooks do: under the directory's profile, or the native ID itself.
 pub fn id(agent: &str, native: &str, directory: &Path) -> String {
@@ -37,8 +99,23 @@ pub fn project(directory: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::project;
+    use super::{Me, project};
     use std::path::Path;
+
+    #[test]
+    fn only_names_the_host_can_store_are_sent_to_it() {
+        let me = |agent: &str, session: &str| Me {
+            agent: Some(agent.into()),
+            project: None,
+            session: Some(session.into()),
+        };
+        assert_eq!(
+            me("codex", "w-1_a.b:c").asking("chats?limit=2"),
+            "chats?limit=2&agent=codex&session=w-1_a.b:c"
+        );
+        assert_eq!(me("My Agent", "a b").asking("chats"), "chats");
+        assert_eq!(me("", "x&limit=9").asking("chats"), "chats");
+    }
 
     #[test]
     fn a_project_is_its_directorys_name_as_the_host_takes_it() {

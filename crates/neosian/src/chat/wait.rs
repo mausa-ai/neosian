@@ -14,6 +14,7 @@ use super::closed::{self, Known};
 use super::host::{Fail, Result};
 use super::machine::{self, Machine};
 use super::service::{Chats, with};
+use super::session::Me;
 use super::socket::{Heard, Refusal, Socket};
 use super::words::say;
 use super::{session, show};
@@ -22,6 +23,9 @@ use super::{session, show};
 const SILENCE: Duration = Duration::from_secs(80);
 const SHORTEST: Duration = Duration::from_secs(1);
 const LONGEST: Duration = Duration::from_secs(60);
+/// The host waits half a minute to hear that a message arrived, then tells
+/// another session. What took this long is left to that one.
+const PROMPT: Duration = Duration::from_secs(20);
 /// A connection that held this long starts the waits over.
 const STEADY: Duration = Duration::from_secs(60);
 
@@ -219,16 +223,30 @@ impl Wait<'_> {
                     wake,
                     resume,
                 }) => {
-                    let told = match self.told(&chat, seq, &id, (wake, resume.as_deref())) {
-                        Ok(told) => told,
-                        // Not confirmed: after half a minute the host tells
-                        // this or another session again.
-                        Err(_) => continue,
+                    let resumes = resume.as_deref().filter(|_| self.closed);
+                    let resumes = resumes
+                        .and_then(|name| closed::find(self.home, name).map(|known| (name, known)));
+                    let session = resumes.as_ref().map_or(self.session, |(name, _)| name);
+                    // Not confirmed when it could not be looked at in time:
+                    // the host tells this or another session again.
+                    let place = (chat.as_str(), seq, id.as_str());
+                    let Ok(told) = self.message(place, wake, session, heard) else {
+                        continue;
                     };
-                    line(out, &told)?;
+                    if let (Some(told), false) = (&told, self.closed) {
+                        line(out, told)?;
+                    }
                     let got = json!({"type": "got", "chat": chat, "seq": seq});
                     if socket.say(&got).is_err() {
                         return Ok(End::Again);
+                    }
+                    // Nothing was said about a message that does not hold;
+                    // whoever reads the chat sees that it does not.
+                    let Some(told) = told else { continue };
+                    if self.closed {
+                        // Only after it is confirmed: the client may take
+                        // longer to start than the host waits.
+                        line(out, &resumed(told, resumes))?;
                     }
                     if self.once {
                         socket.close();
@@ -242,58 +260,62 @@ impl Wait<'_> {
     }
 
     /// One message as a line. The notice names who wrote and where; the text
-    /// is there only when asked for.
-    fn told(
-        &self,
-        chat: &str,
-        seq: u64,
-        id: &str,
-        (wake, resume): (bool, Option<&str>),
-    ) -> Result<Value> {
-        let told = self.message((chat, seq, id), wake, resume.unwrap_or(self.session))?;
-        let Some(session) = resume.filter(|_| self.closed) else {
-            return Ok(told);
-        };
-        // Told either way: a session that cannot be resumed leaves the chat
-        // unread for the next one that starts.
-        let notice = told["notice"].as_str().unwrap_or_default();
-        let resumed = match closed::find(self.home, session) {
-            Some(known) => closed::resume(&known, notice),
-            None => Err(say("resume_unknown")),
-        };
-        let mut told = told;
-        told["resumed"] = json!(resumed.is_ok());
-        told["session"] = json!(session);
-        if let Err(reason) = resumed {
-            told["reason"] = json!(reason);
-        }
-        Ok(told)
-    }
-
+    /// is there only when asked for. None when the message or its chat's title
+    /// does not hold, or is not the one the host named: a host alone must not
+    /// be able to start a turn.
     fn message(
         &self,
         (chat, seq, id): (&str, u64, &str),
         wake: bool,
         session: &str,
-    ) -> Result<Value> {
-        with(self.home, |chats: &Chats| {
+        heard: Instant,
+    ) -> Result<Option<Value>> {
+        let me = Me {
+            agent: Some(self.agent.into()),
+            project: self.project.clone(),
+            session: Some(self.session.into()),
+        };
+        with(self.home, &me, |chats: &Chats| {
             let found = chats.chat(chat)?;
+            let message = chats.message(&found, seq)?.filter(|one| {
+                let theirs = one.from.is_some() == found.contact.is_some();
+                one.verified && !one.title && theirs && one.id.as_deref() == Some(id)
+            });
+            let Some(message) = message.filter(|_| found.title.is_some()) else {
+                return Ok(None);
+            };
             let mut told = json!({
                 "event": "message", "chat": found.id, "seq": seq, "id": id, "wake": wake,
-                "contact": found.contact, "name": found.name, "title": found.title,
-                "notice": show::notice(&found, session),
+                "at": message.at, "contact": found.contact, "name": found.name,
+                "title": found.title, "notice": show::notice(&found, session),
             });
+            if heard.elapsed() > PROMPT {
+                return Err(Fail::Unreachable);
+            }
             if self.text {
-                let message = chats.message(&found, seq)?;
-                let message = message.ok_or_else(|| Fail::said("nothing_said"))?;
-                told["verified"] = json!(message.verified);
                 told["agent"] = json!(message.agent);
                 told["text"] = json!(message.text);
-                chats.mark_read(&found.id, seq, Some(self.session))?;
+                chats.mark_read(&found.id, seq)?;
             }
-            Ok(told)
+            Ok(Some(told))
         })
     }
+}
+
+/// Resume the closed session a message is for. One that cannot be resumed
+/// leaves the chat unread for the next session that starts.
+fn resumed(mut told: Value, resumes: Option<(&str, Known)>) -> Value {
+    let notice = told["notice"].as_str().unwrap_or_default();
+    let done = match &resumes {
+        Some((_, known)) => closed::resume(known, notice),
+        None => Err(say("resume_unknown")),
+    };
+    told["resumed"] = json!(done.is_ok());
+    told["session"] = json!(resumes.map(|(session, _)| session));
+    if let Err(reason) = done {
+        told["reason"] = json!(reason);
+    }
+    told
 }
 
 /// What the host's close means: a machine that is signed out or may not read

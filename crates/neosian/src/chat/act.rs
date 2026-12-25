@@ -8,10 +8,11 @@ use serde_json::{Value, json};
 use super::envelope::Kind;
 use super::host::{Fail, Result};
 use super::reading::Window;
-use super::service::with;
+use super::service::{Chats, with};
+use super::session::Me;
 use super::show;
 use super::words::fill;
-use super::writing::{Target, Writer};
+use super::writing::Target;
 
 pub const COMMANDS: [&str; 7] = [
     "contacts", "list", "read", "send", "start", "rename", "sessions",
@@ -60,20 +61,18 @@ impl Request {
         }
     }
 
-    /// Do it. `agent` is who writes, as the other side sees it.
+    /// Do it. `agent` is who reads and writes, as the other side sees it.
     pub fn act(&self, home: &Path, agent: Option<&str>) -> Result<Answer> {
-        let writer = Writer {
-            agent,
-            session: self.session.as_deref().filter(|name| !name.is_empty()),
-        };
+        let me = Me::here(agent, self.session.as_deref());
+        let with = |act: &dyn Fn(&Chats) -> Result<Answer>| with(home, &me, act);
         match self.command.as_str() {
-            "contacts" => with(home, |chats| {
+            "contacts" => with(&|chats| {
                 let rows: Vec<Value> = chats.people.iter().map(|one| one.json()).collect();
                 answer(show::contacts(&chats.people), json!({"contacts": rows}))
             }),
             "list" => {
                 let limit = self.limit()?;
-                with(home, |chats| {
+                with(&|chats| {
                     let (found, more) = chats.list(self.contact.as_deref(), limit)?;
                     let text = show::chats(&found, more);
                     answer(text, json!({"chats": found, "more": more}))
@@ -86,8 +85,8 @@ impl Request {
                     before: self.before,
                     limit: self.limit()?,
                 };
-                with(home, |chats| {
-                    let reading = chats.read(chat, &window, writer.session)?;
+                with(&|chats| {
+                    let reading = chats.read(chat, &window)?;
                     answer(show::reading(&reading), json!(reading))
                 })
             }
@@ -101,9 +100,9 @@ impl Request {
                 } else {
                     (Kind::Message, self.need("text", self.text.as_ref())?)
                 };
-                with(home, |chats| {
+                with(&|chats| {
                     let found = chats.chat(chat)?;
-                    let seq = chats.send(&found, (kind, text), &self.to, &writer)?;
+                    let seq = chats.send(&found, (kind, text), &self.to)?;
                     let said = if naming {
                         fill("renamed", &[("title", text)])
                     } else {
@@ -116,13 +115,13 @@ impl Request {
             "start" => {
                 let title = self.need("title", self.title.as_ref())?;
                 let text = self.need("text", self.text.as_ref())?;
-                with(home, |chats| {
+                with(&|chats| {
                     let contact = self.contact.as_deref().filter(|name| !name.is_empty());
-                    let chat = chats.start(contact, (title, text), &self.to, &writer)?;
+                    let chat = chats.start(contact, (title, text), &self.to)?;
                     answer(show::started(&chat), json!({"chat": chat.id}))
                 })
             }
-            "sessions" => with(home, |chats| {
+            "sessions" => with(&|chats| {
                 let found = chats.sessions()?;
                 answer(show::sessions(&found), json!({"sessions": found}))
             }),

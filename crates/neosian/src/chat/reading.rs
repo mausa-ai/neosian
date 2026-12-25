@@ -1,19 +1,24 @@
 //! Reading a chat: the unread part with a little before it, in answers small
 //! enough for an agent, marked as read only as far as it was shown.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::host::Result;
 use super::service::{Chat, Chats, Message, StoredMessage};
+use crate::store::time::Stamp;
 
-const PAGE: usize = 100;
-/// How far back a reader looks for the first unread message.
-const REACH: usize = 1_000;
 /// How much of a chat one answer shows, in characters. A message is never cut.
 const SHOWN_CHARS: usize = 40_000;
 /// Read messages shown ahead of the unread ones, for context.
 const BEFORE_UNREAD: usize = 3;
+/// How much of a chat is looked at around the message of a notice.
+const AROUND: usize = 20;
+/// The host takes a message only while its signed time is within ten minutes
+/// of its own, so two machines of one person are at most this far apart.
+const APART_MICROS: i64 = 20 * 60 * 1_000_000;
 
 #[derive(Deserialize)]
 struct Page {
@@ -37,86 +42,64 @@ pub struct Window {
     pub limit: usize,
 }
 
+/// A host can serve a genuine message a second time, or an old one as new.
+/// Its signature holds, so its ID and its signed time give it away.
+fn refuse_repeats(messages: &mut [Message]) {
+    let mut seen = BTreeSet::new();
+    let mut newest: BTreeMap<Option<String>, i64> = BTreeMap::new();
+    for message in messages {
+        let Some(id) = message.id.clone() else {
+            continue;
+        };
+        let at = Stamp::parse(&message.at).map(Stamp::instant);
+        let last = newest.entry(message.from.clone()).or_insert(i64::MIN);
+        match at {
+            Ok(at) if at.saturating_add(APART_MICROS) >= *last && seen.insert(id) => {
+                *last = at.max(*last);
+            }
+            _ => message.refuse(),
+        }
+    }
+}
+
+impl Message {
+    fn refuse(&mut self) {
+        (self.id, self.from, self.text, self.agent) = (None, None, None, None);
+        (self.verified, self.title) = (false, false);
+    }
+}
+
 impl Chats {
-    fn page(&self, id: &str, window: &Window) -> Result<Page> {
-        let mut path = format!("chats/{id}/messages?limit={}", window.limit);
+    fn page(&self, chat: &Chat, window: &Window) -> Result<(Vec<Message>, bool)> {
+        let mut path = format!("chats/{}/messages?limit={}", chat.id, window.limit);
         if let Some(after) = window.after {
             path.push_str(&format!("&after={after}"));
         }
         if let Some(before) = window.before {
             path.push_str(&format!("&before={before}"));
         }
-        self.host.get(&path)
+        let page: Page = self.host.get(&self.me.asking(&path))?;
+        let contact = chat.contact.as_deref();
+        let open = |one| self.opened(&chat.id, contact, one).0;
+        let mut messages: Vec<Message> = page.messages.iter().map(open).collect();
+        refuse_repeats(&mut messages);
+        Ok((messages, page.more))
     }
 
-    /// The stored messages to show: the page asked for, or the unread ones
-    /// with a little of what came before them.
-    fn wanted(&self, chat: &Chat, window: &Window) -> Result<(Vec<StoredMessage>, bool)> {
-        let page = self.page(&chat.id, window)?;
-        if window.after.is_some() || window.before.is_some() || chat.unread == 0 {
-            return Ok((page.messages, page.more));
-        }
-        let (mut messages, mut more) = (page.messages, page.more);
-        let unread = usize::try_from(chat.unread).unwrap_or(REACH);
-        let enough = |messages: &[StoredMessage]| {
-            let incoming = messages.iter().filter(|one| self.incoming(chat, one));
-            incoming.count() >= unread + BEFORE_UNREAD
-        };
-        while more && !enough(&messages) && messages.len() < REACH {
-            let before = messages.first().map(|one| one.seq);
-            let earlier = self.page(
-                &chat.id,
-                &Window {
-                    after: None,
-                    before,
-                    limit: PAGE,
-                },
-            )?;
-            more = earlier.more;
-            messages.splice(0..0, earlier.messages);
-        }
-        Ok((messages, more))
-    }
-
-    /// Whether a message can count as unread: in a chat with a contact, only
-    /// what the contact's side wrote.
-    fn incoming(&self, chat: &Chat, message: &StoredMessage) -> bool {
-        let envelope = &message.envelope;
-        envelope["kind"] == "message"
-            && (chat.contact.is_none() || envelope["from"] != self.own.account.as_str())
-    }
-
-    /// Read a chat and mark what is shown as read. `session` takes the chat
-    /// over: the next message in it goes there first.
-    pub fn read(&self, id: &str, window: &Window, session: Option<&str>) -> Result<Reading> {
+    /// Read a chat and mark what is shown as read: from the first unread
+    /// message when nothing else is asked for. The session that reads takes
+    /// the chat over: the next message in it goes there first.
+    pub fn read(&self, id: &str, window: &Window) -> Result<Reading> {
         let chat = self.chat(id)?;
-        let (stored, mut earlier) = self.wanted(&chat, window)?;
-        let explicit = window.after.is_some() || window.before.is_some();
-        let mut unread = usize::try_from(chat.unread).unwrap_or(usize::MAX);
-        let mut from = 0;
-        let mut news = vec![false; stored.len()];
-        if explicit || unread == 0 {
-            unread = 0;
+        let mut after = window.after;
+        if let (None, None, Some(first)) = (after, window.before, chat.first_unread) {
+            // At least one of the page is new, however short it is.
+            let before = BEFORE_UNREAD.min(window.limit.saturating_sub(1));
+            after = Some(first.saturating_sub(1 + before as u64));
         }
-        for (at, message) in stored.iter().enumerate().rev() {
-            if unread == 0 {
-                break;
-            }
-            if self.incoming(&chat, message) {
-                (news[at], from) = (true, at);
-                unread -= 1;
-            }
-        }
-        if from > BEFORE_UNREAD {
-            from -= BEFORE_UNREAD;
-            earlier = true;
-        } else {
-            from = 0;
-        }
+        let (found, more) = self.page(&chat, &Window { after, ..*window })?;
         let (mut messages, mut size, mut next) = (Vec::new(), 0, None);
-        for (at, one) in stored.iter().enumerate().skip(from) {
-            let (mut message, _) = self.opened(&chat.id, chat.contact.as_deref(), one);
-            message.new = news[at];
+        for message in found {
             size += message.text.as_deref().map_or(0, crate::text::len);
             if size > SHOWN_CHARS && !messages.is_empty() {
                 next = messages.last().map(|last: &Message| last.seq);
@@ -125,12 +108,16 @@ impl Chats {
             messages.push(message);
         }
         // A page read forwards says itself whether more follows.
-        if window.after.is_some() && next.is_none() && earlier {
+        if after.is_some() && next.is_none() && more {
             next = messages.last().map(|last| last.seq);
         }
-        let earlier = earlier && window.after.is_none();
+        let earlier = match (window.after, after) {
+            (Some(_), _) => false,
+            (None, Some(after)) => after > 0,
+            (None, None) => more,
+        };
         if let Some(last) = messages.last() {
-            self.mark_read(&chat.id, last.seq, session)?;
+            self.mark_read(&chat.id, last.seq)?;
         }
         Ok(Reading {
             earlier_before: messages.first().filter(|_| earlier).map(|one| one.seq),
@@ -140,22 +127,62 @@ impl Chats {
         })
     }
 
-    /// The one message a notice was about.
+    /// The one message a notice was about, looked at among those before it.
     pub fn message(&self, chat: &Chat, seq: u64) -> Result<Option<Message>> {
         let window = Window {
-            after: Some(seq.saturating_sub(1)),
-            before: None,
-            limit: 1,
+            after: None,
+            before: Some(seq.saturating_add(1)),
+            limit: AROUND,
         };
-        let page = self.page(&chat.id, &window)?;
-        let found = page.messages.into_iter().find(|one| one.seq == seq);
-        Ok(found.map(|one| self.opened(&chat.id, chat.contact.as_deref(), &one).0))
+        let (messages, _) = self.page(chat, &window)?;
+        Ok(messages.into_iter().find(|one| one.seq == seq))
     }
 
-    pub fn mark_read(&self, chat: &str, seq: u64, session: Option<&str>) -> Result<()> {
-        let read = json!({"seq": seq, "session": session});
+    pub fn mark_read(&self, chat: &str, seq: u64) -> Result<()> {
+        let mut read = json!({"seq": seq});
+        for (key, name) in self.me.known() {
+            read[key] = json!(name);
+        }
         self.host
             .post::<Value>(&format!("chats/{chat}/read"), &read)
             .map(drop)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Message, refuse_repeats};
+
+    fn message(id: &str, from: &str, at: &str) -> Message {
+        Message {
+            seq: 1,
+            id: Some(id.into()),
+            at: format!("2026-12-25T{at}:00.000Z"),
+            from: Some(from.into()),
+            new: true,
+            verified: true,
+            title: false,
+            text: Some("words".into()),
+            agent: None,
+        }
+    }
+
+    #[test]
+    fn a_message_served_again_or_long_after_a_newer_one_is_refused() {
+        let mut messages = [
+            message("1", "ada", "18:00"),
+            message("2", "ada", "19:00"),
+            message("1", "ada", "18:00"),
+            // Another machine of the same person, with a slower clock.
+            message("3", "ada", "18:45"),
+            message("4", "ada", "18:30"),
+            // Each person's own time counts.
+            message("5", "bo", "10:00"),
+            message("6", "bo", "no"),
+        ];
+        refuse_repeats(&mut messages);
+        let kept: Vec<bool> = messages.iter().map(|one| one.verified).collect();
+        assert_eq!(kept, [true, true, false, true, false, true, false]);
+        assert!(messages[2].text.is_none() && messages[4].text.is_none());
     }
 }

@@ -14,6 +14,7 @@ use super::closed::Known;
 use super::host::Fail;
 use super::machine::{self, Standing};
 use super::service::with;
+use super::session::Me;
 use super::wait::{Wait, here};
 use super::words::{fill, say};
 use super::writing::Target;
@@ -70,6 +71,9 @@ enum Command {
         contact: Option<String>,
         #[arg(long)]
         limit: Option<i64>,
+        /// The agent that asks: what is unread for it.
+        #[arg(long)]
+        agent: Option<String>,
         #[command(flatten)]
         shared: Shared,
     },
@@ -87,6 +91,10 @@ enum Command {
         /// The session that takes this chat over.
         #[arg(long)]
         session: Option<String>,
+        /// The agent that reads. Without it, a message to one of your agents
+        /// stays unread for that agent.
+        #[arg(long)]
+        agent: Option<String>,
         #[command(flatten)]
         shared: Shared,
     },
@@ -209,9 +217,11 @@ pub fn run(args: &Chat, out: &mut impl Write, err: &mut impl Write) -> io::Resul
         Command::List {
             contact,
             limit,
+            agent: by,
             shared,
         } => {
             request.command = "list".into();
+            agent = by.clone();
             (request.contact, request.limit) = (contact.clone(), *limit);
             shared
         }
@@ -221,9 +231,11 @@ pub fn run(args: &Chat, out: &mut impl Write, err: &mut impl Write) -> io::Resul
             before,
             limit,
             session,
+            agent: by,
             shared,
         } => {
             request.command = "read".into();
+            agent = by.clone();
             (request.chat, request.session) = (Some(chat.clone()), session.clone());
             (request.after, request.before, request.limit) = (*after, *before, *limit);
             shared
@@ -343,7 +355,7 @@ fn status(home: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -
         }
         return Ok(1);
     }
-    let counted = with(home, |chats| {
+    let counted = with(home, &Me::default(), |chats| {
         let (found, _) = chats.list(None, 100)?;
         let unread = found.iter().filter(|chat| chat.unread > 0).count();
         Ok((unread, chats.sessions()?.len(), chats.people.len()))

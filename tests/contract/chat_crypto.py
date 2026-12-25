@@ -134,6 +134,7 @@ class Person:
         text: str,
         kind: str = "message",
         agent: str | None = None,
+        sent_at: str = "2026-12-25T18:04:05.123Z",
     ) -> dict[str, Any]:
         content = os.urandom(32)
         envelope: dict[str, Any] = {
@@ -143,7 +144,7 @@ class Person:
             "kind": kind,
             "from": self.account,
             "generation": self.generation,
-            "sent_at": "2026-12-25T18:04:05.123Z",
+            "sent_at": sent_at,
         }
         head = header(envelope)
         envelope["keys"] = []

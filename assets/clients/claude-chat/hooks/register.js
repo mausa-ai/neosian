@@ -3,7 +3,9 @@
 // connection belong to `neosian chat wait`; the turn belongs to Claude Code.
 // A notice says who wrote and where. The message itself is read by the agent
 // through neosian's tool, which marks it as someone else's words.
-const TOOL = 'mcp__neosian__chat';
+const SERVER = 'neosian';
+const TOOL = `mcp__${SERVER}__chat`;
+const NOTICE = '[neosian chat]';
 const AGAIN = 60000; // A listener that ended by accident is started once more after this.
 const TRIES = 5;
 const NEXT = ['clear', 'resume', 'fork']; // SessionStart sources that follow in the same process.
@@ -30,8 +32,16 @@ function event(line) {
   } catch { return null; }
 }
 
-function deliver($) {
+// A session that was just opened or resumed can start a turn before its servers
+// are connected. The agent would then have no tool to read the message with.
+async function toolsReady($) {
+  try { await $.mcp.connect(SERVER); } catch { /* The turn starts either way. */ }
+}
+
+async function deliver($) {
   if (busy || waiting.size === 0) return;
+  await toolsReady($);
+  if (busy || waiting.size === 0) return; // A turn began, or another call took them.
   const text = [...waiting.values()].join('\n\n');
   waiting.clear();
   // Not awaited: it settles only when the turn it starts is over.
@@ -45,7 +55,7 @@ function hear($, told) {
   } else if (told.event === 'message' && typeof told.notice === 'string') {
     if (told.wake === true) {
       waiting.set(told.chat, told.notice);
-      deliver($);
+      void deliver($);
     } else {
       $.ui.toast(typeof told.name === 'string' ? `New neosian message from ${told.name}` : 'New neosian message');
     }
@@ -111,6 +121,12 @@ export function register(on) {
     return next(e);
   });
 
+  // A closed session is resumed with the notice as its prompt.
+  on('prompt.submit', async ($, e, next) => {
+    if (typeof e.text === 'string' && e.text.includes(NOTICE)) await toolsReady($);
+    return next(e);
+  });
+
   on('turn.start', async ($, e, next) => {
     if (!e.agentId) {
       busy = true;
@@ -125,7 +141,7 @@ export function register(on) {
     const result = await next(e);
     if (!e.agentId) {
       busy = false;
-      deliver($);
+      void deliver($);
     }
     return result;
   });

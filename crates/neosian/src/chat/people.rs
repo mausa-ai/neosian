@@ -2,17 +2,29 @@
 //! person's own browser sealed when both agreed; the host's list may only
 //! continue it.
 
-use serde::Deserialize;
+use serde::de::Error;
+use serde::{Deserialize, Deserializer};
 
 use super::crypto::{Refused, Result};
 use super::keys::{Bundle, Keyring, follow};
 use crate::login::terminal::clean;
 
-const NAME_CHARS: usize = 80;
+const NAME_CHARS: usize = 40;
+
+/// An ID from the host, refused unless it is a UUID in its one form: it is
+/// shown to agents and becomes part of paths.
+pub fn id<'de, D: Deserializer<'de>>(from: D) -> std::result::Result<String, D::Error> {
+    let text = String::deserialize(from)?;
+    match uuid::Uuid::try_parse(&text) {
+        Ok(id) if id.to_string() == text => Ok(text),
+        _ => Err(D::Error::custom("not an ID")),
+    }
+}
 
 /// A contact as the host lists it.
 #[derive(Clone, Deserialize)]
 pub struct Listed {
+    #[serde(deserialize_with = "id")]
     pub id: String,
     card: String,
     pub state: String,
@@ -30,7 +42,8 @@ struct Card {
 
 pub struct Person {
     pub id: String,
-    /// What they called themself; none when the card cannot be opened.
+    /// What they called themself, as [`label`] shows it; none when the card
+    /// cannot be opened.
     pub name: Option<String>,
     pub state: String,
     pub receiving: bool,
@@ -50,6 +63,16 @@ pub fn one_line(text: &str, most: usize) -> String {
     plain(&words.join(" ")).chars().take(most).collect()
 }
 
+/// Someone's name where it stands inside neosian's own sentences: short, and
+/// without the punctuation a sentence of their own would need.
+pub fn label(text: &str) -> String {
+    let kept: String = text
+        .chars()
+        .filter(|ch| ch.is_alphanumeric() || ch.is_whitespace() || "'-._".contains(*ch))
+        .collect();
+    one_line(&kept, NAME_CHARS).trim().to_owned()
+}
+
 impl Person {
     pub fn read(own: &Keyring, listed: Listed) -> Self {
         let mut person = Self {
@@ -66,7 +89,7 @@ impl Person {
             .and_then(|card| serde_json::from_value::<Card>(card).ok())
             .filter(|card| card.v == 1 && card.account == person.id && !card.bundles.is_empty());
         if let Some(card) = card {
-            person.name = Some(one_line(&card.name, NAME_CHARS)).filter(|name| !name.is_empty());
+            person.name = Some(label(&card.name)).filter(|name| !name.is_empty());
             person.trusted = card.bundles;
         }
         person

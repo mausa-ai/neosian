@@ -239,7 +239,7 @@ pub fn run(args: &Record, out: &mut impl Write, err: &mut impl Write) -> io::Res
         err,
     );
     let startup = super::landing::startup::direct(&payload, &settings);
-    let unread = crate::chat::unread::line(&payload);
+    let unread = crate::chat::unread::line(&payload, &settings.agent);
     let reserve = startup.as_ref().map_or(0, |startup| startup.reserve())
         + crate::chat::unread::room(unread.as_ref());
     match record_payload(&settings, (&payload, args.watched.is_some()), reserve, err) {

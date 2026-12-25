@@ -11,24 +11,33 @@ use super::envelope::{Envelope, Kind};
 use super::host::{Fail, Host, Result};
 use super::keys::Keyring;
 use super::machine;
-use super::people::{Listed, Person, one_line};
+use super::people::{Listed, Person, id, label, one_line};
+use super::session::{Me, is_name};
 use super::words::fill;
 
 const TITLE_CHARS: usize = 120;
-const AGENT_CHARS: usize = 64;
+
 #[derive(Deserialize)]
 pub(super) struct StoredMessage {
     pub(super) seq: u64,
     created_at: String,
-    pub(super) envelope: Value,
+    /// For this reader: not when it is addressed to another agent.
+    #[serde(default)]
+    pub(super) unread: bool,
+    envelope: Value,
 }
 
 #[derive(Deserialize)]
+#[serde(transparent)]
+struct Id(#[serde(deserialize_with = "id")] String);
+
+#[derive(Deserialize)]
 pub(super) struct StoredChat {
-    id: String,
-    contact_id: Option<String>,
+    id: Id,
+    contact_id: Option<Id>,
     last_at: String,
     unread: u64,
+    first_unread: Option<u64>,
     title: StoredMessage,
 }
 
@@ -36,6 +45,10 @@ pub(super) struct StoredChat {
 #[derive(Serialize)]
 pub struct Message {
     pub seq: u64,
+    /// The ID its writer signed; null when it is not verified.
+    pub id: Option<String>,
+    /// When its writer says it was written. Only for one that cannot be
+    /// verified is it when the host says it came.
     pub at: String,
     /// Null for the person's own side.
     pub from: Option<String>,
@@ -58,6 +71,8 @@ pub struct Chat {
     /// Null when it cannot be verified; nothing is sent to such a chat.
     pub title: Option<String>,
     pub unread: u64,
+    #[serde(skip)]
+    pub(super) first_unread: Option<u64>,
     pub last_at: String,
 }
 
@@ -72,14 +87,15 @@ pub struct Session {
 pub struct Chats {
     pub(super) host: Host,
     pub(super) own: Keyring,
+    pub(super) me: Me,
     pub people: Vec<Person>,
 }
 
 /// Open the chats and do one thing. Keys that changed meanwhile are read
 /// again once: a new machine or a contact's new keys are not an error.
-pub fn with<T>(home: &Path, act: impl Fn(&Chats) -> Result<T>) -> Result<T> {
-    match act(&Chats::open(home)?) {
-        Err(fail) if fail.code() == "chat_keys_changed" => act(&Chats::open(home)?),
+pub fn with<T>(home: &Path, me: &Me, act: impl Fn(&Chats) -> Result<T>) -> Result<T> {
+    match act(&Chats::open(home, me)?) {
+        Err(fail) if fail.code() == "chat_keys_changed" => act(&Chats::open(home, me)?),
         done => done,
     }
 }
@@ -97,13 +113,10 @@ pub fn chat_id(text: &str) -> Result<String> {
 }
 
 impl Chats {
-    pub fn open(home: &Path) -> Result<Self> {
+    fn open(home: &Path, me: &Me) -> Result<Self> {
         let machine = machine::signed_in(home, 15)?;
         let own = machine.keyring(home)?;
-        Self::of(machine.host, own)
-    }
-
-    pub(super) fn of(host: Host, own: Keyring) -> Result<Self> {
+        let host = machine.host;
         #[derive(Deserialize)]
         struct Contacts {
             contacts: Vec<Listed>,
@@ -111,7 +124,12 @@ impl Chats {
         let listed: Contacts = host.get("contacts")?;
         let people = listed.contacts.into_iter();
         let people = people.map(|one| Person::read(&own, one)).collect();
-        Ok(Self { host, own, people })
+        Ok(Self {
+            host,
+            own,
+            me: me.clone(),
+            people,
+        })
     }
 
     pub fn person(&self, id: &str) -> Option<&Person> {
@@ -124,7 +142,7 @@ impl Chats {
         if let Some(person) = self.person(wanted) {
             return Ok(person);
         }
-        let shown = one_line(wanted, 80);
+        let shown = label(wanted);
         let named = |person: &&Person| {
             let name = person.name.as_deref().unwrap_or_default();
             !name.is_empty() && name.to_lowercase() == shown.to_lowercase()
@@ -147,9 +165,10 @@ impl Chats {
     ) -> (Message, Vec<String>) {
         let mut message = Message {
             seq: stored.seq,
+            id: None,
             at: stored.created_at.clone(),
             from: None,
-            new: false,
+            new: stored.unread,
             verified: false,
             title: false,
             text: None,
@@ -172,6 +191,8 @@ impl Chats {
         let Some(content) = content.ok().filter(|_| envelope.chat == chat) else {
             return (message, Vec::new());
         };
+        message.id = Some(envelope.id.clone());
+        message.at = envelope.sent_at.clone();
         message.from = (!mine).then(|| envelope.from.clone());
         message.verified = true;
         message.title = envelope.kind == Kind::Title;
@@ -180,10 +201,7 @@ impl Chats {
         } else {
             content.text
         });
-        message.agent = content
-            .agent
-            .map(|agent| one_line(&agent, AGENT_CHARS))
-            .filter(|agent| !agent.is_empty());
+        message.agent = content.agent.filter(|agent| is_name(agent));
         (message, envelope.members())
     }
 
@@ -191,19 +209,20 @@ impl Chats {
     /// signed title has to agree, or a message could be sealed for someone
     /// the person never opened this chat with.
     pub(super) fn shown(&self, stored: StoredChat) -> Chat {
-        let contact = stored.contact_id;
-        let (title, members) = self.opened(&stored.id, contact.as_deref(), &stored.title);
+        let (id, contact) = (stored.id.0, stored.contact_id.map(|one| one.0));
+        let (title, members) = self.opened(&id, contact.as_deref(), &stored.title);
         let mut expected = vec![self.own.account.clone()];
         expected.extend(contact.clone());
         expected.sort();
         let agreed = title.verified && title.title && members == expected;
         let person = contact.as_deref().and_then(|id| self.person(id));
         Chat {
-            id: stored.id,
+            id,
             name: person.and_then(|person| person.name.clone()),
             contact,
             title: title.text.filter(|text| agreed && !text.is_empty()),
             unread: stored.unread,
+            first_unread: stored.first_unread,
             last_at: stored.last_at,
         }
     }
@@ -218,15 +237,17 @@ impl Chats {
             Some(wanted) => format!("&contact_id={}", self.find(wanted)?.id),
             None => String::new(),
         };
-        let found: Listed = self.host.get(&format!("chats?limit={limit}{only}"))?;
+        let path = self.me.asking(&format!("chats?limit={limit}{only}"));
+        let found: Listed = self.host.get(&path)?;
         let chats = found.chats.into_iter().map(|chat| self.shown(chat));
         Ok((chats.collect(), found.next.is_some()))
     }
 
     pub fn chat(&self, id: &str) -> Result<Chat> {
         let id = chat_id(id)?;
-        let stored: StoredChat = self.host.get(&format!("chats/{id}"))?;
-        if stored.id != id {
+        let path = self.me.asking(&format!("chats/{id}"));
+        let stored: StoredChat = self.host.get(&path)?;
+        if stored.id.0 != id {
             return Err(Fail::said("code_chat_not_found"));
         }
         Ok(self.shown(stored))
@@ -238,6 +259,10 @@ impl Chats {
             sessions: Vec<Session>,
         }
         let found: Listening = self.host.get("sessions")?;
-        Ok(found.sessions)
+        let named = |one: &Session| {
+            let mut names = [&one.session, &one.agent].into_iter().chain(&one.project);
+            names.all(|name| is_name(name))
+        };
+        Ok(found.sessions.into_iter().filter(named).collect())
     }
 }

@@ -90,7 +90,14 @@ class ChatHost(Host):
             "created_at": AT,
             "account_id": envelope["from"],
             "envelope": envelope,
+            "unread": seq in self.unread(chat),
         }
+
+    def unread(self, chat: str) -> range:
+        """The last messages of a chat, as many as are not read."""
+        kept = self.chats[chat]
+        last = len(kept["messages"])
+        return range(last - kept["unread"] + 1, last + 1)
 
     def row(self, chat: str) -> dict[str, Any]:
         kept = self.chats[chat]
@@ -106,6 +113,7 @@ class ChatHost(Host):
             "last_at": AT,
             "last_seq": len(kept["messages"]),
             "unread": kept["unread"],
+            "first_unread": min(self.unread(chat), default=None),
             "title": self.stored(chat, titles[-1]),
         }
 
@@ -208,8 +216,8 @@ class ChatHost(Host):
                 "more": len(numbers) > limit,
             }
         if parts[2:] == ["read"]:
-            self.reads.append((parts[1], data["seq"], data["session"]))
-            kept["unread"] = 0
+            self.reads.append((parts[1], data["seq"], data.get("session")))
+            kept["unread"] = max(0, len(kept["messages"]) - data["seq"])
             return 204, {}
         return 200, self.row(parts[1])
 

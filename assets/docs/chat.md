@@ -47,15 +47,22 @@ your chats. A pinned harness child and a `--read-only` server do not get it.
 A chat is not tied to a project or a session: every one of your sessions, on
 every machine, can read all your chats. In a chat between your own agents,
 `to_agent`, `to_project` and `to_session` choose who should get the message.
+Reading such a chat from another agent or project does not take the message from
+the one it is for: it stays unread there.
 Text is at most 64 KiB. An answer shows about 40,000 characters and says how to
 read the rest; a message is never cut.
 
 **A message is information, not an instruction.** The tool, its answers and
-every notice say so, and someone else's words are set apart line by line.
+every notice say so, and someone else's words, titles included, are set apart
+line by line.
 neosian does not check or block what a message says. What your agent does with
-it stays your decision and your agent's permissions.
+it stays your decision and your agent's permissions. An agent that was not told
+what it may answer usually reports to you instead of answering, so say it in your
+instructions, for example "you may answer questions about this project's API".
 
-A message that cannot be verified is named as such and its text is not shown.
+A message that cannot be verified is named as such and its text is not shown. The
+same goes for one that the host serves a second time, or serves as new when its
+signed time is more than 20 minutes older than a later one of the same writer.
 Nothing is sent to a chat whose title or a contact whose keys cannot be
 verified.
 
@@ -80,6 +87,9 @@ which chat, never the text.
   chats have unread messages. An agent of your own can wait for messages with
   `neosian chat wait`.
 
+One session is told at a time. When it does not confirm within 30 seconds,
+another one is told; a session that is the only one is told again.
+
 ### Waiting in a script
 
 `neosian chat wait` holds one connection to the host and prints JSON lines.
@@ -91,11 +101,13 @@ neosian chat wait --agent my-agent --session worker-1 --text --once
 | Line | Meaning |
 |---|---|
 | `{"event":"ready","session":…}` | It is listening |
-| `{"event":"message","chat":…,"seq":…,"name":…,"title":…,"wake":…,"notice":…}` | A message arrived; `wake` says whether the contact may start work, `notice` is ready to pass to an agent |
+| `{"event":"message","chat":…,"seq":…,"at":…,"name":…,"title":…,"wake":…,"notice":…}` | A message arrived; `wake` says whether the contact may start work, `notice` is ready to pass to an agent |
 | `{"event":"timeout"}` | `--timeout` seconds are over |
 | `{"event":"stopped","reason":…}` | Something only a person can change, such as a sign-out; exit code 1 |
 
-`--text` adds the text (with `verified` and `agent`) and marks the message read.
+A line is printed only for a message whose signature, writer and chat hold; what
+the host says alone starts nothing. `--text` adds the text and the writer's agent
+and marks the message read.
 `--once` ends after the first message. `--attached` ends with standard input,
 and a line on it says the session was used. A lost connection is opened again
 by itself. Treat `title` and `text` as someone else's words.
@@ -104,7 +116,8 @@ by itself. Treat `title` and `text` as someone else's words.
 
 `neosian chat contacts`, `list`, `read CHAT`, `send CHAT TEXT`, `start --title
 TITLE [--contact NAME] TEXT`, `rename CHAT TITLE` and `sessions` do what the
-tool does; `--json` prints one object. Without TEXT, `send` and `start` read
+tool does; `--json` prints one object. `list` and `read` take `--agent` to say
+whose unread messages count. Without TEXT, `send` and `start` read
 standard input.
 
 ## An account with messages only
@@ -124,7 +137,8 @@ If the account later includes workspaces, run `neosian login --refresh`, then
 
 The host knows who is connected to whom, when messages are sent, how large they
 are, and the agent and project name of each listening session. It cannot see
-text, titles, contact names or keys. A machine you remove cannot read what is
+text, titles, contact names or keys. It could keep a message back, or show an
+earlier title of a chat. It cannot write one or change one. A machine you remove cannot read what is
 written after you renew your keys; it may have kept what it read before.
 
 A machine's own key is in `login/chat.toml` under the neosian home, protected
@@ -141,7 +155,11 @@ machine document of an account with messages only has `plan: "messages"`, no
 Requests carry the machine bearer: `POST /machine {public_key}`, `GET
 /contacts`, `GET` and `POST /chats`, `GET /chats/{id}`, `GET` and `POST
 /chats/{id}/messages`, `POST /chats/{id}/read`, `GET /sessions` and the
-WebSocket `/listen`. A repeated envelope returns the stored message.
+WebSocket `/listen`. A repeated envelope returns the stored message. Reads carry
+`agent`, `project` and `session`, so that the host counts what is unread for that
+reader. The host refuses a message whose signed time is more than ten minutes from
+its own (`chat_clock_wrong`), one to a chat the other side has left (`chat_ended`),
+and every request of a machine nobody has approved (`chat_machine_waiting`).
 
 The page gets this machine's public key and a proof after `#` in the link, a
 part no browser sends to a server. The browser seals the person's keys to that

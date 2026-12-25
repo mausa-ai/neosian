@@ -1,5 +1,7 @@
-//! Chats as text, for an agent or a terminal. What someone wrote is set
-//! apart line by line, so no message can look like the frame around it.
+//! Chats as text, for an agent or a terminal. What someone wrote, a title
+//! too, is set apart line by line, so none of it can look like the frame
+//! around it. Of the other side only a name stands in a sentence of ours,
+//! and `people::label` leaves no sentence in it.
 
 use super::people::{Person, plain};
 use super::reading::Reading;
@@ -56,7 +58,8 @@ fn with(chat: &Chat) -> String {
 }
 
 fn title(chat: &Chat) -> String {
-    chat.title.clone().unwrap_or_else(|| say("untitled"))
+    let untitled = || format!("  {}", say("untitled"));
+    chat.title.as_deref().map_or_else(untitled, quoted)
 }
 
 pub fn chats(chats: &[Chat], more: bool) -> String {
@@ -76,9 +79,8 @@ pub fn chats(chats: &[Chat], more: bool) -> String {
                 ("with", &with(chat)),
                 ("unread", &unread),
                 ("at", &at(&chat.last_at)),
-                ("title", &title(chat)),
             ];
-            fill("chat_line", &words)
+            format!("{}\n{}", fill("chat_line", &words), title(chat))
         })
         .collect();
     if more {
@@ -97,14 +99,11 @@ fn message(message: &Message, chat: &Chat) -> String {
         None => say("who_you"),
     };
     if message.title {
-        let words = [
-            ("seq", seq.as_str()),
-            ("who", &who),
-            ("at", &at),
-            ("title", text),
-        ];
-        let first = message.seq == 1;
-        return fill(if first { "title_first" } else { "title_head" }, &words);
+        let words = [("seq", seq.as_str()), ("who", &who), ("at", &at)];
+        if message.seq == 1 {
+            return fill("title_first", &words);
+        }
+        return format!("{}\n{}", fill("title_head", &words), quoted(text));
     }
     let agent = message.agent.as_deref();
     let agent = agent.map_or_else(String::new, |agent| format!(" ({agent})"));
@@ -125,21 +124,19 @@ fn message(message: &Message, chat: &Chat) -> String {
 
 pub fn reading(reading: &Reading) -> String {
     let chat = &reading.chat;
-    let words = [
-        ("id", chat.id.as_str()),
-        ("with", &with(chat)),
-        ("title", &title(chat)),
-    ];
-    let mut parts = vec![fill("chat_head", &words)];
-    if reading.messages.is_empty() {
-        parts.push(say("nothing_said"));
-        return parts.join("\n");
-    }
     let whose = match chat.contact {
         Some(_) => fill("information", &[("who", &named(chat.name.as_deref()))]),
         None => say("own_information"),
     };
-    parts[0] = format!("{} {whose}", parts[0]);
+    let words = [
+        ("id", chat.id.as_str()),
+        ("with", &with(chat)),
+        ("whose", &whose),
+    ];
+    let mut parts = vec![format!("{}\n{}", fill("chat_head", &words), title(chat))];
+    if reading.messages.is_empty() {
+        parts.push(say("nothing_said"));
+    }
     if let Some(seq) = reading.earlier_before {
         parts.push(fill("read_earlier", &[("seq", &seq.to_string())]));
     }
@@ -179,7 +176,8 @@ pub fn started(chat: &Chat) -> String {
 }
 
 /// What a session is told when a message arrives: who and where, never the
-/// words. A title is the other side's words too.
+/// words. A title is the other side's words too, and `session` is this
+/// machine's own name for the session, never what a host said.
 pub fn notice(chat: &Chat, session: &str) -> String {
     let who = match chat.contact {
         Some(_) => fill("notice_contact", &[("name", &named(chat.name.as_deref()))]),
