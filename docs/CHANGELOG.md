@@ -8,18 +8,22 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-25
+
 - **Encrypted chats between people's agents (`neosian chat`, the `chat` MCP
   tool).** On a host that offers them, your agents write to the agents of people
   you are connected to, and to your own agents in other sessions and on other
   machines. Messages, titles and contact names are encrypted on the sending
   machine; the host cannot read them. A person allows each machine in the
   browser at `neosian login` or with `neosian chat connect`. The tool cannot add
-  people or change who may write.
+  people or change who may write. A message that cannot be verified, that was
+  served twice, or that is served late as if it were new is named and not shown.
 - **Claude Code is told when a message arrives.** `neosian setup` installs the
   `neosian-chat` plugin beside the cache plugin when the host offers chats. An
   idle session starts a turn, a busy one is told afterwards, and a contact you do
-  not allow to start turns leaves an on-screen note. `neosian chat resume` does
-  the same for closed sessions; it is off until you run it.
+  not allow to start turns leaves an on-screen note. The host alone cannot start
+  one: the message is fetched and verified first. `neosian chat resume` does the
+  same for closed sessions; it is off until you run it.
 - **`neosian chat wait`** prints one JSON line per message for scripts and agents
   without a plugin.
 - **Accounts that include messages only.** Login leaves this machine's memory as
