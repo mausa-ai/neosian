@@ -124,6 +124,13 @@ pub(super) fn client_status(client: &str, context: &Context) -> Value {
             "hooks":diagnostics::registration(hook, context)}});
     if client == "claude-code" {
         result["cache"] = super::cache_install::status(context);
+        // Absent on a machine that has nothing to do with chats.
+        let chat = super::chat_install::status(context);
+        if chat["installed"] == true
+            || crate::profile::files::home().is_ok_and(|home| crate::chat::machine::offered(&home))
+        {
+            result["chat"] = chat;
+        }
     }
     if client == "codex" {
         result["skills"] = super::codex_skills::status(context);

@@ -112,7 +112,7 @@ fn ask(
             .unwrap_or_default();
         ui.pair("new", 4, &fill("directory_new", &[("name", &shown(&name))]))?;
     }
-    let default = shown(&doc.default_profile);
+    let default = shown(doc.default_profile.as_deref().unwrap_or("-"));
     ui.pair("none", 4, &fill("directory_none", &[("default", &default)]))?;
     if let Some(name) = suggested {
         ui.say(&fill("directory_suggested", &[("name", &shown(name))]))?;

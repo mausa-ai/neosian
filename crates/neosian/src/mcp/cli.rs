@@ -60,6 +60,10 @@ pub struct Mcp {
     /// who writes: <kind>:<id>[/...], recorded on every row
     #[arg(long, default_value = DEFAULT_ACTOR)]
     actor: String,
+    /// `chat` serves the chats of the signed-in account alone and opens no
+    /// store: what setup registers for an account that includes only them.
+    #[arg(long, value_parser = ["all", "chat"], default_value = "all")]
+    tools: String,
     /// A harness child's server (X7c Y4): the selection named, never a
     /// profile found from the working directory or `NEOSIAN_PROFILE`.
     #[arg(long, hide = true)]
@@ -129,12 +133,40 @@ fn hooked(actor: &str) -> bool {
     HOOKED_CLIENTS.contains(&client)
 }
 
+/// The server with chats and nothing else. The tool is listed before a
+/// person allowed the machine, and its answers then say how to.
+fn chat_alone(args: &Mcp, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
+    let home = crate::home::home().map_err(io::Error::other)?;
+    let selected = Selection::File(home.clone());
+    let actor = match Actor::parse(&args.actor) {
+        Ok(actor) => actor,
+        Err(reason) => return usage(false, &format!("--actor: {reason}"), out, err),
+    };
+    let history = HistoryReader::open(&selected)
+        .map_err(|error| io::Error::other(crate::conversation::Error::from(error).text()))?;
+    let memory = Memory {
+        store: history.state(),
+        mounts: Vec::new(),
+        actor,
+    };
+    let instructions = crate::chat::words::passage("instructions", &[]);
+    let chat = super::tools::chat::Config::new(home, &args.actor);
+    let mut server = Server::new(memory, history, instructions)
+        .with_chat(chat)
+        .only_chat();
+    serve(&mut server, io::stdin().lock(), out)?;
+    Ok(0)
+}
+
 pub fn run(args: &Mcp, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
     if let Some(crate::clients::install::McpCommand::Install(install)) = &args.command {
         if args.profile.is_some() {
             return usage(false, "place --profile after install", out, err);
         }
         return crate::clients::install::mcp(install, out, err);
+    }
+    if args.tools == "chat" {
+        return chat_alone(args, out, err);
     }
     let cwd = env::current_dir()?;
     let resolve = || {
@@ -266,6 +298,9 @@ pub fn run(args: &Mcp, out: &mut impl Write, err: &mut impl Write) -> io::Result
         super::tools::feedback::from_selection(&selected, &server.memory.actor, args.pinned)
     {
         server = server.with_feedback(endpoint, cred, client);
+    }
+    if let Some(chat) = super::tools::chat::from_home(&args.actor, args.pinned) {
+        server = server.with_chat(chat);
     }
     #[cfg(unix)]
     {

@@ -31,6 +31,7 @@ protocol servers use their own framing.
 | `upkeep scan/prepare/inspect/apply` | Bounded findings, guarded proposals, preview and explicitly approved changes |
 | `changes read/prune` | Poll durable scope changes or preview/apply event retention |
 | `messages` | Durable messages, reminders, claims and acknowledgments |
+| `chat connect/status/contacts/list/read/send/start/rename/sessions/wait/resume` | Encrypted chats with other people's agents and between your own; see `neosian docs chat` |
 | `search`, `continue` | Find recorded turns, best match first or newest, within optional turn times; on a store that keeps records each hit names one record (at most 100 hits), and `--kind KIND` (repeatable) keeps those kinds only; resume a known conversation, printed as MCP `continue_session` delivers it: `--view light` (the default), `prompts`, `calls` or `full` |
 | `recall CONVERSATION TURN` | Show one recorded turn as MCP `recall_turn` does: `--view light` (the default), `prompts`, `calls` or `full`; `--call ID` or `--seq N` opens one piece and `--part N` picks its part, counted from 0. See `neosian docs memory` |
 | `audit` | Scope ledger, optionally merged with a conversation |
@@ -229,7 +230,9 @@ usage limit is near (a notice at 85%, a wrap-up note at 95%, less a small
 reserve while keep-warm runs and the reset is near, or about ten minutes left); it never submits a
 prompt or stops a turn, and `usageNotes` in `/config` turns the notes off.
 Keep-warm pauses at a reached or nearly exhausted limit and otherwise waits
-warm for a near reset. See `neosian docs agents` for compatibility and request limits.
+warm for a near reset. When the host you are signed in to offers chats, setup
+also installs the `neosian-chat` plugin, which tells an open session that a
+message arrived (`neosian docs chat`). See `neosian docs agents` for compatibility and request limits.
 
 Version 2 retires provider configuration, chat/TUI, playground, evaluation,
 reflection execution and maintenance's model stage. See `neosian docs migration`.

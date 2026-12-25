@@ -20,7 +20,7 @@ pub fn activate(home: &Path) -> Result<()> {
 
 /// Retire the prior device, telling the person when the host did not confirm it.
 pub fn drain(home: &Path, tell: impl FnOnce(&str) -> std::io::Result<()>) -> Result<()> {
-    let Some(cred) = local::read_secret(home, RECEIPT)? else {
+    let Some(cred) = local::read_secret::<super::device::Credential>(home, RECEIPT)? else {
         return Ok(());
     };
     host::endpoint(&cred.host, &cred.revocation_endpoint, false)?;

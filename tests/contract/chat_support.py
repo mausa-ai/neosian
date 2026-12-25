@@ -1,0 +1,311 @@
+"""A host with chats, and the person whose browser allows machines on it.
+
+It keeps what the real host keeps: envelopes it cannot open. The people are
+beside it, so a test can check what left the machine as the other side would.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import queue
+import struct
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+from tests.contract.chat_crypto import Person
+from tests.contract.profile_support import run
+from tests.contract.support import Binary
+from tests.contract.test_machine_login import TRUST, Host, host_server
+
+AT = "2026-12-25T18:04:05.123456Z"
+_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+
+@dataclass
+class ChatHost(Host):
+    ada: Person = field(default_factory=lambda: Person("Ada"))
+    bo: Person = field(default_factory=lambda: Person("Bo"))
+    set_up: bool = True
+    plan: str | None = None
+    sealed: dict[str, str] = field(default_factory=dict)
+    chats: dict[str, dict[str, Any]] = field(default_factory=dict)
+    reads: list[tuple[str, int, str | None]] = field(default_factory=list)
+    # Answers to give instead, once each: (path prefix, status, code).
+    refuse: list[tuple[str, int, str]] = field(default_factory=list)
+    # Requests to apply and then drop the connection on, by path prefix.
+    lose: list[str] = field(default_factory=list)
+    state_of_bo: str = "active"
+    published: list[dict[str, Any]] | None = None
+    sessions: list[dict[str, Any]] = field(default_factory=list)
+    # The listening connection: what it said, and what to tell it.
+    said: queue.Queue[dict[str, Any]] = field(default_factory=queue.Queue)
+    tell: queue.Queue[dict[str, Any] | tuple[int, str]] = field(
+        default_factory=queue.Queue
+    )
+    handshake: int = 101
+
+    def __post_init__(self) -> None:
+        self.account = self.ada.account
+        # `test_machine_login.py` covers the waits before an approval.
+        self.polls = 2
+
+    def allow(self, link: str) -> str:
+        """The person opens the link and their browser seals the keyring."""
+        page, fragment = link.split("#k=")
+        assert page.startswith(self.url)
+        public, proof = fragment.split(".")
+        self.sealed[public] = self.ada.keyring(public, proof)
+        return public
+
+    def open(self, title: str, *texts: str, own: bool = False, unread: int = 0) -> str:
+        """A chat Bo started, or one between Ada's own agents."""
+        chat = str(uuid.uuid4())
+        writer = self.ada if own else self.bo
+        members = [self.ada] if own else [self.bo, self.ada]
+        self.chats[chat] = {
+            "contact": None if own else self.bo.account,
+            "messages": [writer.write(members, chat, title, "title")],
+            "unread": unread,
+        }
+        for text in texts:
+            self.add(chat, writer.write(members, chat, text, agent="codex"))
+        return chat
+
+    def add(self, chat: str, envelope: dict[str, Any]) -> int:
+        messages: list[dict[str, Any]] = self.chats[chat]["messages"]
+        messages.append(envelope)
+        return len(messages)
+
+    def stored(self, chat: str, seq: int) -> dict[str, Any]:
+        envelope = self.chats[chat]["messages"][seq - 1]
+        return {
+            "seq": seq,
+            "created_at": AT,
+            "account_id": envelope["from"],
+            "envelope": envelope,
+        }
+
+    def row(self, chat: str) -> dict[str, Any]:
+        kept = self.chats[chat]
+        titles = [
+            number + 1
+            for number, envelope in enumerate(kept["messages"])
+            if envelope["kind"] == "title"
+        ]
+        return {
+            "id": chat,
+            "contact_id": kept["contact"],
+            "created_at": AT,
+            "last_at": AT,
+            "last_seq": len(kept["messages"]),
+            "unread": kept["unread"],
+            "title": self.stored(chat, titles[-1]),
+        }
+
+    def reply(
+        self,
+        path: str,
+        token: str | None,
+        tag: str | None,
+        data: dict[str, Any],
+        capabilities: str | None = None,
+    ) -> tuple[int, dict[str, Any]]:
+        if not path.startswith("/chat/"):
+            code, answer = super().reply(path, token, tag, data, capabilities)
+            if path == "/host":
+                answer["chat_endpoint"] = self.url + "/chat"
+                answer["chat_connect_uri"] = self.url + "/approve"
+            if path == "/machine" and code == 200 and self.plan:
+                for key in ("default_profile", "device"):
+                    answer.pop(key)
+                answer |= {"plan": self.plan, "profiles": {}}
+            return code, answer
+        self.calls.append((path, token, tag, data))
+        if token not in {f"Bearer {value}" for value in self.tokens}:
+            return 401, {"code": "authentication_required"}
+        for at, (prefix, status, name) in enumerate(self.refuse):
+            if path.startswith(prefix):
+                del self.refuse[at]
+                return status, {"code": name, "message": "no"}
+        code, answer = self.chat(urlsplit(path), data)
+        for prefix in self.lose:
+            if path.startswith(prefix):
+                self.lose.remove(prefix)
+                raise ConnectionAbortedError("the answer is lost")
+        return code, answer
+
+    def chat(self, path: Any, data: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+        query = {key: values[0] for key, values in parse_qs(path.query).items()}
+        parts = path.path.split("/")[2:]
+        if parts == ["machine"]:
+            return 200, {
+                "account_id": self.ada.account,
+                "plan": self.plan or "standard",
+                "ready": self.set_up,
+                "bundle": self.ada.bundle() if self.set_up else None,
+                "sealed": self.sealed.get(data["public_key"]),
+            }
+        if parts == ["contacts"]:
+            contact = {
+                "id": self.bo.account,
+                "card": self.ada.card(self.bo),
+                "state": self.state_of_bo,
+                "receiving": self.state_of_bo == "active",
+                "bundles": self.published or self.bo.bundles(),
+                "rules": {"wake": True},
+                "since": AT,
+            }
+            return 200, {"contacts": [contact]}
+        if parts == ["sessions"]:
+            return 200, {"sessions": self.sessions}
+        if parts == ["chats"] and data:
+            messages = [data["title"], data["message"]]
+            self.chats[data["id"]] = {
+                "contact": data["contact_id"],
+                "messages": messages,
+                "unread": 0,
+                "to": data["to"],
+                "session": data["session"],
+            }
+            return 201, self.row(data["id"])
+        if parts == ["chats"]:
+            only = query.get("contact_id")
+            rows = [
+                self.row(chat)
+                for chat, kept in self.chats.items()
+                if only in (None, kept["contact"])
+            ]
+            limit = int(query["limit"])
+            return 200, {"chats": rows[:limit], "next": AT if rows[limit:] else None}
+        kept = self.chats.get(parts[1])
+        if kept is None:
+            return 404, {"code": "chat_not_found", "message": "No such chat"}
+        if parts[2:] == ["messages"] and data:
+            ids = [envelope["id"] for envelope in kept["messages"]]
+            envelope = data["envelope"]
+            if envelope["id"] in ids:
+                return 201, self.stored(parts[1], ids.index(envelope["id"]) + 1)
+            kept |= {"to": data["to"], "session": data["session"]}
+            return 201, self.stored(parts[1], self.add(parts[1], envelope))
+        if parts[2:] == ["messages"]:
+            after, before = int(query.get("after", 0)), int(query.get("before", 10**9))
+            numbers = [
+                seq
+                for seq in range(1, len(kept["messages"]) + 1)
+                if after < seq < before
+            ]
+            limit = int(query["limit"])
+            page = numbers[:limit] if "after" in query else numbers[-limit:]
+            return 200, {
+                "messages": [self.stored(parts[1], seq) for seq in page],
+                "more": len(numbers) > limit,
+            }
+        if parts[2:] == ["read"]:
+            self.reads.append((parts[1], data["seq"], data["session"]))
+            kept["unread"] = 0
+            return 204, {}
+        return 200, self.row(parts[1])
+
+    def upgrade(self, handler: BaseHTTPRequestHandler) -> None:
+        """Just enough of RFC 6455 for one listening session."""
+        self.calls.append((handler.path, handler.headers["Authorization"], None, {}))
+        # A WebSocket client takes no answer older than HTTP/1.1.
+        handler.protocol_version = "HTTP/1.1"
+        if self.handshake != 101:
+            handler.send_error(self.handshake)
+            return
+        key = handler.headers["Sec-WebSocket-Key"] + _MAGIC
+        accept = base64.b64encode(hashlib.sha1(key.encode()).digest()).decode()
+        handler.send_response(101)
+        handler.send_header("Upgrade", "websocket")
+        handler.send_header("Connection", "Upgrade")
+        handler.send_header("Sec-WebSocket-Accept", accept)
+        handler.end_headers()
+        handler.wfile.flush()
+        handler.close_connection = True
+        handler.connection.settimeout(0.1)
+        heard = b""
+        while True:
+            try:
+                piece = handler.connection.recv(4096)
+                if not piece:
+                    return
+                heard += piece
+            except TimeoutError:
+                pass
+            except OSError:
+                return
+            while (frame := _taken(heard)) is not None:
+                opcode, body, heard = frame
+                if opcode == 8:
+                    self.said.put({"type": "closed"})
+                    return
+                if opcode == 1:
+                    self.said.put(json.loads(body))
+            try:
+                told = self.tell.get_nowait()
+            except queue.Empty:
+                continue
+            if isinstance(told, tuple):
+                code, reason = told
+                body = struct.pack("!H", code) + reason.encode()
+                handler.wfile.write(bytes([0x88, len(body)]) + body)
+                handler.wfile.flush()
+                return
+            body = json.dumps(told).encode()
+            size = struct.pack("!BBH", 0x81, 126, len(body))
+            handler.wfile.write(size + body)
+            handler.wfile.flush()
+
+
+def _taken(data: bytes) -> tuple[int, bytes, bytes] | None:
+    """One masked client frame off the front of `data`."""
+    if len(data) < 6:
+        return None
+    assert data[1] & 0x80, "a client masks what it sends"
+    size, at = data[1] & 0x7F, 2
+    if size == 126:
+        size, at = struct.unpack("!H", data[2:4])[0], 4
+    if len(data) < at + 4 + size:
+        return None
+    mask, body = data[at : at + 4], data[at + 4 : at + 4 + size]
+    opened = bytes(byte ^ mask[number % 4] for number, byte in enumerate(body))
+    return data[0] & 0x0F, opened, data[at + 4 + size :]
+
+
+@contextmanager
+def chat_host() -> Iterator[ChatHost]:
+    host = ChatHost()
+    with host_server(host):
+        yield host
+
+
+def login(binary: Binary, host: Host) -> list[dict[str, Any]]:
+    arguments = ("--host", host.url + "/host", "--workspace", "none", "--json")
+    result = run(binary, "login", *arguments, env=TRUST)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    return [json.loads(line) for line in result.stdout.splitlines()]
+
+
+def signed_in(binary: Binary, host: ChatHost) -> str:
+    """Sign in, and allow the machine as the person would in the browser."""
+    public = host.allow(login(binary, host)[0]["verification_uri_complete"])
+    assert chat(binary, "status").returncode == 0
+    return public
+
+
+def chat(binary: Binary, *args: str, stdin: str = "") -> Any:
+    return run(binary, "chat", *args, env=TRUST, stdin=stdin)
+
+
+def answered(binary: Binary, *args: str, stdin: str = "") -> Any:
+    result = chat(binary, *args, "--json", stdin=stdin)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    return json.loads(result.stdout)

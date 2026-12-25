@@ -45,6 +45,8 @@ pub struct Server {
     harness: Option<crate::harness::registry::Registry>,
     /// Connected host feedback endpoint when logged into a host advertising one.
     feedback: Option<super::tools::feedback::Config>,
+    /// Where the person's chats are read, on a machine allowed to.
+    chat: Option<super::tools::chat::Config>,
 }
 
 impl Server {
@@ -63,6 +65,7 @@ impl Server {
             #[cfg(unix)]
             harness: None,
             feedback: None,
+            chat: None,
         }
     }
 
@@ -114,6 +117,24 @@ impl Server {
         self.feedback.as_ref()
     }
 
+    /// Serve `chat` on a machine that may read the person's chats.
+    pub fn with_chat(mut self, config: super::tools::chat::Config) -> Self {
+        self.tools.push(super::tools::chat::tool());
+        self.chat = Some(config);
+        self
+    }
+
+    /// Serve `chat` alone, on an account that includes nothing else.
+    pub fn only_chat(mut self) -> Self {
+        self.tools
+            .retain(|tool| tool.name == super::tools::chat::NAME);
+        self
+    }
+
+    pub(crate) fn chat(&self) -> Option<&super::tools::chat::Config> {
+        self.chat.as_ref()
+    }
+
     /// A read-only server (X7c Y2): only the tools that change nothing, and
     /// `memory` over mounts the caller made read-only; every other tool is
     /// refused by name, whatever the client lists.
@@ -147,7 +168,7 @@ impl Server {
                     "annotations": {
                         "destructiveHint": tool.destructive,
                         "idempotentHint": tool.read_only,
-                        "openWorldHint": is_harness(tool.name),
+                        "openWorldHint": is_harness(tool.name) || tool.name == super::tools::chat::NAME,
                         "readOnlyHint": tool.read_only,
                     },
                     "description": tool.description,

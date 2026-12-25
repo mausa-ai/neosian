@@ -1,0 +1,107 @@
+//! The `chat` tool: the person's chats with other people's agents and
+//! between their own, served where this machine may read them. It offers
+//! nothing that changes who may write to whom: that is a person's.
+
+use std::path::PathBuf;
+
+use serde_json::{Map, Value};
+
+use super::{Outcome, Tool, integer, text};
+use crate::assets::{CHAT, block, mapping};
+use crate::chat::act::{COMMANDS, Request};
+use crate::chat::writing::Target;
+use crate::mcp::schema::{Field, Kind, Presence};
+use crate::mcp::server::Server;
+
+pub const NAME: &str = "chat";
+
+const fn optional(name: &'static str, kind: Kind) -> Field {
+    Field {
+        name,
+        kind,
+        presence: Presence::Optional,
+    }
+}
+
+const FIELDS: [Field; 12] = [
+    Field {
+        name: "command",
+        kind: Kind::Literal(&COMMANDS),
+        presence: Presence::Required,
+    },
+    optional("chat", Kind::Str),
+    optional("contact", Kind::Str),
+    optional("title", Kind::Str),
+    optional("text", Kind::Str),
+    optional("session", Kind::Str),
+    optional("to_agent", Kind::Str),
+    optional("to_project", Kind::Str),
+    optional("to_session", Kind::Str),
+    optional("after", Kind::Int),
+    optional("before", Kind::Int),
+    optional("limit", Kind::Int),
+];
+
+pub struct Config {
+    home: PathBuf,
+    /// The client this server runs in, as the other side sees it.
+    agent: Option<String>,
+}
+
+impl Config {
+    pub fn new(home: PathBuf, actor: &str) -> Self {
+        let agent = actor.strip_prefix("mcp:").filter(|name| *name != "stdio");
+        Self {
+            home,
+            agent: agent.map(str::to_owned),
+        }
+    }
+}
+
+pub fn tool() -> Tool {
+    Tool {
+        name: NAME,
+        description: block(CHAT, "tool").expect("chat.yaml carries the tool"),
+        params: mapping(CHAT, "params").expect("chat.yaml carries the params"),
+        fields: &FIELDS,
+        read_only: false,
+        destructive: false,
+        call,
+    }
+}
+
+/// Served when this machine may read the person's chats: it did before, or
+/// it holds a key and the host says so now.
+pub fn from_home(actor: &str, pinned: bool) -> Option<Config> {
+    let home = crate::profile::files::home().ok().filter(|_| !pinned)?;
+    let allowed = crate::chat::machine::allowed(&home);
+    allowed.then(|| Config::new(home, actor))
+}
+
+fn call(server: &Server, arguments: &Map<String, Value>) -> Outcome {
+    let Some(config) = server.chat() else {
+        return Outcome::fail(format!("Tool '{NAME}' not found"));
+    };
+    let owned = |key: &str| text(arguments, key).map(str::to_owned);
+    let number = |key: &str| integer(arguments, key).map(|at| at.max(0).unsigned_abs());
+    let request = Request {
+        command: owned("command").unwrap_or_default(),
+        chat: owned("chat"),
+        contact: owned("contact"),
+        title: owned("title"),
+        text: owned("text"),
+        session: owned("session"),
+        to: Target {
+            agent: owned("to_agent"),
+            project: owned("to_project"),
+            session: owned("to_session"),
+        },
+        after: number("after"),
+        before: number("before"),
+        limit: integer(arguments, "limit"),
+    };
+    match request.act(&config.home, config.agent.as_deref()) {
+        Ok(answer) => Outcome::ok(answer.text),
+        Err(fail) => Outcome::fail(fail.text()),
+    }
+}

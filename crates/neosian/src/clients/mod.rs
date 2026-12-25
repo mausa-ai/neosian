@@ -5,6 +5,7 @@ mod agy_hooks;
 mod cache_bridge;
 mod cache_install;
 mod cache_shell;
+pub mod chat_install;
 mod codex_skills;
 pub mod context;
 mod diagnostics;

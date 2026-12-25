@@ -1,8 +1,8 @@
 //! Windows protects the complete credential, including its approved origin,
 //! under the logged-in user's DPAPI key before any bytes reach a file.
-use super::{device::Credential, host::Result, local};
+use super::{host::Result, local};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{path::Path, ptr};
 use windows_sys::Win32::{
     Foundation::LocalFree,
@@ -67,15 +67,15 @@ fn transform(bytes: &[u8], protect: bool) -> Result<Vec<u8>> {
     Ok(value)
 }
 
-pub fn write_secret(home: &Path, file: &str, credential: &Credential) -> Result<()> {
-    let bytes = serde_json::to_vec(credential).map_err(|_| "cannot encode private credential")?;
+pub fn write_secret(home: &Path, file: &str, secret: &impl Serialize) -> Result<()> {
+    let bytes = serde_json::to_vec(secret).map_err(|_| "cannot encode private credential")?;
     let envelope = Protected {
         dpapi_user_v1: STANDARD.encode(transform(&bytes, true)?),
     };
     local::write(home, file, &envelope)
 }
 
-pub fn read_secret(home: &Path, file: &str) -> Result<Option<Credential>> {
+pub fn read_secret<T: DeserializeOwned>(home: &Path, file: &str) -> Result<Option<T>> {
     let Some(envelope) = local::read::<Protected>(home, file)? else {
         return Ok(None);
     };
@@ -89,6 +89,7 @@ pub fn read_secret(home: &Path, file: &str) -> Result<Option<Credential>> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::device::Credential;
     use super::*;
     #[test]
     fn current_user_storage_round_trips_without_plaintext() {
@@ -112,14 +113,14 @@ mod tests {
         );
         std::fs::rename(staged, local::path(&home, local::CREDENTIAL).unwrap()).unwrap();
         assert_eq!(
-            read_secret(&home, local::CREDENTIAL)
+            read_secret::<Credential>(&home, local::CREDENTIAL)
                 .unwrap()
                 .unwrap()
                 .token,
             issued.token
         );
         local::write(&home, local::CREDENTIAL, &issued).unwrap();
-        assert!(read_secret(&home, local::CREDENTIAL).is_err());
+        assert!(read_secret::<Credential>(&home, local::CREDENTIAL).is_err());
         std::fs::remove_dir_all(home).unwrap();
     }
 }

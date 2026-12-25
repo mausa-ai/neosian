@@ -19,6 +19,29 @@ pub struct Settings {
     pub agent: Option<String>,
 }
 
+impl Settings {
+    /// A registration that serves chats alone and opens no store.
+    pub fn chats() -> Self {
+        Self {
+            store: CHATS.map(str::to_owned).to_vec(),
+            mounts: vec![],
+            spool: PathBuf::new(),
+            credentials: vec![],
+            profile: None,
+            schema: None,
+            actor: None,
+            agent: None,
+        }
+    }
+}
+
+const CHATS: [&str; 2] = ["--tools", "chat"];
+
+/// Whether a registered command line serves chats alone.
+pub fn chats(argv: &[String]) -> bool {
+    argv.windows(2).any(|pair| pair == CHATS)
+}
+
 pub fn refusal(error: Refusal) -> String {
     match error {
         Refusal::Usage(s) => s,

@@ -1,12 +1,13 @@
 //! `setup`: wire the selected clients once per machine (§22.6, §30.3).
 
 use super::{
-    cache_install, codex_skills,
+    cache_install, chat_install, codex_skills,
     context::{CLIENTS, Context},
     diagnostics, files, hooks, mcp, naming, owned, receipt, rename, runner, settings, setup_check,
     setup_outcome::{Outcome, Ran},
     targets, write_key,
 };
+use crate::chat::machine;
 use clap::Args;
 use serde_json::{Value, json};
 use std::io::{self, IsTerminal, Write};
@@ -71,6 +72,28 @@ fn applied(mut envelope: Value) -> Value {
     envelope
 }
 
+/// Whether to connect a client to chats alone: on an account that includes
+/// nothing else, unless a store is named or neosian is set up in it already.
+fn chats_only(
+    args: &Setup,
+    client: &str,
+    target: &targets::Target,
+    hook: &targets::Target,
+) -> bool {
+    let named = [&args.root, &args.url, &args.profile];
+    if named
+        .iter()
+        .any(|v| v.as_ref().is_some_and(|v| !v.is_empty()))
+        || !crate::profile::files::home().is_ok_and(|home| machine::messages_only(&home))
+    {
+        return false;
+    }
+    match targets::registered(target) {
+        Some(argv) => settings::chats(&argv),
+        None => owned::direct(client) || hooks::installed(hook).is_none(),
+    }
+}
+
 fn install_pair(args: &Setup, context: &Context, client: &str) -> Value {
     let target = targets::mcp(client, context, &args.level);
     let hook = targets::hooks(client, context, &args.level);
@@ -92,21 +115,33 @@ fn install_pair(args: &Setup, context: &Context, client: &str) -> Value {
                 "hooks": failure.payload(&hook)});
         }
     }
-    let settings = settings::resolve_profile(
-        args.root.as_deref().filter(|v| !v.is_empty()),
-        args.url.as_deref().filter(|v| !v.is_empty()),
-        args.profile.as_deref(),
-        false,
-        context,
-    )
-    .and_then(|mut settings| {
-        if settings.profile.is_none() {
-            settings.mounts = settings::mount_argv(
-                &settings::mounts(&args.level, context).map_err(settings::refusal)?,
-            );
-        }
-        Ok(settings)
-    });
+    let chats = chats_only(args, client, &target, &hook);
+    let resolve = || {
+        settings::resolve_profile(
+            args.root.as_deref().filter(|v| !v.is_empty()),
+            args.url.as_deref().filter(|v| !v.is_empty()),
+            args.profile.as_deref(),
+            false,
+            context,
+        )
+        .and_then(|mut settings| {
+            if settings.profile.is_none() {
+                settings.mounts = settings::mount_argv(
+                    &settings::mounts(&args.level, context).map_err(settings::refusal)?,
+                );
+            }
+            Ok(settings)
+        })
+    };
+    let settings = if chats {
+        Ok(settings::Settings::chats())
+    } else {
+        resolve()
+    };
+    let put_hooks = |settings: &settings::Settings, write: bool| match chats {
+        true => Value::Null,
+        false => applied(hooks::install(&hook, context, settings, write)),
+    };
     let grammar = |message: String| json!({"success": false, "error": message, "hint": null});
     let incompatible = (target.level != args.level).then(|| {
         format!(
@@ -123,7 +158,7 @@ fn install_pair(args: &Setup, context: &Context, client: &str) -> Value {
             "mcp": grammar(incompatible.unwrap_or_else(|| message.clone())), "hooks": grammar(message)});
         }
     };
-    if owned::direct(client) {
+    if owned::direct(client) && !chats {
         let (mcp, hooks) = owned::pair(&target, &hook, context, &settings, args.write);
         let mut row = json!({"client": client, "label": target.label, "mcp": applied(mcp),
             "hooks": hooks.map(applied)});
@@ -133,12 +168,12 @@ fn install_pair(args: &Setup, context: &Context, client: &str) -> Value {
         }
         return row;
     }
-    if client == "codex" && args.level == "user" {
+    if client == "codex" && args.level == "user" && !chats {
         let skills = codex_skills::install(context, &args.codex_skills, false);
         if skills["success"] != true {
             return json!({"client":client,"label":target.label,
                 "mcp":applied(mcp::install(&target, context, &settings, false)),
-                "hooks":applied(hooks::install(&hook, context, &settings, false)),"skills":skills});
+                "hooks":put_hooks(&settings, false),"skills":skills});
         }
     }
     if args.write && ["claude-code", "codex", "muse-code", "cursor", "pi"].contains(&client) {
@@ -146,11 +181,11 @@ fn install_pair(args: &Setup, context: &Context, client: &str) -> Value {
             Some(message) => grammar(message.clone()),
             None => mcp::install(&target, context, &settings, false),
         });
-        let hooks = applied(hooks::install(&hook, context, &settings, false));
-        if mcp["success"] != true || hooks["success"] != true {
+        let hooks = put_hooks(&settings, false);
+        if mcp["success"] != true || (!chats && hooks["success"] != true) {
             return json!({"client": client, "label": target.label, "mcp": mcp, "hooks": hooks});
         }
-        if client == "claude-code" && args.claude_cache == "auto" {
+        if client == "claude-code" && args.claude_cache == "auto" && !chats {
             let cache = cache_install::install(context, &args.level, false);
             if cache["success"] != true {
                 return json!({"client":client,"label":target.label,"mcp":mcp,"hooks":hooks,"cache":cache});
@@ -208,16 +243,21 @@ fn install_pair(args: &Setup, context: &Context, client: &str) -> Value {
             mcp["apply_error"] = json!(e.message);
         }
     }
-    let hooks = applied(hooks::install(&hook, context, &settings, args.write));
+    let hooks = put_hooks(&settings, args.write);
     let mut row = json!({"client": client, "label": target.label, "mcp": mcp, "hooks": hooks});
-    if client == "codex" && args.level == "user" {
+    if client == "codex" && args.level == "user" && !chats {
         let ready = row["mcp"]["success"] == true
             && row["mcp"]["applied"] == true
             && row["hooks"]["success"] == true
             && row["hooks"]["applied"] == true;
         row["skills"] = codex_skills::install(context, &args.codex_skills, args.write && ready);
     }
-    if client == "claude-code" {
+    if client == "claude-code"
+        && crate::profile::files::home().is_ok_and(|home| machine::offered(&home))
+    {
+        row["chat"] = chat_install::install(context, &args.level, args.write);
+    }
+    if client == "claude-code" && !chats {
         row["cache"] = if args.claude_cache == "off" {
             cache_install::disable(context, &args.level, args.write)
         } else {
@@ -345,7 +385,7 @@ pub fn apply(args: &Setup, out: &mut impl Write, err: &mut impl Write) -> io::Re
         .map(|client| install_pair(args, &context, client))
         .collect();
     let failed = rows.iter().any(|row| {
-        ["mcp", "hooks", "cache", "skills"].iter().any(|k| {
+        super::setup_outcome::PARTS.iter().any(|k| {
             !row[k].is_null()
                 && (row[k]["success"] != true || (args.write && row[k]["applied"] != true))
         })

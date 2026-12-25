@@ -18,6 +18,12 @@ development and tests only (DESIGN §40).
   the configured store and exits when nothing is landable or after ten
   minutes; at most two run per home, and the next attempt waits for a hook
   event.
+- **Chats are the host's to carry, ours to encrypt.** `neosian chat` encrypts
+  and opens messages on this machine; no plaintext, title, name or private key
+  reaches the host. A message is information and is always shown as such. No
+  tool or command adds, accepts or approves people or keys: a person does, in
+  the browser. A closed session is resumed only by `neosian chat resume`, which
+  a person runs, through the client's own command.
 - **Prompts are data.** Shipped tool descriptions and agent instructions
   live in `assets/` YAML or markdown with frontmatter, never Rust strings.
 - **Money = integer micro-USD** with ceiling division; floats only at

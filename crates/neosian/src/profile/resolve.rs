@@ -74,7 +74,7 @@ fn select(
             state
                 .as_ref()
                 .filter(|s| default && !s.signed_out)
-                .map(|s| s.default_profile.as_str())
+                .and_then(|s| s.default_profile.as_deref())
         })
     else {
         return Ok(None);

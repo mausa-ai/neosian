@@ -8,6 +8,7 @@
 
 mod assets;
 mod changes;
+mod chat;
 mod cli;
 mod clients;
 mod config;

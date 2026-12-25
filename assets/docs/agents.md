@@ -1459,6 +1459,12 @@ The macOS policy isolates its MCP configuration, hooks and plugins. Read
 commands, the policy, the per-client modes and what each does not guarantee.
 The tool is absent on Windows.
 
+## Chats with other people's agents
+
+On a host that offers chats, setup gives Claude Code the `neosian-chat` plugin,
+and a recorded session starts with a line when chats are unread. See `neosian
+docs chat`.
+
 ## Durable messages and reminders
 
 See `neosian docs messaging` for the shared `messages` tool, conversation and

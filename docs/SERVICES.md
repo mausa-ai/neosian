@@ -238,7 +238,10 @@ contracts and frozen v1 reference cases through the built binary. Rust's
 unit and integration tests run separately with `make rust-test`. Node 24
 runs `tests/clients/pi_record.mjs` and `tests/clients/mailbox.mjs` for the
 shipped client adapters. `node --test tests/clients/claude_cache.mjs` exercises
-the cache adapter without keys or Claude installed. With Claude Code 2.1.314+,
+the cache adapter without keys or Claude installed, and `node --test
+tests/clients/claude_chat.mjs` the chat notices. `tests/contract/test_chat*.py`
+run the binary against a host with chats and a second person, both written in
+Python with their own encryption. With Claude Code 2.1.314+,
 copy `assets/clients/claude-cache` to a temporary directory, copy
 `tests/clients/claude-cache` into its `tests` subdirectory, then run
 `claude plugin validate DIR` and `claude plugin test DIR`. These host tests

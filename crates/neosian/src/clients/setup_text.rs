@@ -139,8 +139,10 @@ pub fn full(outcome: &Outcome, out: &mut impl Write, err: &mut impl Write) -> io
                 text(&row["profile_support"], "capture")
             )?;
         }
-        for kind in ["mcp", "hooks"] {
-            writeln!(out, "{}", line(kind, &row[kind], write))?;
+        for kind in ["mcp", "hooks", "chat"] {
+            if kind == "mcp" || !row[kind].is_null() {
+                writeln!(out, "{}", line(kind, &row[kind], write))?;
+            }
         }
         if let Some(skills) = row.get("skills") {
             writeln!(out, "{}", line("skills", skills, write))?;

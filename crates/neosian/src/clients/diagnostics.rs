@@ -41,6 +41,9 @@ fn flag<'a>(argv: &'a [String], name: &str) -> Option<&'a str> {
 }
 
 pub fn storage(argv: &[String], context: &Context) -> Value {
+    if settings::chats(argv) {
+        return json!({"kind":"chats","ready":true,"access":"not_checked"});
+    }
     let mut report = selection(
         flag(argv, "--root"),
         flag(argv, "--url"),

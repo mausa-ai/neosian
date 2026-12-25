@@ -51,6 +51,16 @@ webpki-roots = "1"
 uuid = { version = "1.28", features = ["v4"] }
 # R2 slice C: synchronous HTTP and verified TLS, with no client runtime.
 ureq = { version = "3.4", default-features = false, features = ["rustls", "json"] }
+# Chats (DESIGN §40.58): HPKE, X25519, Ed25519, AES-256-GCM and HKDF from the
+# RustCrypto and dalek crates, held to shared vectors. `tungstenite` listens
+# over the same rustls connection every other request uses.
+hpke = { version = "0.15.3", default-features = false, features = ["alloc", "x25519", "aes", "getrandom"] }
+x25519-dalek = { version = "3", default-features = false }
+ed25519-dalek = { version = "3", default-features = false }
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
+hkdf = { version = "0.13", default-features = false }
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+getrandom = "0.4.4"
 
 # Current-user DPAPI for interactive Windows machine credentials. The binding
 # is already in the locked dependency tree for the shipped Windows binary.

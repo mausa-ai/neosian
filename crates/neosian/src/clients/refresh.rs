@@ -4,7 +4,7 @@
 //! while writing restores what this run wrote for that client.
 
 use super::{
-    cache_install, codex_skills,
+    cache_install, chat_install, codex_skills,
     context::{CLIENTS, Context},
     hooks, refresh_hooks, refresh_owned,
     refresh_parts::{self, Change, Part},
@@ -43,7 +43,8 @@ fn plan(client: &str, context: &Context) -> Vec<Part> {
         parts.extend(refresh_owned::skills(context, executable.is_some()));
     }
     if client == "claude-code" {
-        parts.extend(refresh_owned::cache(context, executable));
+        parts.extend(refresh_owned::cache(context, executable.clone()));
+        parts.extend(refresh_owned::chat(context, executable));
     }
     parts
 }
@@ -55,6 +56,7 @@ fn touched(parts: &[Part], context: &Context) -> BTreeSet<PathBuf> {
         match part.change {
             Some(Change::Skills) => paths.extend(codex_skills::owned(context)),
             Some(Change::Cache(_)) => paths.extend(cache_install::owned(context, "user")),
+            Some(Change::Chat(_)) => paths.extend(chat_install::owned(context, "user")),
             _ => {}
         }
     }

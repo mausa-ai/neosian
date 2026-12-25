@@ -298,7 +298,7 @@ fn selection_wires_feedback_only_for_unpinned_logged_in_remote_profiles() {
     );
     let state: State = toml::from_str(&state_toml).unwrap();
     local::write(scratch.path(), local::STATE, &state).unwrap();
-    let cred = serde_json::from_value(json!({
+    let cred: crate::login::device::Credential = serde_json::from_value(json!({
         "credential_format": 1,
         "host": "https://cloud.neosian.com/api/v1/machine/host",
         "revocation_endpoint": "https://cloud.neosian.com/logout",

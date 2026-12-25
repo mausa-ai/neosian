@@ -1,0 +1,110 @@
+//! The host's chat routes, over the machine's credential.
+
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+use super::words::{fill, refusal, say};
+use crate::login::host;
+
+/// Why something was not done. Its text is for an agent or a person.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Fail {
+    /// The request never got an answer: it may or may not have been applied.
+    Unreachable,
+    /// The host answered no, with its code.
+    Refused {
+        status: u16,
+        code: String,
+    },
+    Said(String),
+}
+
+pub type Result<T> = std::result::Result<T, Fail>;
+
+impl Fail {
+    pub fn said(key: &str) -> Self {
+        Self::Said(say(key))
+    }
+
+    pub fn code(&self) -> &str {
+        match self {
+            Self::Refused { code, .. } => code,
+            _ => "",
+        }
+    }
+
+    pub fn text(&self) -> String {
+        match self {
+            Self::Unreachable => say("unreachable"),
+            Self::Said(text) => text.clone(),
+            Self::Refused { status: 401, .. } => say("needs_login"),
+            Self::Refused { status, code } => refusal(code).unwrap_or_else(|| {
+                let status = status.to_string();
+                fill("refused", &[("status", &status), ("code", code)])
+            }),
+        }
+    }
+}
+
+pub struct Host {
+    agent: ureq::Agent,
+    pub endpoint: String,
+    pub token: String,
+}
+
+#[derive(Deserialize)]
+struct Problem {
+    #[serde(default)]
+    code: String,
+}
+
+impl Host {
+    pub fn new(endpoint: &str, token: String, seconds: u64) -> Result<Self> {
+        Ok(Self {
+            agent: host::agent(seconds).map_err(Fail::Said)?,
+            endpoint: endpoint.trim_end_matches('/').into(),
+            token,
+        })
+    }
+
+    pub fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
+        let request = self
+            .agent
+            .get(format!("{}/{path}", self.endpoint))
+            .header("Authorization", format!("Bearer {}", self.token));
+        Self::answer(request.call())
+    }
+
+    pub fn post<T: DeserializeOwned>(&self, path: &str, body: &Value) -> Result<T> {
+        let request = self
+            .agent
+            .post(format!("{}/{path}", self.endpoint))
+            .header("Authorization", format!("Bearer {}", self.token));
+        Self::answer(request.send_json(body))
+    }
+
+    fn answer<T: DeserializeOwned>(
+        answered: std::result::Result<host::Response, ureq::Error>,
+    ) -> Result<T> {
+        let mut response = answered.map_err(|_| Fail::Unreachable)?;
+        let status = response.status();
+        if status == 204 {
+            return serde_json::from_value(Value::Null).map_err(|_| Fail::Unreachable);
+        }
+        if status.is_success() {
+            return host::body(&mut response).map_err(|_| Fail::Unreachable);
+        }
+        let problem = host::body::<Problem>(&mut response).ok();
+        let code = problem.map(|problem| problem.code).unwrap_or_default();
+        Err(Fail::Refused {
+            status: status.as_u16(),
+            // Shown to agents, so only what a code can be.
+            code: code
+                .chars()
+                .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '_')
+                .take(64)
+                .collect(),
+        })
+    }
+}

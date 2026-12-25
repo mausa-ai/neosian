@@ -4,9 +4,9 @@ mod apply;
 mod conditional;
 mod connect;
 pub use connect::refresh_if_due;
-mod device;
+pub(crate) mod device;
 pub(crate) mod directories;
-mod host;
+pub(crate) mod host;
 pub(crate) mod import;
 pub(crate) mod local;
 mod output;
@@ -14,7 +14,7 @@ mod project;
 mod redo;
 mod retire;
 mod steps;
-mod terminal;
+pub(crate) mod terminal;
 mod unblock;
 #[cfg(windows)]
 mod windows;
@@ -24,6 +24,8 @@ mod windows_acl;
 use crate::profile::files;
 use clap::Args;
 use host::Result;
+/// What a change to the private login folder answers.
+pub(crate) type Done = Result<()>;
 use output::{Style, View};
 use serde_json::{Value, json};
 use std::{
@@ -169,6 +171,18 @@ fn failure(
     Ok(1)
 }
 
+/// Read the host's discovery document again, for a login older than what the
+/// host offers now. The host and the origin of every endpoint stay the same.
+pub(crate) fn rediscover(home: &std::path::Path) -> Result<()> {
+    let _op = local::lock(home)?;
+    let mut state = local::state(home)?.ok_or("no managed login in this home")?;
+    if state.discovery.chat_endpoint.is_some() {
+        return Ok(());
+    }
+    state.discovery = host::Discovery::get(&host::agent(15)?, &state.host)?;
+    local::write(home, local::STATE, &state)
+}
+
 fn disconnect(args: &Logout, err: &mut impl Write) -> Result<Value> {
     let home = files::home()?;
     let _op = local::lock(&home)?;
@@ -221,6 +235,7 @@ fn disconnect(args: &Logout, err: &mut impl Write) -> Result<Value> {
     s.signed_out = true;
     local::write(&home, local::STATE, &s)?;
     local::remove(&home, local::CREDENTIAL)?;
+    crate::chat::machine::forget(&home)?;
     if args.forget {
         apply::forget(&home, &s)?;
         writeln!(

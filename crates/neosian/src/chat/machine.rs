@@ -1,0 +1,216 @@
+//! This machine's own key, and whether the person lets it read their chats.
+//!
+//! The key is made for one credential and kept beside it. The page the person
+//! approves it on gets the public half and a proof after `#`, a part no
+//! browser sends to a server; the keyring that comes back carries that proof.
+
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use super::crypto::{self, b64, random};
+use super::host::{Fail, Host, Result};
+use super::keys::{Holder, Keyring};
+use crate::login::local::{self, State};
+
+const FILE: &str = "chat.toml";
+
+#[derive(Deserialize, Serialize)]
+struct Stored {
+    chat_format: u32,
+    /// The credential this key was made for; another one gets its own.
+    credential: String,
+    secret: String,
+    /// Whether this machine has opened the person's keyring.
+    #[serde(default)]
+    opened: bool,
+}
+
+/// A key not yet stored: made before a sign-in, kept once it succeeded.
+pub struct NewKey {
+    secret: crypto::Key,
+    holder: Holder,
+}
+
+impl NewKey {
+    pub fn make() -> Self {
+        let secret = random();
+        Self {
+            secret,
+            holder: Holder::of(&secret),
+        }
+    }
+
+    pub fn fragment(&self) -> String {
+        fragment(&self.holder)
+    }
+
+    /// Keep it for the login just installed under `home`.
+    pub fn keep(&self, home: &Path, state: &State) -> crate::login::Done {
+        let stored = Stored {
+            chat_format: 1,
+            credential: state.credential_digest.clone(),
+            secret: b64(&self.secret),
+            opened: false,
+        };
+        local::write_secret(home, FILE, &stored)
+    }
+}
+
+fn fragment(holder: &Holder) -> String {
+    format!("#k={}.{}", holder.public, holder.proof)
+}
+
+fn stored(home: &Path, state: &State) -> Result<Option<(Stored, Holder)>> {
+    let Some(found) = local::read_secret::<Stored>(home, FILE).map_err(Fail::Said)? else {
+        return Ok(None);
+    };
+    if found.chat_format != 1 || found.credential != state.credential_digest {
+        return Ok(None);
+    }
+    let secret = crypto::key(&found.secret).map_err(|_| Fail::said("needs_connect"))?;
+    let holder = Holder::of(&secret);
+    Ok(Some((found, holder)))
+}
+
+/// Forget the key: at logout, or when another account signs in.
+pub fn forget(home: &Path) -> crate::login::Done {
+    local::remove(home, FILE)
+}
+
+#[derive(Deserialize)]
+struct Registered {
+    account_id: String,
+    ready: bool,
+    sealed: Option<String>,
+}
+
+/// Where this machine stands with the person's chats.
+pub enum Standing {
+    Open(Keyring),
+    /// Nobody allowed it yet: the page to open, with this machine's key.
+    Waiting(String),
+    /// The person has not set messages up.
+    NotSetUp,
+}
+
+pub struct Machine {
+    pub state: State,
+    pub host: Host,
+}
+
+/// The signed-in machine and its host's chat routes.
+pub fn signed_in(home: &Path, seconds: u64) -> Result<Machine> {
+    let state = local::state(home)
+        .map_err(Fail::Said)?
+        .ok_or_else(|| Fail::said("needs_login"))?;
+    let token = state.token(home).map_err(|_| Fail::said("needs_login"))?;
+    let endpoint = state
+        .discovery
+        .chat_endpoint
+        .as_deref()
+        .ok_or_else(|| Fail::said("needs_host"))?;
+    let host = Host::new(endpoint, token, seconds)?;
+    Ok(Machine { state, host })
+}
+
+/// Whether this machine has a key for the host it is signed in to, and has
+/// opened the person's keyring with it. Asks nobody.
+fn known(home: &Path) -> Option<bool> {
+    let state = local::state(home).ok().flatten()?;
+    let offered = !state.signed_out && state.discovery.chat_endpoint.is_some();
+    let (found, _) = stored(home, &state).ok().flatten().filter(|_| offered)?;
+    Some(found.opened)
+}
+
+pub fn opened(home: &Path) -> bool {
+    known(home) == Some(true)
+}
+
+/// Whether this machine may read the person's chats: it did before, or it
+/// has a key and the host holds a copy sealed to it now.
+pub fn allowed(home: &Path) -> bool {
+    match known(home) {
+        Some(false) => signed_in(home, 3).is_ok_and(|machine| machine.keyring(home).is_ok()),
+        found => found == Some(true),
+    }
+}
+
+/// Whether the signed-in host offers chats.
+pub fn offered(home: &Path) -> bool {
+    let state = local::state(home).ok().flatten();
+    state.is_some_and(|state| !state.signed_out && state.discovery.chat_endpoint.is_some())
+}
+
+/// Whether the signed-in account includes messages and no workspaces.
+pub fn messages_only(home: &Path) -> bool {
+    let state = local::state(home).ok().flatten();
+    state.is_some_and(|state| !state.signed_out && state.default_profile.is_none())
+}
+
+/// After a sign-in: keep the key its link carried and register it, so the
+/// person's browser and this machine find each other in either order. The
+/// answer says what is left to do; none when the host has no chats.
+pub fn settle(home: &Path, key: Option<&NewKey>) -> Option<&'static str> {
+    let Some(key) = key else {
+        let _ = forget(home);
+        return None;
+    };
+    let kept = local::state(home).and_then(|state| match state {
+        Some(state) => key.keep(home, &state),
+        None => Err(String::new()),
+    });
+    let standing = || signed_in(home, 15)?.standing(home, false);
+    Some(match kept.map_err(Fail::Said).and_then(|()| standing()) {
+        Ok(Standing::Open(_)) => "ready",
+        Ok(Standing::Waiting(_)) => "waiting",
+        Ok(Standing::NotSetUp) => "setup",
+        Err(_) => "unknown",
+    })
+}
+
+impl Machine {
+    /// Register this machine's key, making one when `make` allows it, and
+    /// open the keyring the person sealed to it.
+    pub fn standing(&self, home: &Path, make: bool) -> Result<Standing> {
+        let (mut found, holder) = match stored(home, &self.state)? {
+            Some(found) => found,
+            None if make => {
+                NewKey::make().keep(home, &self.state).map_err(Fail::Said)?;
+                stored(home, &self.state)?.ok_or_else(|| Fail::said("needs_connect"))?
+            }
+            None => return Err(Fail::said("needs_connect")),
+        };
+        let answer: Registered = self
+            .host
+            .post("machine", &json!({"public_key": holder.public}))?;
+        if answer.account_id != self.state.account.id {
+            return Err(Fail::said("needs_login"));
+        }
+        let Some(sealed) = answer.sealed else {
+            if !answer.ready {
+                return Ok(Standing::NotSetUp);
+            }
+            let page = self.state.discovery.chat_connect_uri.as_deref();
+            let page = page.ok_or_else(|| Fail::said("needs_host"))?;
+            return Ok(Standing::Waiting(format!("{page}{}", fragment(&holder))));
+        };
+        // A keyring without this machine's proof was not sealed by the person.
+        let keyring = Keyring::open(&answer.account_id, &holder, &sealed)
+            .map_err(|_| Fail::said("needs_connect"))?;
+        if !found.opened {
+            found.opened = true;
+            local::write_secret(home, FILE, &found).map_err(Fail::Said)?;
+        }
+        Ok(Standing::Open(keyring))
+    }
+
+    pub fn keyring(&self, home: &Path) -> Result<Keyring> {
+        match self.standing(home, false)? {
+            Standing::Open(keyring) => Ok(keyring),
+            Standing::Waiting(_) => Err(Fail::said("needs_connect")),
+            Standing::NotSetUp => Err(Fail::said("needs_setup")),
+        }
+    }
+}

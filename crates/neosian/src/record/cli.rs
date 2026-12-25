@@ -239,7 +239,9 @@ pub fn run(args: &Record, out: &mut impl Write, err: &mut impl Write) -> io::Res
         err,
     );
     let startup = super::landing::startup::direct(&payload, &settings);
-    let reserve = startup.as_ref().map_or(0, |startup| startup.reserve());
+    let unread = crate::chat::unread::line(&payload);
+    let reserve = startup.as_ref().map_or(0, |startup| startup.reserve())
+        + crate::chat::unread::room(unread.as_ref());
     match record_payload(&settings, (&payload, args.watched.is_some()), reserve, err) {
         Ok(mut envelope) => {
             if let Some(native) = native_context {
@@ -248,6 +250,7 @@ pub fn run(args: &Record, out: &mut impl Write, err: &mut impl Write) -> io::Res
                     None => native,
                 });
             }
+            crate::chat::unread::join(&mut envelope.context, unread);
             super::landing::startup::answer(startup, &mut envelope, &settings.agent, json, out)
                 .map(|()| 0)
         }

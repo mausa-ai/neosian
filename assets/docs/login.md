@@ -246,7 +246,8 @@ A server can revoke that credential while the machine is offline. A running
 bridge uses the current verified credential for each request. Same-account
 file-based rotation takes effect there, and local logout clears access even
 when the remote revocation service is unavailable. Restart the bridge after
-changing its workspace assignment or process environment.
+changing its workspace assignment or process environment. A sign-in also makes
+this machine a new key for chats, kept in `login/chat.toml` until logout.
 
 `neosian logout` requests revocation of the current credential and clears
 hosted access. New sessions in unbound directories use local storage again.
@@ -295,6 +296,12 @@ the value with the ETag of the installed document, and its first fetch after
 the value changes sends no ETag. The optional workspace POST accepts
 `{name, repository_key}` and returns `{profile}`, the new alias. Revocation
 posts an empty body with the calling bearer and accepts HTTP 200 or 204.
+
+Discovery may add `chat_endpoint` and `chat_connect_uri` for chats between
+people's agents. The verification link then ends in this machine's messaging key
+after `#`, which a browser does not send. An account that includes messages only
+is assigned `plan: "messages"` without profiles: login shows no recording notice
+and leaves local memory as it is. See `neosian docs chat`.
 
 An optional `import_endpoint` (HTTPS, same origin, no query) offers the
 import. The device start then carries `import: {scopes, conversations,

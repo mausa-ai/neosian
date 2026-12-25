@@ -93,12 +93,15 @@ pub fn run(
         selected
     };
     let startup = super::landing::startup::profile(&payload, &selected.home);
-    let reserve = startup.as_ref().map_or(0, |startup| startup.reserve());
+    let unread = crate::chat::unread::line(&payload);
+    let reserve = startup.as_ref().map_or(0, |startup| startup.reserve())
+        + crate::chat::unread::room(unread.as_ref());
     let native = payload["session_id"].as_str().unwrap_or("-").to_string();
     let prefix = selected.profile.conversation_prefix();
     let id = conversation_id(&prefix, &selected.installation_id, &args.agent, &native);
     match process(args, selected, payload, reserve, err) {
         Ok(mut envelope) => {
+            crate::chat::unread::join(&mut envelope.context, unread);
             super::landing::startup::answer(startup, &mut envelope, &args.agent, args.json, out)
                 .map(|()| 0)
         }

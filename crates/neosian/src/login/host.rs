@@ -83,6 +83,12 @@ pub struct Discovery {
     /// Where logged-in agents may submit product feedback; absent when disabled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feedback_endpoint: Option<String>,
+    /// Where chats between people's agents live; absent when the host has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_endpoint: Option<String>,
+    /// Where a person lets a machine read their chats.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chat_connect_uri: Option<String>,
     pub scopes: Vec<String>,
 }
 
@@ -121,6 +127,8 @@ impl Discovery {
             &self.workspaces_endpoint,
             &self.import_endpoint,
             &self.feedback_endpoint,
+            &self.chat_endpoint,
+            &self.chat_connect_uri,
         ]
         .into_iter()
         .flatten()
@@ -149,7 +157,12 @@ pub struct Machine {
     pub state_url: String,
     #[serde(default)]
     pub feedback_endpoint: Option<String>,
-    pub default_profile: String,
+    /// `messages` for an account that includes messages and nothing else: it
+    /// has no profiles, and this machine's memory stays as it is.
+    #[serde(default)]
+    pub plan: Option<String>,
+    #[serde(default)]
+    pub default_profile: Option<String>,
     #[serde(default = "default_refresh")]
     pub refresh_after_seconds: u64,
     #[serde(default)]
@@ -162,6 +175,18 @@ pub struct Machine {
 }
 fn default_refresh() -> u64 {
     3600
+}
+
+impl Machine {
+    /// An assignment names its default among its profiles, except where the
+    /// plan holds none at all.
+    fn assigned(&self) -> bool {
+        match (&self.default_profile, self.plan.as_deref()) {
+            (Some(name), None) => self.profiles.contains_key(name),
+            (None, Some("messages")) => self.profiles.is_empty(),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -213,7 +238,7 @@ pub fn fetch(
             .as_ref()
             .is_some_and(|d| !display(&d.id, 128) || !display(&d.name, 128))
         || !display(&doc.account.email, 320)
-        || !doc.profiles.contains_key(&doc.default_profile)
+        || !doc.assigned()
         || doc.profiles.len() > 256
         || doc
             .repositories

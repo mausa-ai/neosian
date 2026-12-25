@@ -42,6 +42,8 @@ fn signed_in(home: &Path, digest: &str) {
             workspaces_endpoint: None,
             import_endpoint: Some(url("import-sessions")),
             feedback_endpoint: None,
+            chat_endpoint: None,
+            chat_connect_uri: None,
             scopes: vec!["state:read".into()],
         },
         account: Account {
@@ -51,7 +53,7 @@ fn signed_in(home: &Path, digest: &str) {
         device: None,
         state_url: url("state"),
         feedback_endpoint: None,
-        default_profile: "personal".into(),
+        default_profile: Some("personal".into()),
         managed: ["personal".to_string()].into(),
         installed: Default::default(),
         projects: vec![],

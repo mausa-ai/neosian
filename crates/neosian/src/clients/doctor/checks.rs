@@ -118,8 +118,10 @@ pub(super) fn agents(context: &Context) -> Check {
             continue;
         }
         installed += 1;
+        // An account with messages only records nothing, so it has no hooks.
+        let chats_only = row["registrations"]["mcp"]["storage"]["kind"] == "chats";
         let ok = row["mcp_registered"] == true
-            && row["hooks_present"] == true
+            && (row["hooks_present"] == true || chats_only)
             && row["interpreter_resolves"] != false
             && !row["two_servers"].as_array().is_some_and(|a| !a.is_empty())
             && !row["hook_files"].as_array().is_some_and(|a| a.len() >= 2);

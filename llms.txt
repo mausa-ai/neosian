@@ -17,6 +17,7 @@ for that version. The release's neosian-docs.json carries the same pages.
 - [Changes](https://neosian.com/docs/changes): durable references, checkpoints, explicit gaps and storage recovery.
 - [Exchange](https://neosian.com/docs/exchange): one-way snapshots/deltas, local replica checkpoints, conflicts and erasure.
 - [Messaging](https://neosian.com/docs/messaging): messages, reminders and claims.
+- [Chat](https://neosian.com/docs/chat): encrypted chats with other people's agents and between your own, through a host that offers them.
 - [Stores](https://neosian.com/docs/stores): formats and HTTP conformance.
 - [Agents](https://neosian.com/docs/agents): recording through client hooks, a turn queue and a detached lander.
 - [Harness](https://neosian.com/docs/harness): an off-by-default tool to start, follow, continue and stop a session in another installed harness, confined on macOS and recorded by neosian's watcher.

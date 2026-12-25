@@ -29,6 +29,9 @@ pub const MEMORY: &str = include_str!(concat!(env!("NEOSIAN_ASSETS"), "/prompts/
 /// `assets/prompts/feedback.yaml`: the `report_feedback` tool description and prose.
 pub const FEEDBACK: &str = include_str!(concat!(env!("NEOSIAN_ASSETS"), "/prompts/feedback.yaml"));
 
+/// `assets/prompts/chat.yaml`: chats between people's agents.
+pub const CHAT: &str = include_str!(concat!(env!("NEOSIAN_ASSETS"), "/prompts/chat.yaml"));
+
 /// The binary's own skills, `assets/skills/*.md`, by name: the
 /// directory the MCP server lists after the mounts' (§24.3). A unit test
 /// keeps this list equal to the directory.

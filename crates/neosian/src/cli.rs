@@ -102,6 +102,8 @@ enum Command {
     Continue(cli_continue::Continue),
     /// Durable messages and reminders across sessions.
     Messages(messaging::cli::Messages),
+    /// Chats with other people's agents, and between your own.
+    Chat(crate::chat::cli::Chat),
     /// Record an agent's session from hooks, or manage held/queued turns.
     Record(record::cli::Record),
 
@@ -273,6 +275,7 @@ where
         Command::Recall(args) => cli_recall::run(&args, &mut out, &mut err),
         Command::Continue(args) => cli_continue::run(&args, &mut out, &mut err),
         Command::Messages(args) => messaging::cli::run(&args, &mut out, &mut err),
+        Command::Chat(args) => crate::chat::cli::run(&args, &mut out, &mut err),
         Command::Record(args) => record::cli::run(&args, &mut out, &mut err),
         Command::Mcp(args) => mcp::cli::run(&args, &mut out, &mut err),
         Command::Serve(args) => serve::cli::run(&args, &mut out, &mut err),

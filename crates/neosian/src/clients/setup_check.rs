@@ -34,7 +34,11 @@ pub fn run(
         let registrations = &client["registrations"];
         for kind in ["mcp", "hooks"] {
             let registration = &registrations[kind];
-            let problem = if registration.is_null() {
+            // Chats alone need no hooks and no store.
+            let chats = registrations["mcp"]["storage"]["kind"] == "chats";
+            let problem = if chats && kind == "hooks" && registration.is_null() {
+                None
+            } else if registration.is_null() {
                 Some("registration is missing or unreadable")
             } else if registration["executable"]["resolved"].is_null() {
                 Some("executable does not resolve in this shell")
@@ -42,7 +46,7 @@ pub fn run(
                 Some("executable differs from the selected binary")
             } else if registration["storage"]["ready"] != true {
                 Some("storage configuration is incomplete")
-            } else if check_selection && registration["storage"] != storage {
+            } else if check_selection && !chats && registration["storage"] != storage {
                 Some("storage differs from the requested selection")
             } else {
                 None

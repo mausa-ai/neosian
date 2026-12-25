@@ -1,6 +1,7 @@
 use super::host::{self, Discovery, Result};
 use super::output::{View, host as shown, say};
 use super::terminal::clean;
+use crate::chat::machine::NewKey;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -44,7 +45,7 @@ pub fn token_ok(token: &str) -> bool {
     !token.is_empty() && token.len() <= 8192 && token.bytes().all(|b| b.is_ascii_graphic())
 }
 
-fn open_browser(url: &str) {
+pub(crate) fn open_browser(url: &str) {
     if !std::io::stdin().is_terminal() || std::env::var_os("SSH_CONNECTION").is_some() {
         return;
     }
@@ -142,7 +143,7 @@ pub fn authorize(
     host: &str,
     doc: &Discovery,
     json_output: bool,
-    intent: Option<Value>,
+    (intent, chat): (Option<Value>, Option<&NewKey>),
     out: &mut impl Write,
     ui: &mut View<impl Write>,
 ) -> Result<Credential> {
@@ -158,7 +159,7 @@ pub fn authorize(
     }
     let mut response = host::post(agent, &doc.device_authorization_endpoint, start)?;
     host::status(&response, &[201, 200])?;
-    let grant: Started = host::body(&mut response)?;
+    let mut grant: Started = host::body(&mut response)?;
     host::endpoint(host, &grant.verification_uri, true)?;
     host::endpoint(host, &grant.verification_uri_complete, true)?;
     if !(1..=3600).contains(&grant.expires_in)
@@ -167,6 +168,10 @@ pub fn authorize(
         || !token_ok(&grant.device_code)
     {
         return Err("invalid device authorization response".into());
+    }
+    if let Some(key) = chat {
+        // This machine's messaging key, which the browser keeps to itself.
+        grant.verification_uri_complete.push_str(&key.fragment());
     }
     let code = say("approve_code");
     ui.step(&say("step_approve"))

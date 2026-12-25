@@ -1,0 +1,8 @@
+{
+  "name": "neosian-chat",
+  "version": "1.0.0",
+  "description": "Tell an open Claude Code session when a neosian chat message arrives for it: who wrote and where, never the text.",
+  "author": { "name": "Mausa" },
+  "homepage": "https://neosian.com/docs/chat",
+  "license": "Apache-2.0"
+}

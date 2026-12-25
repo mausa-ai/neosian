@@ -10,6 +10,7 @@ use super::{
     project, steps,
 };
 use crate::{
+    chat::machine::{self, NewKey},
     profile::{
         files::{self, Project},
         model::CaptureMode,
@@ -46,6 +47,7 @@ impl Session<'_> {
     }
     fn credential(
         &self,
+        chat: Option<&NewKey>,
         out: &mut impl Write,
         ui: &mut View<impl Write>,
     ) -> Result<(String, Source, Option<Credential>)> {
@@ -69,7 +71,7 @@ impl Session<'_> {
             self.url,
             &self.discovery,
             self.args.json,
-            self.intent.clone(),
+            (self.intent.clone(), chat),
             out,
             ui,
         )?;
@@ -103,7 +105,7 @@ impl Session<'_> {
         bearer: &str,
         ui: &mut View<impl Write>,
     ) -> Result<Option<Project>> {
-        if self.args.refresh && self.args.workspace.is_none() {
+        if self.args.refresh && self.args.workspace.is_none() || doc.profiles.is_empty() {
             return Ok(None);
         }
         let create = self.discovery.workspaces_endpoint.as_deref();
@@ -182,6 +184,8 @@ impl Session<'_> {
             || notice.len() > 8192
             || notice.chars().any(|c| c.is_control() && c != '\n')
             || unseen
+            // Nothing to record: the notice is shown when that changes.
+            || doc.profiles.is_empty()
         {
             notice.clear();
         }
@@ -189,7 +193,7 @@ impl Session<'_> {
         let needs_records = permitted && shared_tools;
         let records = needs_records && host::records(&self.agent, &doc.state_url, token)?;
         let recording = apply::capture(&mut doc.profiles, permitted, records)?;
-        if !self.automatic {
+        if !self.automatic && !doc.profiles.is_empty() {
             steps::notice(ui, &self.discovery.name, &notice)
                 .map_err(|_| "cannot display capture notice")?;
         }
@@ -241,6 +245,10 @@ impl Session<'_> {
         let mut report = json!({"event":if args.refresh {"refreshed"} else {"connected"},"updated":true,
             "account":state.account,"device":state.device,"default_profile":state.default_profile,
             "managed":state.managed,"removed":removed,"project":project,"capture":if recording {"per_profile"} else {"off"}});
+        // Absent for an account with workspaces, whose lines stay as they were.
+        if let Some(plan) = &doc.plan {
+            report["plan"] = json!(plan);
+        }
         let old_unavailable = apply::install(
             self.home,
             self.prior,
@@ -353,7 +361,9 @@ pub(super) fn run(
         intent: offer.as_ref().map(Offer::intent),
         finishing,
     };
-    let (token, source, mut issued) = session.credential(out, ui)?;
+    let chat = session.discovery.chat_endpoint.as_ref();
+    let chat = chat.map(|_| NewKey::make());
+    let (token, source, mut issued) = session.credential(chat.as_ref(), out, ui)?;
     let mut installed = session.install(&token, source, &mut issued, ui);
     let unused = if installed.is_err() && !local::path(&home, local::JOURNAL)?.exists() {
         issued.as_ref()
@@ -377,13 +387,19 @@ pub(super) fn run(
         if !automatic {
             super::retire::drain(&home, |w| ui.mark(Mark::Warn, w))?;
         }
+        let settled = issued
+            .as_ref()
+            .map(|_| machine::settle(&home, chat.as_ref()));
+        if let Some(standing) = settled.flatten() {
+            report["messages"] = json!(standing);
+        }
         if enable {
             local::enable_capture(&home, &observed)?;
         }
         if local::capture_off(&home)? {
             report["capture"] = json!("off");
         }
-        if !automatic && report["updated"] == true {
+        if !automatic && report["updated"] == true && report["plan"].is_null() {
             steps::recording(ui, report["capture"] == "off")
                 .map_err(|_| "cannot display capture policy")?;
         }

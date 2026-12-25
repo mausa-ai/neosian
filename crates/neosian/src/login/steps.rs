@@ -74,6 +74,7 @@ pub fn finish(
     mut next: Vec<String>,
 ) -> io::Result<u8> {
     workspaces(doc, ui)?;
+    messages(doc, ui)?;
     let mut code = 0;
     if args.refresh {
         if doc["updated"] == true {
@@ -111,7 +112,25 @@ fn names(list: &Value) -> Vec<String> {
         .collect()
 }
 
+/// Whether this machine reads the person's chats, and what is left to do.
+fn messages(doc: &Value, ui: &mut View<impl Write>) -> io::Result<()> {
+    let Some(standing) = doc["messages"].as_str() else {
+        return Ok(());
+    };
+    ui.step(&say("step_messages"))?;
+    let mark = if standing == "ready" {
+        Mark::Ok
+    } else {
+        Mark::Warn
+    };
+    ui.mark(mark, &say(&format!("messages_{standing}")))
+}
+
 fn workspaces(doc: &Value, ui: &mut View<impl Write>) -> io::Result<()> {
+    if doc["plan"] == "messages" {
+        ui.step(&say("step_workspaces"))?;
+        return ui.mark(Mark::Ok, &say("workspaces_messages"));
+    }
     let default = doc["default_profile"].as_str().map(shown);
     let ready: Vec<_> = names(&doc["managed"])
         .into_iter()

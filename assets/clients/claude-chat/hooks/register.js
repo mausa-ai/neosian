@@ -1,0 +1,144 @@
+// Listens for chat messages while an interactive session is open, and hands
+// each notice to the conversation once it is idle. The process and its
+// connection belong to `neosian chat wait`; the turn belongs to Claude Code.
+// A notice says who wrote and where. The message itself is read by the agent
+// through neosian's tool, which marks it as someone else's words.
+const TOOL = 'mcp__neosian__chat';
+const AGAIN = 60000; // A listener that ended by accident is started once more after this.
+const TRIES = 5;
+const NEXT = ['clear', 'resume', 'fork']; // SessionStart sources that follow in the same process.
+
+let interactive = false;
+let busy = false;
+let life = 0; // Counts conversations: a listener of an earlier one ends itself.
+let child;
+let identity = ''; // What neosian calls this session, from the listener.
+let tries = 0;
+const waiting = new Map(); // One notice for each chat, kept while a turn runs.
+
+function lines(state, text) {
+  const all = (state.rest + text).split('\n');
+  state.rest = all.pop() ?? '';
+  if (state.rest.length > 65536) state.rest = '';
+  return all;
+}
+
+function event(line) {
+  try {
+    const value = JSON.parse(line);
+    return value && typeof value.event === 'string' ? value : null;
+  } catch { return null; }
+}
+
+function deliver($) {
+  if (busy || waiting.size === 0) return;
+  const text = [...waiting.values()].join('\n\n');
+  waiting.clear();
+  // Not awaited: it settles only when the turn it starts is over.
+  Promise.resolve($.prompt.submit({ text })).catch(() => {});
+}
+
+function hear($, told) {
+  if (told.event === 'ready') {
+    identity = typeof told.session === 'string' ? told.session : '';
+    tries = 0;
+  } else if (told.event === 'message' && typeof told.notice === 'string') {
+    if (told.wake === true) {
+      waiting.set(told.chat, told.notice);
+      deliver($);
+    } else {
+      $.ui.toast(typeof told.name === 'string' ? `New neosian message from ${told.name}` : 'New neosian message');
+    }
+  }
+  return told.event !== 'stopped'; // Something only a person can change.
+}
+
+async function close($) {
+  const token = child;
+  child = undefined;
+  if (token !== undefined) try { await $.process.close({ token }); } catch { /* It ended by itself. */ }
+}
+
+async function listen($, id) {
+  const mine = ++life;
+  await close($);
+  identity = '';
+  waiting.clear();
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) return;
+  let again = false;
+  try {
+    const { neosian } = JSON.parse(await $.fs.read($.plugin.root + '/bridge.json'));
+    if (typeof neosian !== 'string' || !neosian) return;
+    const { token } = await $.process.open({
+      argv: [neosian, 'chat', 'wait', '--attached', '--agent', 'claude-code', '--session', id] });
+    if (mine !== life) { await $.process.close({ token }); return; }
+    child = token;
+    again = true;
+    const state = { rest: '' };
+    for (;;) {
+      const piece = await $.process.read({ token });
+      if (mine !== life || piece.exit) break;
+      if (piece.stream !== 'stdout' || typeof piece.text !== 'string') continue;
+      for (const line of lines(state, piece.text)) {
+        const told = event(line);
+        if (told && !hear($, told)) again = false;
+      }
+    }
+  } catch { /* One that cannot start, as on an older Claude Code, is not tried again. */ }
+  if (mine !== life) return;
+  child = undefined;
+  if (again && tries < TRIES) {
+    tries += 1;
+    $.clock.after(AGAIN, () => { if (mine === life) void listen($, id); });
+  }
+}
+
+export function register(on) {
+  on('session.start', async ($, e, next) => {
+    interactive = e.isInteractive;
+    busy = false;
+    if (interactive) void listen($, await $.session.id());
+    return next(e);
+  });
+
+  // /clear and a resume start another conversation in the same process.
+  on('classic.SessionStart', async ($, e, next) => {
+    if (interactive && NEXT.includes(e.source) && typeof e.session_id === 'string') {
+      busy = false;
+      tries = 0;
+      void listen($, e.session_id);
+    }
+    return next(e);
+  });
+
+  on('turn.start', async ($, e, next) => {
+    if (!e.agentId) {
+      busy = true;
+      // The host sends a new chat to the session used last.
+      const token = child;
+      if (token !== undefined) $.process.send({ token, text: '\n' }).catch(() => {});
+    }
+    return next(e);
+  });
+
+  on('turn.complete', async ($, e, next) => {
+    const result = await next(e);
+    if (!e.agentId) {
+      busy = false;
+      deliver($);
+    }
+    return result;
+  });
+
+  // Answers come back to the session a message names.
+  on('tool.call', { tool: TOOL }, async ($, e, next) =>
+    next(identity && !e.session ? { ...e, session: identity } : e));
+
+  on('session.end', async ($, e, next) => {
+    life += 1;
+    identity = '';
+    waiting.clear();
+    await close($);
+    return next(e);
+  });
+}

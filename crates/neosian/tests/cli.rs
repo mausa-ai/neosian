@@ -2,10 +2,15 @@
 
 mod support;
 
+use std::sync::atomic::{AtomicU32, Ordering};
+
 use support::Scratch;
 
 fn neosian(args: &[&str]) -> std::process::Output {
-    let scratch = Scratch::new("bin-cli");
+    // Tests run side by side: each call needs a directory of its own.
+    static CALLS: AtomicU32 = AtomicU32::new(0);
+    let call = CALLS.fetch_add(1, Ordering::Relaxed);
+    let scratch = Scratch::new(&format!("bin-cli-{call}"));
     support::binary(scratch.path())
         .args(args)
         .output()
@@ -27,7 +32,7 @@ fn docs_lists_then_prints_a_page() {
     let listing = neosian(&["docs"]);
     assert!(listing.status.success());
     let stdout = String::from_utf8(listing.stdout).unwrap();
-    assert_eq!(stdout.lines().count(), 19);
+    assert_eq!(stdout.lines().count(), 20);
     assert!(stdout.lines().any(|line| line.starts_with("login ")));
     assert!(stdout.lines().any(|line| line.starts_with("harness ")));
     assert!(

@@ -3,7 +3,7 @@
 //! installation; and the project registrations, which are only listed (§40.48).
 
 use super::{
-    cache_install, codex_skills,
+    cache_install, chat_install, codex_skills,
     context::Context,
     hooks,
     refresh_parts::{Change, Part, RETRY},
@@ -11,6 +11,8 @@ use super::{
 };
 use std::path::PathBuf;
 
+const NO_CLI: &str =
+    "the claude CLI is not on PATH, and the plugin is installed through it; install it";
 const ANOTHER: &str = "the client's registrations run another installation";
 
 pub fn with_executable(context: &Context, executable: &str) -> Context {
@@ -74,9 +76,7 @@ pub fn cache(context: &Context, executable: Option<String>) -> Option<Part> {
         return Some(part);
     }
     if runner::which("claude", &context.env).is_none() {
-        return Some(part.left_alone(format!(
-            "the claude CLI is not on PATH, and the plugin is installed through it; install it, {RETRY}"
-        )));
+        return Some(part.left_alone(format!("{NO_CLI}, {RETRY}")));
     }
     let preview = cache_install::install(&with_executable(context, &executable), "user", false);
     if preview["success"] != true {
@@ -88,6 +88,31 @@ pub fn cache(context: &Context, executable: Option<String>) -> Option<Part> {
     Some(
         part.update(Change::Cache(executable), None)
             .guarded(&cache_install::owned(context, "user")),
+    )
+}
+
+/// The plugin that tells Claude Code of chat messages, while it is on.
+pub fn chat(context: &Context, executable: Option<String>) -> Option<Part> {
+    let status = chat_install::status(context);
+    if status["installed"] != true {
+        return None;
+    }
+    let part = Part::new("chat", status["directory"].as_str().unwrap_or("").into());
+    if status["enabled"] != true {
+        return Some(part.off());
+    }
+    let Some(executable) = executable else {
+        return Some(part.left_alone(ANOTHER));
+    };
+    if status["current"] == true && status["executable"] == executable {
+        return Some(part);
+    }
+    if runner::which("claude", &context.env).is_none() {
+        return Some(part.left_alone(format!("{NO_CLI}, {RETRY}")));
+    }
+    Some(
+        part.update(Change::Chat(executable), None)
+            .guarded(&chat_install::owned(context, "user")),
     )
 }
 

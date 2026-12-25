@@ -37,7 +37,9 @@ pub struct State {
     /// Optional feedback endpoint from the machine document; absent when disabled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feedback_endpoint: Option<String>,
-    pub default_profile: String,
+    /// None for an account that includes messages and nothing else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_profile: Option<String>,
     pub managed: BTreeSet<String>,
     pub installed: BTreeMap<String, String>,
     pub projects: Vec<crate::profile::files::Project>,
@@ -87,7 +89,7 @@ fn check(path: &Path, directory: bool) -> Result<()> {
         Err(_) => Err("cannot inspect private login configuration".into()),
     }
 }
-pub(super) fn path(home: &Path, name: &str) -> Result<PathBuf> {
+pub(crate) fn path(home: &Path, name: &str) -> Result<PathBuf> {
     let dir = home.join("login");
     if dir.exists() {
         #[cfg(windows)]
@@ -203,7 +205,11 @@ pub fn state(home: &Path) -> Result<Option<State>> {
     }
     let state: Option<State> = read(home, STATE)?;
     if let Some(s) = &state {
-        if s.login_format != 1 || !s.managed.contains(&s.default_profile) {
+        let assigned = match &s.default_profile {
+            Some(name) => s.managed.contains(name),
+            None => s.managed.is_empty(),
+        };
+        if s.login_format != 1 || !assigned {
             return Err("unsupported or invalid login state".into());
         }
         host::endpoint(&s.host, &s.state_url, false)?;
@@ -219,13 +225,13 @@ pub fn state(home: &Path) -> Result<Option<State>> {
 pub use super::windows::{read_secret, write_secret};
 
 #[cfg(not(windows))]
-pub fn read_secret(home: &Path, file: &str) -> Result<Option<Credential>> {
+pub fn read_secret<T: DeserializeOwned>(home: &Path, file: &str) -> Result<Option<T>> {
     read(home, file)
 }
 
 #[cfg(not(windows))]
-pub fn write_secret(home: &Path, file: &str, cred: &Credential) -> Result<()> {
-    write(home, file, cred)
+pub fn write_secret(home: &Path, file: &str, secret: &impl Serialize) -> Result<()> {
+    write(home, file, secret)
 }
 
 pub fn require_manual(home: &Path, name: &str) -> Result<()> {
@@ -296,7 +302,7 @@ impl State {
 
     pub fn stored(&self, home: &Path) -> Result<Credential> {
         let refused = "stored credential differs from the verified machine login";
-        let cred = read_secret(home, CREDENTIAL)?.ok_or(refused)?;
+        let cred: Credential = read_secret(home, CREDENTIAL)?.ok_or(refused)?;
         if cred.credential_format != 1
             || cred.host != self.host
             || cred.account_id != self.account.id

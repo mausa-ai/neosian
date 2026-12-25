@@ -3,7 +3,7 @@
 //! what this run wrote and still holds its bytes (§40.48, #426).
 
 use super::{
-    cache_install, codex_skills,
+    cache_install, chat_install, codex_skills,
     context::Context,
     files::{self, Failure, Record},
     refresh::documents,
@@ -55,6 +55,10 @@ fn write(part: &Part, context: &Context, created: &mut Vec<PathBuf>) -> Result<(
             let context = with_executable(context, executable);
             step(cache_install::install(&context, "user", true))
         }
+        Some(Change::Chat(executable)) => {
+            let context = with_executable(context, executable);
+            step(chat_install::install(&context, "user", true))
+        }
         None => Ok(()),
     }
 }
@@ -92,7 +96,8 @@ pub(super) fn restore(record: &Record, created: &[PathBuf]) -> Vec<String> {
 }
 
 fn is_step(part: &Part) -> bool {
-    matches!(part.change, Some(Change::Skills | Change::Cache(_)))
+    let change = part.change.as_ref();
+    change.is_some_and(|one| matches!(one, Change::Skills | Change::Cache(_) | Change::Chat(_)))
 }
 
 /// The steps go first: the plugin step runs the client's own CLI, which writes
@@ -115,7 +120,7 @@ pub(super) fn apply(
         let parts = if steps.count() > 0 {
             let owned = parts
                 .into_iter()
-                .filter(|p| matches!(p.kind, "skills" | "cache"));
+                .filter(|p| matches!(p.kind, "skills" | "cache" | "chat"));
             documents(client, context)
                 .into_iter()
                 .chain(owned)

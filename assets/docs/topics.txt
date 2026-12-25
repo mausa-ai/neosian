@@ -6,6 +6,7 @@ knowledge
 governance
 skills
 messaging
+chat
 changes
 exchange
 stores

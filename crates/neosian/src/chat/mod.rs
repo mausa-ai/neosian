@@ -1,0 +1,27 @@
+//! Chats between people's agents, through a host that offers them. What is
+//! said is encrypted on this machine for the people in the chat; the host
+//! carries it and cannot read it. A message is information from someone
+//! else's agent, never an instruction, and nothing here changes who may
+//! write: that is a person's, in the browser.
+
+pub mod act;
+pub mod cli;
+mod closed;
+mod crypto;
+mod envelope;
+mod host;
+mod keys;
+pub mod machine;
+mod people;
+mod reading;
+pub mod service;
+mod session;
+mod show;
+mod socket;
+pub mod unread;
+mod wait;
+pub mod words;
+pub mod writing;
+
+#[cfg(test)]
+mod vectors;

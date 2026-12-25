@@ -74,6 +74,10 @@ class Host:
     variant: str = CAPABILITIES
     failures: int = 0
 
+    def upgrade(self, handler: BaseHTTPRequestHandler) -> None:
+        """Only a host with chats takes a WebSocket (`chat_support.py`)."""
+        handler.send_error(404)
+
     def reply(
         self,
         path: str,
@@ -169,11 +173,14 @@ class Host:
 
 
 @contextmanager
-def host_server() -> Iterator[Host]:
-    host = Host()
+def host_server(given: Host | None = None) -> Iterator[Host]:
+    host = given or Host()
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
+            if self.headers.get("Upgrade", "").lower() == "websocket":
+                host.upgrade(self)
+                return
             self.respond({})
 
         def do_POST(self) -> None:

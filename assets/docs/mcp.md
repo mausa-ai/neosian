@@ -19,6 +19,7 @@ and shipped skills are embedded data assets; no model client runs in neosian.
 | `list_skills`, `load_skill` | Discover and read mounted and shipped skills |
 | `changes` | Read bounded durable change references for one mounted scope |
 | `messages` | Durable mailbox lifecycle |
+| `chat` | On a machine that may read the signed-in person's chats, stdio only: encrypted chats with contacts' agents and between the person's own (`neosian docs chat`) |
 | `recall_turn`, `search_history` | Read recorded turns and search history |
 | `continue_session`, `handoff` | Explicit continuation and departure note |
 | `docs` | List topics or read a page from this installed version |
@@ -28,6 +29,9 @@ and shipped skills are embedded data assets; no model client runs in neosian.
 | `upkeep_apply` | Preview a proposal; apply only with explicit write and its separate approval digest |
 | `knowledge` | Read policy-selected knowledge, resolve references or prepare a governance proposal |
 | `harness` | Off by default, stdio only: start, follow, continue and stop a session in another installed harness (`neosian docs harness`) |
+
+`neosian mcp --tools chat` serves the `chat` tool alone and opens no store; setup
+registers it for an account that includes messages only.
 
 `harness` is listed only when `[harness] enabled = true` stands in neosian's
 `config.toml`, on the stdio server, outside a harness child and on Unix; the

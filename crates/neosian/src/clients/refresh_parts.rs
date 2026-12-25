@@ -17,7 +17,8 @@ use std::{
 /// How every reason found before writing ends: the retry after the fix.
 pub const RETRY: &str = "then run neosian setup --refresh";
 const STORE: [&str; 3] = ["--root", "--url", "--profile"];
-const MCP: [&str; 6] = [
+const MCP: [&str; 7] = [
+    "--tools",
     "--root",
     "--url",
     "--profile",
@@ -41,6 +42,7 @@ pub enum Change {
     Text(String),
     Skills,
     Cache(String),
+    Chat(String),
 }
 
 pub struct Part {

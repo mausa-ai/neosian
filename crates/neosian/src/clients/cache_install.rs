@@ -132,6 +132,33 @@ fn prior(context: &Context, level: &str, document: &Value) -> Result<Value, Fail
     Ok(original)
 }
 
+pub(super) const REPEAT: &str =
+    "Install/update Claude Code, then repeat neosian setup --client claude-code --write";
+
+/// Claude's own commands that install `plugin` from the marketplace at `root`.
+pub(super) fn commands(root: &Path, plugin: &str, level: &str) -> [Vec<String>; 2] {
+    let root = root.display().to_string();
+    let argv = |words: &[&str]| -> Vec<String> {
+        let words = ["claude", "plugin"].iter().chain(words);
+        words.map(|&word| word.to_owned()).collect()
+    };
+    [
+        argv(&["marketplace", "add", &root, "--scope", level]),
+        argv(&["install", plugin, "--scope", level]),
+    ]
+}
+
+pub(super) fn install_with(commands: &[Vec<String>], context: &Context) -> Result<(), String> {
+    for argv in commands {
+        match runner::run(argv, &context.env) {
+            Some((true, _)) => {}
+            Some((false, why)) => return Err(why),
+            None => return Err("Claude CLI is not on PATH".into()),
+        }
+    }
+    Ok(())
+}
+
 fn wrapper(context: &Context, directory: &Path) -> String {
     cache_shell::wrapper(&[
         context.executable.clone(),
@@ -190,27 +217,11 @@ fn apply(context: &Context, level: &str, write: bool) -> Result<Value, Failure> 
     {
         statusline["refreshInterval"] = json!(30);
     }
-    let add = vec![
-        "claude".into(),
-        "plugin".into(),
-        "marketplace".into(),
-        "add".into(),
-        root.display().to_string(),
-        "--scope".into(),
-        level.into(),
-    ];
-    let install = vec![
-        "claude".into(),
-        "plugin".into(),
-        "install".into(),
-        PLUGIN.into(),
-        "--scope".into(),
-        level.into(),
-    ];
+    let commands = commands(&root, PLUGIN, level);
     let available = runner::which("claude", &context.env).is_some();
     let mut report = json!({"success":true,"client":"claude-code","config_path":target.path,
         "directory":root,"plugin":PLUGIN,"written":false,"applied":false,
-        "commands":[add,install],"statusline":statusline,"preserves_statusline":!original.is_null(),
+        "commands":commands,"statusline":statusline,"preserves_statusline":!original.is_null(),
         "disabled":false,"cli_available":available,
         "note":"Claude owns model requests. Keep-warm preserves observed one-hour caches while idle; expired or uncertain caches wait for your next message."});
     if !write {
@@ -233,22 +244,11 @@ fn apply(context: &Context, level: &str, write: bool) -> Result<Value, Failure> 
         false,
     )?;
     crate::store::fileio::private_mkdir(&root.join("observations"))?;
-    for argv in [&add, &install] {
-        match runner::run(argv, &context.env) {
-            Some((true, _)) => {}
-            result => {
-                report["success"] = json!(false);
-                report["error"] = json!(
-                    result
-                        .map(|(_, why)| why)
-                        .unwrap_or_else(|| "Claude CLI is not on PATH".into())
-                );
-                report["hint"] = json!(
-                    "Install/update Claude Code, then repeat neosian setup --client claude-code --write"
-                );
-                return Ok(report);
-            }
-        }
+    if let Err(why) = install_with(&commands, context) {
+        report["success"] = json!(false);
+        report["error"] = json!(why);
+        report["hint"] = json!(REPEAT);
+        return Ok(report);
     }
     // The plugin CLI writes settings. Reload so its registrations survive.
     let mut document = files::load(&target.path)?;

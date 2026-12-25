@@ -38,7 +38,7 @@ fn sample_state(discovery_fb: Option<&str>, machine_fb: Option<&str>) -> State {
         device: None,
         state_url: "https://cloud.neosian.com/state".into(),
         feedback_endpoint: machine_fb.map(str::to_string),
-        default_profile: "personal".into(),
+        default_profile: Some("personal".into()),
         managed: ["personal".to_string()].into(),
         installed: Default::default(),
         projects: vec![],
