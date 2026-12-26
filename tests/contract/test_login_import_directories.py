@@ -318,7 +318,7 @@ def test_setup_is_offered_only_after_the_directory_is_bound(binary: Binary) -> N
     seed(demo)
     env = {**TRUST, **clients(demo, True)}
     argv = ["login", "--host", "", "--workspace", "none", "--import", "--verbose"]
-    agents = [(r"Connect your agents now\? \[Y/n\]", "y\n"), (r"q cancels:", "\n")]
+    agents = [(r"Choose agents to connect now\? \[Y/n\]", "y\n"), (r"q cancels:", "\n")]
     with hosting() as host:
         argv[2] = host.url + "/host"
         code, raw = terminal(demo, argv, env, agents)
@@ -328,7 +328,7 @@ def test_setup_is_offered_only_after_the_directory_is_bound(binary: Binary) -> N
     # Setup resolved this directory to the bound workspace, never the default.
     assert "profile personal capture" not in text
     bound = text.index("now uses w-4")
-    asked = text.index("Agents Connect your agents now?")
+    asked = text.index("Agents Choose agents to connect now?")
     assert bound < asked < text.index("profile w-4 capture")
 
 

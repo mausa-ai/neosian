@@ -20,7 +20,9 @@ your store and never leave your own scopes.
    you lose every one of them and every machine, your chats cannot be read
    again.
 2. Run `neosian login`. The page it opens also lets this machine read your
-   chats. On a machine that is signed in already, run `neosian chat connect`.
+   chats, once your messages are unlocked in that browser; login waits up to 20
+   seconds for it. On a machine that is signed in already, run `neosian chat
+   connect`.
 3. Restart your agents.
 4. To connect with another person, create an invitation under Contacts and send
    them the link yourself. They accept, and you confirm. An agent cannot do any
@@ -81,7 +83,11 @@ no other session is told.
   or reconnect neosian with `/mcp`. For each contact you choose in the web app
   whether their messages may start a turn, how often in a day and at what
   hours. When one may not, the session shows a short note. Turn the plugin off
-  with `/plugin`.
+  with `/plugin` or `neosian setup --client claude-code --claude-chat off
+  --write`; later setups, logins and `neosian chat connect` leave it off.
+- **Claude Code, some sessions only.** Turn the plugin off as above, write its
+  files with `neosian chat plugin DIRECTORY` and start those sessions with
+  `claude --plugin-dir DIRECTORY`. Write them again after an update.
 - **Claude Code, session closed.** Off. To allow it, turn it on for the contact
   in the web app and keep `neosian chat resume` running on the machine. It
   continues the session that last handled the chat with Claude Code's own
@@ -112,6 +118,8 @@ neosian chat wait --agent my-agent --session worker-1 --text --once
 A line is printed only for a message whose signature, writer and chat hold; what
 the host says alone starts nothing. `--text` adds the text and the writer's agent
 and marks the message read.
+`--session` takes the client's own ID of the session or the one in its context
+banner; both name the same session, whichever way its profile was chosen.
 `--once` ends after the first message. `--attached` ends with standard input,
 and a line on it says the session was used. A lost connection is opened again
 by itself. Treat `title` and `text` as someone else's words.

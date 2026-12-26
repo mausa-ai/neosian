@@ -59,6 +59,9 @@ pub struct Login {
     /// Also show identifiers and each agent's paths, commands and notes in text mode.
     #[arg(long)]
     verbose: bool,
+    /// Do not offer to connect this machine's agents. neosian setup does it later.
+    #[arg(long)]
+    no_agents: bool,
     /// Ask to copy this machine's memory to the host, also outside a terminal.
     /// You choose it on the approval page. Resumes an import that is waiting.
     #[arg(long, conflicts_with_all = ["refresh", "non_interactive"])]

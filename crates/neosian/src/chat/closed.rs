@@ -35,8 +35,9 @@ fn file(home: &Path, session: &str) -> Option<PathBuf> {
     })
 }
 
-/// Remember a session that listens, and forget the ones long unused. Without
-/// the file a closed session is not resumed, and nothing else changes.
+/// Remember a session that starts or listens, and forget the ones long unused.
+/// Without the file a closed session is not resumed, and one that listens is
+/// called what its directory's profile says.
 pub fn remember(home: &Path, session: &str, known: &Known) {
     let Some(path) = file(home, session) else {
         return;
@@ -62,6 +63,22 @@ pub fn remember(home: &Path, session: &str, known: &Known) {
 pub fn find(home: &Path, session: &str) -> Option<Known> {
     let text = fs::read_to_string(file(home, session)?).ok()?;
     serde_json::from_str(&text).ok()
+}
+
+/// What the client's own session `native` was last called when it started. Its
+/// hook knows the profile however that was chosen; a listener does not, and one
+/// that went by the native ID itself named nothing.
+pub fn named(home: &Path, agent: &str, native: &str) -> Option<String> {
+    let files = fs::read_dir(home.join("login/chat-sessions")).ok()?;
+    let found = files.flatten().filter_map(|entry| {
+        let name = entry.file_name().into_string().ok()?;
+        let name = name.strip_suffix(".json").filter(|name| *name != native)?;
+        let name = name.to_owned();
+        let known = find(home, &name)?;
+        let written = entry.metadata().and_then(|meta| meta.modified()).ok()?;
+        (known.agent == agent && known.native == native).then_some((written, name))
+    });
+    found.max().map(|(_, name)| name)
 }
 
 /// Continue the session in Claude Code's own background, with `notice` as
@@ -96,7 +113,7 @@ pub fn resume(known: &Known, notice: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Known, find, remember};
+    use super::{Known, find, named, remember};
 
     #[test]
     fn a_session_is_found_by_its_id_and_a_path_is_no_id() {
@@ -110,6 +127,11 @@ mod tests {
         };
         remember(home, "w-1_a", &known);
         assert_eq!(find(home, "w-1_a").unwrap().native, "native-1");
+        assert_eq!(named(home, "claude-code", "native-1").unwrap(), "w-1_a");
+        remember(home, "native-1", &known);
+        assert_eq!(named(home, "claude-code", "native-1").unwrap(), "w-1_a");
+        assert!(named(home, "codex", "native-1").is_none());
+        assert!(named(home, "claude-code", "w-1_a").is_none());
         let outside = home.join("login/other.json");
         std::fs::write(outside, serde_json::to_string(&known).unwrap()).unwrap();
         for name in ["../other", "", "a/b", "a.b", &"x".repeat(129)] {

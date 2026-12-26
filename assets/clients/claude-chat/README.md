@@ -18,6 +18,6 @@ chat. Whether a contact's message may start a turn is your choice for each
 contact, in the web app under Contacts. When it may not, the session shows a
 short on-screen note and nothing is sent to the model.
 
-The plugin also names the session in the `chat` tool's calls when the agent
-leaves it out, so that answers come back to the same session. It reads no
+The plugin also names the session in the `chat` tool's calls, so that answers
+come back to the session that listens. It reads no
 conversation content. Turn it off with `/plugin` in Claude Code.

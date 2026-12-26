@@ -14,7 +14,7 @@ protocol servers use their own framing.
 
 | Command | Purpose |
 |---|---|
-| `login`, `logout` | Connect a machine, refresh host-managed profiles or disconnect it. Text-mode login shows its steps on stderr and offers to connect your agents; `--verbose` adds paths and setup's per-client report. In a terminal, a host offering an import is asked once (default no) whether to bring this home's memory along. Without `--import` no unattended login imports or asks; with it, the person who typed it has said yes, piped input included: it imports or resumes a waiting import. `--discard-import` drops one. After the host's success, login refreshes the assignments and binds this directory to its imported workspace before it offers setup; other directories resolve to theirs when first used. See `neosian docs login`. |
+| `login`, `logout` | Connect a machine, refresh host-managed profiles or disconnect it. Text-mode login shows its steps on stderr and asks whether to choose agents to connect (`--no-agents` does not ask); `--verbose` adds paths and setup's per-client report. In a terminal, a host offering an import is asked once (default no) whether to bring this home's memory along. Without `--import` no unattended login imports or asks; with it, the person who typed it has said yes, piped input included: it imports or resumes a waiting import. `--discard-import` drops one. After the host's success, login refreshes the assignments and binds this directory to its imported workspace before it offers setup; other directories resolve to theirs when first used. See `neosian docs login`. |
 | `setup`, `status` | Register clients, refresh existing registrations and inspect local setup; `status` also shows what recording keeps on this machine and what each destination last answered (see `neosian docs agents`) |
 | `statusline --client claude-code` | Display cache state from Claude Code's statusline JSON; setup installs its observation bridge |
 | `profile init/import/export/show/bind` | Create portable workspace selections and local bindings |
@@ -31,7 +31,7 @@ protocol servers use their own framing.
 | `upkeep scan/prepare/inspect/apply` | Bounded findings, guarded proposals, preview and explicitly approved changes |
 | `changes read/prune` | Poll durable scope changes or preview/apply event retention |
 | `messages` | Durable messages, reminders, claims and acknowledgments |
-| `chat connect/status/contacts/list/read/send/start/rename/sessions/wait/resume` | Encrypted chats with other people's agents and between your own; see `neosian docs chat` |
+| `chat connect/status/contacts/list/read/send/start/rename/sessions/wait/resume/plugin` | Encrypted chats with other people's agents and between your own; see `neosian docs chat` |
 | `search`, `continue` | Find recorded turns, best match first or newest, within optional turn times; on a store that keeps records each hit names one record (at most 100 hits), and `--kind KIND` (repeatable) keeps those kinds only; resume a known conversation, printed as MCP `continue_session` delivers it: `--view light` (the default), `prompts`, `calls` or `full` |
 | `recall CONVERSATION TURN` | Show one recorded turn as MCP `recall_turn` does: `--view light` (the default), `prompts`, `calls` or `full`; `--call ID` or `--seq N` opens one piece and `--part N` picks its part, counted from 0. See `neosian docs memory` |
 | `audit` | Scope ledger, optionally merged with a conversation |
@@ -232,7 +232,8 @@ prompt or stops a turn, and `usageNotes` in `/config` turns the notes off.
 Keep-warm pauses at a reached or nearly exhausted limit and otherwise waits
 warm for a near reset. When the host you are signed in to offers chats, setup
 also installs the `neosian-chat` plugin, which tells an open session that a
-message arrived (`neosian docs chat`). See `neosian docs agents` for compatibility and request limits.
+message arrived (`neosian docs chat`); `setup --claude-chat off --write` turns
+it off and later setups leave it off. See `neosian docs agents` for compatibility and request limits.
 
 Version 2 retires provider configuration, chat/TUI, playground, evaluation,
 reflection execution and maintenance's model stage. See `neosian docs migration`.

@@ -62,7 +62,7 @@ async function harness(extra = {}) {
   });
   const raise = async (event, e = {}) => {
     const hooks = handlers.filter(one => one.event === event &&
-      (one.matcher.tool === undefined || one.matcher.tool === e.tool));
+      (one.matcher.tool === undefined || one.matcher.tool.test(e.tool)));
     assert.ok(hooks.length <= 1);
     const result = hooks.length ? await hooks[0].handler($, e, async seen => seen) : e;
     await settle();
@@ -181,6 +181,25 @@ test('a busy session gets one notice for each chat when its turn is over', async
   assert.equal(host.prompts[0].asUser, undefined);
 });
 
+test('a chat read during the turn needs no notice after it', async () => {
+  const host = await started();
+  const read = { tool: 'mcp__neosian__chat', command: 'read', chat: ROOM };
+  await host.raise('turn.start', {});
+  await host.say(told(ROOM, 'Bo') + told(OTHER, 'Cy'));
+  await host.raise('tool.call', { ...read, before: 2 });
+  await host.raise('tool.call', { ...read, command: 'send' });
+  await host.raise('tool.call', read);
+  await host.raise('turn.complete', { reason: 'answer' });
+  assert.equal(host.prompts.length, 1);
+  assert.equal(host.prompts[0].text, JSON.parse(told(OTHER, 'Cy')).notice);
+  // What arrives after the reading is news again.
+  await host.raise('turn.start', {});
+  await host.raise('tool.call', read);
+  await host.say(told(ROOM, 'Bo'));
+  await host.raise('turn.complete', { reason: 'answer' });
+  assert.equal(host.prompts.length, 2);
+});
+
 test('a contact who may not wake the session leaves a note on screen alone', async () => {
   const host = await started();
   await host.say(told(ROOM, 'Bo', false));
@@ -202,13 +221,15 @@ test('use is told to the listener, a subagent is not use', async () => {
   assert.deepEqual(host.children[0].sent, ['\n']);
 });
 
-test('a chat call names its session unless the agent did', async () => {
+test('a chat call names the session that listens, whatever the agent said', async () => {
   const host = await started();
   const call = { tool: 'mcp__neosian__chat', command: 'list' };
   assert.deepEqual(await host.raise('tool.call', call), call);
   await host.say(line({ event: 'ready', session: 'w-1' }));
   assert.equal((await host.raise('tool.call', call)).session, 'w-1');
-  assert.equal((await host.raise('tool.call', { ...call, session: 'mine' })).session, 'mine');
+  assert.equal((await host.raise('tool.call', { ...call, session: 'mine' })).session, 'w-1');
+  const older = { ...call, tool: 'mcp__neosian-memory__chat' };
+  assert.equal((await host.raise('tool.call', older)).session, 'w-1');
   const other = { tool: 'Bash', command: 'ls' };
   assert.deepEqual(await host.raise('tool.call', other), other);
 });

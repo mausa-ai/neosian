@@ -5,6 +5,7 @@
 //! browser sends to a server; the keyring that comes back carries that proof.
 
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -15,6 +16,10 @@ use super::keys::{Holder, Keyring};
 use crate::login::local::{self, State};
 
 const FILE: &str = "chat.toml";
+/// The page that approves a sign-in hands the keys over once the person has
+/// unlocked them there, often a few seconds after the approval.
+const HANDOVER: Duration = Duration::from_secs(20);
+const LOOK: Duration = Duration::from_secs(1);
 
 #[derive(Deserialize, Serialize)]
 struct Stored {
@@ -150,9 +155,11 @@ pub fn messages_only(home: &Path) -> bool {
 }
 
 /// After a sign-in: keep the key its link carried and register it, so the
-/// person's browser and this machine find each other in either order. The
-/// answer says what is left to do; none when the host has no chats.
-pub fn settle(home: &Path, key: Option<&NewKey>) -> Option<&'static str> {
+/// person's browser and this machine find each other in either order. It waits
+/// a moment for a browser that is about to hand the keys over, and says so
+/// with `waits`. The answer says what is left to do; none when the host has no
+/// chats.
+pub fn settle(home: &Path, key: Option<&NewKey>, waits: impl FnOnce()) -> Option<&'static str> {
     let Some(key) = key else {
         let _ = forget(home);
         return None;
@@ -161,8 +168,20 @@ pub fn settle(home: &Path, key: Option<&NewKey>) -> Option<&'static str> {
         Some(state) => key.keep(home, &state),
         None => Err(String::new()),
     });
-    let standing = || signed_in(home, 15)?.standing(home, false);
-    Some(match kept.map_err(Fail::Said).and_then(|()| standing()) {
+    let look = || signed_in(home, 15)?.standing(home, false);
+    let mut standing = kept.map_err(Fail::Said).and_then(|()| look());
+    if matches!(standing, Ok(Standing::Waiting(_))) {
+        waits();
+    }
+    let until = Instant::now() + HANDOVER;
+    while matches!(standing, Ok(Standing::Waiting(_))) && Instant::now() < until {
+        std::thread::sleep(LOOK);
+        match look() {
+            Err(Fail::Unreachable) => {} // A moment without the host changes nothing.
+            found => standing = found,
+        }
+    }
+    Some(match standing {
         Ok(Standing::Open(_)) => "ready",
         Ok(Standing::Waiting(_)) => "waiting",
         Ok(Standing::NotSetUp) => "setup",

@@ -9,7 +9,7 @@ use super::{
     targets,
 };
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub const PLUGIN: &str = "neosian-chat@neosian-chat-local";
 const ASSETS: [(&str, &str); 5] = [
@@ -100,6 +100,54 @@ fn apply(context: &Context, level: &str, write: bool) -> Result<Value, Failure> 
     }
     report["applied"] = json!(true);
     Ok(report)
+}
+
+/// Turned off for every session at this level, as `/plugin` does, and kept off
+/// by later setups, logins and `chat connect`. A copy loaded with `claude
+/// --plugin-dir` is another plugin to Claude Code and stays on.
+pub fn disable(context: &Context, level: &str, write: bool) -> Value {
+    let target = targets::hooks("claude-code", context, level);
+    let off = || {
+        files::evidence(&target)?;
+        let mut document = files::load(&target.path)?;
+        let plugins = &mut document["enabledPlugins"];
+        if plugins.is_null() {
+            *plugins = json!({});
+        }
+        if !plugins.is_object() {
+            return Err(Failure::new("enabledPlugins is not an object", files::FIX));
+        }
+        plugins[PLUGIN] = json!(false);
+        if write {
+            files::write(&target.path, &document, false)?;
+        }
+        Ok(
+            json!({"success":true,"client":"claude-code","config_path":target.path,
+            "plugin":PLUGIN,"disabled":true,"written":write,"applied":write,"note":null}),
+        )
+    };
+    off().unwrap_or_else(|error| error.payload(&target))
+}
+
+/// Write the plugin's files to `root`, for `claude --plugin-dir`. A directory
+/// that holds anything else is left alone.
+pub fn export(root: &Path) -> Result<(), String> {
+    let manifest = files::read(&root.join(".claude-plugin/plugin.json"));
+    let ours = manifest.is_some_and(|found| found["name"] == "neosian-chat");
+    let empty = std::fs::read_dir(root).map_or(!root.exists(), |mut found| found.next().is_none());
+    if !ours && !empty {
+        return Err(crate::chat::words::say("plugin_occupied"));
+    }
+    let mut context = Context::new().map_err(|error| error.to_string())?;
+    context.binary(None)?;
+    let bridge = json!({"neosian": context.executable});
+    let write = || {
+        for (name, text) in ASSETS {
+            files::write_text(&root.join(name), text)?;
+        }
+        files::write(&root.join("bridge.json"), &bridge, false)
+    };
+    write().map_err(|error: Failure| error.message)
 }
 
 /// Every file `install` writes at this level, so a caller can restore them.

@@ -38,7 +38,7 @@ BEARER = {**TRUST, "NEOSIAN_LOGIN_TOKEN": SECRET}
 AREA = "login-import"
 OWNED = {AREA, "login", "profiles", "profile-bindings.toml", ".profile.lock"}
 TOTALS = "It holds 2 memory scopes and 3 conversations,"
-AGENTS = (r"Connect your agents now\? \[Y/n\]", "n\n")
+AGENTS = (r"Choose agents to connect now\? \[Y/n\]", "n\n")
 NAMES = ["user:contract", "user:contract/proj:demo", "cc-a", "cc-b", "cc-c"]
 NO_TURNS = {"kind": "conversation", "name": "cc-empty", "reason": "no_turns"}
 unix = pytest.mark.skipif(os.name == "nt", reason="a pseudo-terminal needs Unix")

@@ -23,6 +23,16 @@ It preserves existing commands, so a plain `neosian` may still run an older
 installation. Use `neosian status` to inspect running, PATH and registered paths;
 update using the installer or package manager that owns that installation.
 
+To check where the installer was built before it runs, take it from the
+GitHub Release and verify it with the GitHub CLI. Every file of a release has
+such an attestation from 3.4.3 on:
+
+```sh
+gh release download -R mausa-ai/neosian -p neosian-installer.sh
+gh attestation verify neosian-installer.sh -R mausa-ai/neosian
+sh neosian-installer.sh
+```
+
 Windows installers and MSI are on the GitHub Release. Package manager
 alternatives are `npm install -g neosian` and `cargo install neosian --locked`.
 Cargo builds from source with the pinned Rust toolchain. There is no Python

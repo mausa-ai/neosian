@@ -23,8 +23,11 @@ install-path = "~/.neosian/bin"
 hosting = "github"
 # The updater `neosian update` will call (§30.3; the shape at slice D)
 install-updater = true
-# Checksums with GitHub's provenance attestations beside them
+# Checksums with GitHub's provenance attestations beside them, made where
+# the release is: the installers are built apart from the archives, and an
+# attestation for each build would leave them out
 github-attestations = true
+github-attestations-phase = "host"
 # A pre-release tag hosts binaries and publishes nothing
 publish-prereleases = false
 # Core artifacts and channels, after the binaries are hosted; this
@@ -32,7 +35,7 @@ publish-prereleases = false
 # GITHUB_TOKEN (GHCR), so the called workflow needs these and no more
 publish-jobs = ["./publish-core", "./publish-channels"]
 [dist.github-custom-job-permissions]
-publish-core = { contents = "write", packages = "write" }
+publish-core = { contents = "write", packages = "write", id-token = "write", attestations = "write" }
 publish-channels = { contents = "read", id-token = "write" }
 # The actions the generated workflow uses, pinned by commit the way
 # ci.yml pins them (DESIGN §29.3): checkout v7.0.1, upload-artifact

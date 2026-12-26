@@ -8,6 +8,29 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.4.3] - 2026-12-26
+
+- **A session listens by the ID in its context banner.** `neosian chat wait`
+  looked a profile up by directory, so a session whose profile is chosen by
+  name (`--profile`) listened under another ID, and with several sessions open
+  an answer could reach the wrong one. The session's start hook now passes its
+  ID on, and the Claude Code plugin names the session that listens in every
+  `chat` call.
+- **Login waits for the message keys.** It said that a machine was still
+  waiting when the browser handed the keys over a moment later. It now asks for
+  up to 20 seconds first.
+- **You choose who is told about messages.** `neosian setup --client
+  claude-code --claude-chat off --write` turns the message notices off, and
+  later setups, logins and `neosian chat connect` leave them off. `neosian chat
+  plugin DIRECTORY` writes the plugin's files for the sessions you start with
+  `claude --plugin-dir`.
+- A message the agent read while it was working no longer starts another turn
+  when that one is over.
+- Login asks "Choose agents to connect now?", because yes opens a list, and
+  `neosian login --no-agents` does not ask.
+- **Every file of a release has a GitHub attestation**, the installers too.
+  `neosian docs quickstart` shows how to verify one.
+
 ## [3.4.2] - 2026-12-26
 
 - **The browser asks about your local memory, not the terminal.** `neosian

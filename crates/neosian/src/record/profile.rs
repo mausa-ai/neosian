@@ -92,13 +92,19 @@ pub fn run(
     } else {
         selected
     };
+    let native = payload["session_id"].as_str().unwrap_or("-").to_string();
+    let prefix = selected.profile.conversation_prefix();
+    let id = conversation_id(&prefix, &selected.installation_id, &args.agent, &native);
+    if payload.get("hook_event_name").and_then(Value::as_str) == Some("SessionStart") {
+        // Ahead of anything slow: the session's listener starts beside it.
+        let at = payload.get("cwd").and_then(Value::as_str);
+        let at = at.map_or(selected.project.as_path(), Path::new);
+        crate::chat::session::started(&selected.home, &id, &args.agent, &native, at);
+    }
     let startup = super::landing::startup::profile(&payload, &selected.home);
     let unread = crate::chat::unread::line(&payload, &args.agent);
     let reserve = startup.as_ref().map_or(0, |startup| startup.reserve())
         + crate::chat::unread::room(unread.as_ref());
-    let native = payload["session_id"].as_str().unwrap_or("-").to_string();
-    let prefix = selected.profile.conversation_prefix();
-    let id = conversation_id(&prefix, &selected.installation_id, &args.agent, &native);
     match process(args, selected, payload, reserve, err) {
         Ok(mut envelope) => {
             crate::chat::unread::join(&mut envelope.context, unread);

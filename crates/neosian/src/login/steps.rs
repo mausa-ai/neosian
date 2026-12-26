@@ -80,7 +80,7 @@ pub fn finish(
         if doc["updated"] == true {
             next.push(say("next_restart_refreshed"));
         }
-    } else if !args.non_interactive && io::stdin().is_terminal() {
+    } else if !args.non_interactive && !args.no_agents && io::stdin().is_terminal() {
         ui.step(&say("step_agents"))?;
         ui.prompt(&say("agents_offer"))?;
         let mut response = String::new();
@@ -110,6 +110,11 @@ fn names(list: &Value) -> Vec<String> {
         .filter_map(Value::as_str)
         .map(shown)
         .collect()
+}
+
+/// Said while the approval page may still hand over the message keys.
+pub fn handover() -> String {
+    say("messages_handover")
 }
 
 /// Whether this machine reads the person's chats, and what is left to do.

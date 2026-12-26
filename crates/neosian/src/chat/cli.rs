@@ -137,6 +137,10 @@ enum Command {
     /// Keep running, and resume a closed Claude Code session when a message
     /// comes for it, from the contacts you allow this for in the web app.
     Resume,
+    /// Write the files of the Claude Code plugin that announces messages to a
+    /// directory, for the sessions you start with claude --plugin-dir. Run it
+    /// again after an update.
+    Plugin { directory: std::path::PathBuf },
 }
 
 #[derive(Args)]
@@ -206,6 +210,14 @@ pub fn run(args: &Chat, out: &mut impl Write, err: &mut impl Write) -> io::Resul
         Command::Status(shared) => return status(&home, shared.json, out, err),
         Command::Wait(waiting) => return wait(&home, waiting, out),
         Command::Resume => return resume(&home, out),
+        Command::Plugin { directory } => {
+            if let Err(why) = crate::clients::chat_install::export(directory) {
+                return failed(&Fail::Said(why), false, out, err);
+            }
+            let at = [("directory", directory.display().to_string())];
+            let at = at.each_ref().map(|(key, value)| (*key, value.as_str()));
+            return writeln!(out, "{}", fill("plugin_written", &at)).map(|()| 0);
+        }
         Command::Contacts(shared) => {
             request.command = "contacts".into();
             shared
@@ -383,7 +395,7 @@ fn wait(home: &Path, args: &Waiting, out: &mut impl Write) -> io::Result<u8> {
         .session
         .clone()
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let (session, project) = here(&args.agent, &native, &directory);
+    let (session, project) = here(home, (&args.agent, &native), &directory, args.attached);
     Wait {
         home,
         session: &session,

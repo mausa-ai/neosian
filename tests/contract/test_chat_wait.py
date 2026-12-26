@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -13,6 +15,14 @@ from typing import Any
 import pytest
 
 from tests.contract.chat_support import ChatHost, chat_host, signed_in
+from tests.contract.profile_support import (
+    PREFIX,
+    PROFILE,
+    WORKSPACE,
+    bind,
+    install,
+    run,
+)
 from tests.contract.support import Binary
 from tests.contract.test_machine_login import SECRET, TRUST
 
@@ -130,6 +140,49 @@ def test_a_notice_names_who_and_where_and_not_what(
         assert host.said.get(timeout=10) == got
         assert host.reads == []
         assert wait.end() == 0
+
+
+def banner(binary: Binary, native: str, profile: str) -> str:
+    """The ID a session's start hook gives the agent, under a named profile."""
+    payload = {
+        "session_id": native,
+        "hook_event_name": "SessionStart",
+        "source": "startup",
+        "cwd": str(binary.directory),
+    }
+    command = ("record", "--agent", "claude-code", "--profile", profile)
+    result = run(binary, *command, env=TRUST, stdin=json.dumps(payload))
+    assert result.returncode == 0, result.stderr
+    found = re.search(r"session identity: ([\w-]+);", result.stdout)
+    assert found is not None, result.stdout
+    return found[1]
+
+
+@pytest.mark.parametrize("first", ["hook", "listener"])
+def test_a_session_listens_by_the_id_in_its_banner(
+    binary: Binary, host: ChatHost, first: str
+) -> None:
+    # Chosen by name: the directory would say the host's default workspace.
+    mine = "99999999-2222-4333-8444-555555555555"
+    install(binary, PROFILE.replace(WORKSPACE, mine))
+    root = str(binary.directory / "portable-store")
+    bind(binary, "--root", root)
+    session = ("--session", "native-1", "--agent", "claude-code", "--attached")
+    names = [banner(binary, "native-1", "portable")] if first == "hook" else []
+    with waiting(binary, *session) as wait:
+        if first == "listener":
+            time.sleep(0.5)
+            names.append(banner(binary, "native-1", "portable"))
+        assert host.said.get(timeout=10)["session"] == names[0]
+        host.tell.put({"type": "ready"})
+        assert wait.line()["session"] == names[0]
+    assert names[0].startswith(f"w-{mine.replace('-', '')}-")
+    # An agent's own loop may give the ID from the banner instead.
+    with waiting(binary, "--session", names[0], "--agent", "claude-code"):
+        assert host.said.get(timeout=10)["session"] == names[0]
+    # A session no hook named goes by its directory's workspace.
+    with waiting(binary, "--session", "native-2", "--agent", "claude-code"):
+        assert host.said.get(timeout=10)["session"].startswith(PREFIX)
 
 
 def test_a_host_alone_starts_no_turn(binary: Binary, host: ChatHost) -> None:

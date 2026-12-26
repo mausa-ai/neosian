@@ -4,7 +4,6 @@
 // A notice says who wrote and where. The message itself is read by the agent
 // through neosian's tool, which marks it as someone else's words.
 const SERVER = 'neosian';
-const TOOL = `mcp__${SERVER}__chat`;
 const ANY_TOOL = /^mcp__neosian[\w-]*__chat$/; // An older registration has another server name.
 const NOTICE = '[neosian chat]';
 const AGAIN = 60000; // A listener that ended by accident is started once more after this.
@@ -160,9 +159,13 @@ export function register(on) {
     return result;
   });
 
-  // Answers come back to the session a message names.
-  on('tool.call', { tool: TOOL }, async ($, e, next) =>
-    next(identity && !e.session ? { ...e, session: identity } : e));
+  // Answers come back to the session a message names, so it is always the one
+  // that listens here, also when the agent knows itself by another ID.
+  on('tool.call', { tool: ANY_TOOL }, async ($, e, next) => {
+    // Reading a chat's latest shows what a notice still waiting for it is about.
+    if (e.command === 'read' && !e.before) waiting.delete(e.chat);
+    return next(identity ? { ...e, session: identity } : e);
+  });
 
   on('session.end', async ($, e, next) => {
     life += 1;

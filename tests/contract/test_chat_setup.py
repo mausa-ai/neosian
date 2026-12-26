@@ -10,7 +10,14 @@ from typing import Any
 
 import pytest
 
-from tests.contract.chat_support import ChatHost, chat, chat_host, login, signed_in
+from tests.contract.chat_support import (
+    ChatHost,
+    chat,
+    chat_host,
+    login,
+    login_unasked,
+    signed_in,
+)
 from tests.contract.profile_support import run
 from tests.contract.support import Binary
 from tests.contract.test_machine_login import TRUST
@@ -110,7 +117,7 @@ def test_a_messages_only_account_connects_chats_and_nothing_else(
     env = claude(binary)
     (binary.directory / ".cursor").mkdir()
     host.plan = "messages"
-    host.allow(login(binary, host)[0]["verification_uri_complete"])
+    login(binary, host, host.allow)
     rows = setup(binary, env, "--yes")["clients"]
     assert {row["client"] for row in rows} == {"claude-code", "cursor"}
     assert all(row["hooks"] is None for row in rows)
@@ -150,7 +157,7 @@ def test_a_client_with_local_memory_keeps_it_on_a_messages_only_account(
     setup(binary, env, "--client", "claude-code")
     before, hooks = server(binary), settings(binary)["hooks"]
     host.plan = "messages"
-    host.allow(login(binary, host)[0]["verification_uri_complete"])
+    login(binary, host, host.allow)
     setup(binary, env, "--client", "claude-code")
     assert (server(binary), settings(binary)["hooks"]) == (before, hooks)
     assert settings(binary)["enabledPlugins"][PLUGIN] is True
@@ -173,11 +180,47 @@ def test_connect_installs_the_notices(binary: Binary, host: ChatHost) -> None:
     assert told.returncode == 0 and "will not be told" in told.stderr
 
 
+def test_notices_turned_off_stay_off(binary: Binary, host: ChatHost) -> None:
+    env = claude(binary)
+    signed_in(binary, host)
+    setup(binary, env, "--client", "claude-code", "--claude-chat", "off")
+    assert settings(binary)["enabledPlugins"][PLUGIN] is False
+    assert (
+        "neosian"
+        in json.loads((binary.directory / ".claude.json").read_text())["mcpServers"]
+    )
+    # Neither a later setup nor allowing the machine again turns them on.
+    setup(binary, env, "--client", "claude-code")
+    assert run(binary, "chat", "connect", env=env).returncode == 0
+    assert run(binary, "setup", "--refresh", "--json", env=env).returncode == 0
+    assert settings(binary)["enabledPlugins"][PLUGIN] is False
+
+
+def test_the_plugin_goes_to_a_folder_of_ones_own(binary: Binary) -> None:
+    folder = binary.directory / "notices"
+    for _ in range(2):  # Again after an update.
+        written = run(binary, "chat", "plugin", str(folder))
+        assert written.returncode == 0 and str(folder) in written.stdout
+    bridge = json.loads((folder / "bridge.json").read_text())
+    assert Path(bridge["neosian"]).samefile(binary.executable)
+    shipped = Path("assets/clients/claude-chat")
+    for path in (one for one in shipped.rglob("*") if one.is_file()):
+        if path.name != "bridge.json":
+            copy = folder / path.relative_to(shipped)
+            assert copy.read_text() == path.read_text(), path
+    other = binary.directory / "other"
+    other.mkdir()
+    (other / "mine.txt").write_text("kept")
+    refused = run(binary, "chat", "plugin", str(other))
+    assert refused.returncode == 1 and "something else" in refused.stderr
+    assert [one.name for one in other.iterdir()] == ["mine.txt"]
+
+
 def test_the_chat_only_server_answers_before_it_is_allowed(
     binary: Binary, host: ChatHost
 ) -> None:
     host.plan = "messages"
-    link = login(binary, host)[0]["verification_uri_complete"]
+    link = login_unasked(binary, host)
     call = {"name": "chat", "arguments": {"command": "contacts"}}
     lines = [
         {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}},

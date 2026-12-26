@@ -357,6 +357,17 @@ def test_a_partial_setup_failure_names_the_agent(binary: Binary) -> None:
     assert verbose.count(NOTICE) == 1
 
 
+@unix
+def test_a_login_can_leave_the_agents_alone(binary: Binary) -> None:
+    env = {**BEARER, **clients(binary, False)}
+    with login_host() as (_, url):
+        command = ["login", "--host", url, "--workspace", "none", "--no-agents"]
+        code, text = terminal(binary, command, env, [])
+    assert code == 0, text
+    assert "Choose agents" not in text and "[x]" not in text
+    assert "neosian setup --write" in text
+
+
 def test_standalone_setup_keeps_its_own_report(binary: Binary) -> None:
     (binary.directory / ".cursor").mkdir()
     result = run(binary, "setup", "--write", "--client", "cursor", env={"PATH": ""})

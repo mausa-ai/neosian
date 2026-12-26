@@ -15,7 +15,7 @@ pub mod machine;
 mod people;
 mod reading;
 pub mod service;
-mod session;
+pub mod session;
 mod show;
 mod socket;
 pub mod unread;

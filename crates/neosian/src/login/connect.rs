@@ -389,9 +389,11 @@ pub(super) fn run(
         if !automatic {
             super::retire::drain(&home, |w| ui.mark(Mark::Warn, w))?;
         }
-        let settled = issued
-            .as_ref()
-            .map(|_| machine::settle(&home, chat.as_ref()));
+        let settled = issued.as_ref().map(|_| {
+            machine::settle(&home, chat.as_ref(), || {
+                let _ = ui.say(&steps::handover());
+            })
+        });
         if let Some(standing) = settled.flatten() {
             report["messages"] = json!(standing);
         }

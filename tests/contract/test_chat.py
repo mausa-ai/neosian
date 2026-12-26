@@ -7,6 +7,8 @@ import os
 import re
 import stat
 import subprocess
+import threading
+import time
 from collections.abc import Iterator
 from typing import Any
 
@@ -19,6 +21,7 @@ from tests.contract.chat_support import (
     chat,
     chat_host,
     login,
+    login_unasked,
     signed_in,
 )
 from tests.contract.profile_support import run
@@ -68,7 +71,8 @@ def test_the_link_carries_the_key_and_no_request_does(
     public, proof = found[2], found[3]
     assert end["messages"] == "waiting"
     sent = [data for path, _, _, data in host.calls if path == "/chat/machine"]
-    assert sent == [{"public_key": public}]
+    # Asked again while the page may still hand the keys over, then given up.
+    assert len(sent) > 5 and all(one == {"public_key": public} for one in sent)
     assert proof not in repr(host.calls) + repr(host.seen)
     kept = binary.home / "login" / "chat.toml"
     if os.name != "nt":
@@ -107,14 +111,30 @@ def test_each_sign_in_makes_its_own_key(binary: Binary, host: ChatHost) -> None:
     first = signed_in(binary, host)
     host.tokens += ("another-secret",)
     host.issued_token = "another-secret"
-    second = login(binary, host)[0]["verification_uri_complete"]
+    second = login_unasked(binary, host)
     assert first not in second
     assert "chat connect" in chat(binary, "contacts").stderr
 
 
+def test_login_waits_for_keys_that_come_after_the_approval(
+    binary: Binary, host: ChatHost
+) -> None:
+    def later(link: str) -> None:
+        def seal() -> None:
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                if any(call[0] == "/chat/machine" for call in host.calls):
+                    host.allow(link)
+                    return
+                time.sleep(0.05)
+
+        threading.Thread(target=seal, daemon=True).start()
+
+    assert login(binary, host, later)[1]["messages"] == "ready"
+
+
 def test_connect_waits_for_the_browser(binary: Binary, host: ChatHost) -> None:
-    login(binary, host)
-    host.sealed.clear()
+    login_unasked(binary, host)
     process = subprocess.Popen(
         [str(binary.executable), "chat", "connect", "--json"],
         cwd=binary.directory,

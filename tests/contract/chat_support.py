@@ -11,8 +11,9 @@ import hashlib
 import json
 import queue
 import struct
+import subprocess
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler
@@ -295,16 +296,46 @@ def chat_host() -> Iterator[ChatHost]:
         yield host
 
 
-def login(binary: Binary, host: Host) -> list[dict[str, Any]]:
+def login(
+    binary: Binary, host: Host, allow: Callable[[str], object] | None = None
+) -> list[dict[str, Any]]:
+    """Sign in. `allow` gets the link while the command still runs, as the
+    person's browser does."""
     arguments = ("--host", host.url + "/host", "--workspace", "none", "--json")
-    result = run(binary, "login", *arguments, env=TRUST)
-    assert result.returncode == 0, (result.stdout, result.stderr)
-    return [json.loads(line) for line in result.stdout.splitlines()]
+    process = subprocess.Popen(
+        [str(binary.executable), "login", *arguments],
+        cwd=binary.directory,
+        env={**binary.environment(), **TRUST},
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+    )
+    try:
+        assert process.stdout is not None
+        first = process.stdout.readline()
+        if allow is not None and first:
+            allow(json.loads(first)["verification_uri_complete"])
+        rest, errors = process.communicate(timeout=40)
+    finally:
+        process.kill()
+    assert process.returncode == 0, (first, rest, errors)
+    return [json.loads(line) for line in (first + rest).splitlines()]
+
+
+def login_unasked(binary: Binary, host: ChatHost) -> str:
+    """Sign in before messages are set up, so that nothing waits; the link."""
+    host.set_up = False
+    link: str = login(binary, host)[0]["verification_uri_complete"]
+    host.set_up = True
+    return link
 
 
 def signed_in(binary: Binary, host: ChatHost) -> str:
     """Sign in, and allow the machine as the person would in the browser."""
-    public = host.allow(login(binary, host)[0]["verification_uri_complete"])
+    link: str = login(binary, host, host.allow)[0]["verification_uri_complete"]
+    public = link.split("#k=")[1].split(".")[0]
     assert chat(binary, "status").returncode == 0
     return public
 

@@ -2,6 +2,13 @@
 //! context banner gives the agent, and its directory's name.
 
 use std::path::Path;
+use std::time::{Duration, Instant};
+
+use super::closed::{self, Known};
+
+/// How long a listener waits for its session's start hook to name it. Both
+/// start with the session, in no order.
+const NAMING: Duration = Duration::from_secs(3);
 
 /// Who reads and writes: the host needs it to tell whose messages these are.
 /// One addressed to another of the person's agents stays unread for that one.
@@ -65,9 +72,41 @@ impl Me {
     }
 }
 
-/// The ID neosian gives the native session `native` of `agent`, as its
-/// hooks do: under the directory's profile, or the native ID itself.
-pub fn id(agent: &str, native: &str, directory: &Path) -> String {
+/// A session started, and its context banner calls it `id`. Kept where this
+/// machine may read chats, so that its listener goes by the same name.
+pub fn started(home: &Path, id: &str, agent: &str, native: &str, directory: &Path) {
+    if native.is_empty() || crate::harness::is_child() || !super::machine::opened(home) {
+        return;
+    }
+    let known = Known {
+        agent: agent.into(),
+        native: native.into(),
+        directory: directory.into(),
+    };
+    closed::remember(home, id, &known);
+}
+
+/// The ID neosian gives the native session `native` of `agent`: the one its
+/// start hook gave it, which `native` may be already. The hook knows a profile
+/// however it was chosen. Without one, the ID under the directory's profile, or
+/// the native ID itself. `starting` waits a moment for the hook, on a machine
+/// that has profiles.
+pub fn id(home: &Path, agent: &str, native: &str, directory: &Path, starting: bool) -> String {
+    if closed::find(home, native).is_some_and(|known| known.native != native) {
+        return native.into();
+    }
+    let profiles = || crate::profile::files::registry(home).is_ok_and(|r| !r.profiles.is_empty());
+    let until = Instant::now() + NAMING;
+    let waits = starting && profiles();
+    loop {
+        if let Some(name) = closed::named(home, agent, native) {
+            return name;
+        }
+        if !waits || Instant::now() >= until {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
     match crate::profile::resolve::selected(None, directory) {
         Ok(Some(found)) => crate::record::profile::conversation_id(
             &found.profile.conversation_prefix(),

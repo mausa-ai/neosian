@@ -22,7 +22,7 @@ pub struct Setup {
     #[arg(long, conflicts_with = "write")]
     check: bool,
     /// Bring existing user-level registrations to this release; connect nothing new (update runs this).
-    #[arg(long, conflicts_with_all = ["write", "check", "client", "level", "binary", "yes", "root", "url", "profile", "claude_cache", "codex_skills"])]
+    #[arg(long, conflicts_with_all = ["write", "check", "client", "level", "binary", "yes", "root", "url", "profile", "claude_cache", "claude_chat", "codex_skills"])]
     refresh: bool,
     /// With --refresh: move every client still on neosian-memory to neosian, after listing what was found.
     #[arg(long, requires = "refresh")]
@@ -50,6 +50,9 @@ pub struct Setup {
     /// Install idle cache maintenance for Claude Code, or disable it and restore its prior statusline.
     #[arg(long, default_value = "auto", value_parser = ["auto", "off"])]
     claude_cache: String,
+    /// Install notices about chat messages for Claude Code, or turn them off and leave them off.
+    #[arg(long, default_value = "auto", value_parser = ["auto", "off"])]
+    claude_chat: String,
     /// Install Codex's upkeep skill, preserve an opt-out, explicitly enable it, or remove it.
     #[arg(long, default_value = "auto", value_parser = ["auto", "on", "off"])]
     codex_skills: String,
@@ -252,7 +255,9 @@ fn install_pair(args: &Setup, context: &Context, client: &str) -> Value {
             && row["hooks"]["applied"] == true;
         row["skills"] = codex_skills::install(context, &args.codex_skills, args.write && ready);
     }
-    if client == "claude-code"
+    if client == "claude-code" && args.claude_chat == "off" {
+        row["chat"] = chat_install::disable(context, &args.level, args.write);
+    } else if client == "claude-code"
         && crate::profile::files::home().is_ok_and(|home| machine::offered(&home))
     {
         row["chat"] = chat_install::install(context, &args.level, args.write);

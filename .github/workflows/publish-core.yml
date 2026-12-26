@@ -25,6 +25,8 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     outputs:
       version: ${{ steps.version.outputs.version }}
       revision: ${{ steps.version.outputs.revision }}
@@ -69,6 +71,11 @@ jobs:
               gh release upload "$RELEASE_TAG" "$path"
             fi
           done
+      # dist attests what it hosts; these files join the release after it.
+      - if: steps.version.outputs.publish == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: target/docs/*
 
   # One native build per architecture (no emulation, no third-party
   # action); the smoke — the health route and the version inside the

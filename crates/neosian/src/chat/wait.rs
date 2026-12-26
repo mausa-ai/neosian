@@ -331,9 +331,15 @@ fn ended(code: u16, reason: &str) -> End {
 }
 
 /// The session a client's own ID names, and the directory's project.
-pub fn here(agent: &str, native: &str, directory: &Path) -> (String, Option<String>) {
+/// `starting`: the session may have begun a moment ago.
+pub fn here(
+    home: &Path,
+    (agent, native): (&str, &str),
+    directory: &Path,
+    starting: bool,
+) -> (String, Option<String>) {
     (
-        session::id(agent, native, directory),
+        session::id(home, agent, native, directory, starting),
         session::project(directory),
     )
 }

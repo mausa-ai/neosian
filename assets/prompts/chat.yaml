@@ -132,6 +132,8 @@ status_waiting: "Messages: this machine is not allowed yet. Run neosian chat con
 status_setup: "Messages: not set up yet. Open Messages in the web app."
 status_sessions: "Listening sessions: {{count}}"
 status_unread: "Chats with unread messages: {{count}}"
+plugin_written: "The plugin is in {{directory}}. Start the sessions that should hear of messages with claude --plugin-dir and that directory."
+plugin_occupied: "That directory holds something else. Name an empty one, or one this command wrote."
 resume_unknown: "this machine does not know that session"
 resume_unsupported: "sessions of {{agent}} cannot be resumed yet"
 resume_no_client: "claude is not on PATH"
