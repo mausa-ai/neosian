@@ -1,16 +1,17 @@
-//! The offer to bring local memory along (the L1c slice of the L1 plan,
-//! the owner's ruling on consent). It is made after discovery and before
-//! the device start, only when the host names an `import_endpoint`, the
-//! home holds memory and the login is a person's: in a terminal it asks
-//! once, default no; `--import` answers yes. A refresh, an environment
-//! credential, `--non-interactive`, `--json` without `--import` and any
-//! login whose stdin is not a terminal never ask and never import.
+//! The offer to bring local memory along (the L1c slice of the L1 plan).
+//! The terminal asks nothing: login measures the home and sends its totals
+//! with the device start, and the approval page asks, since only there is
+//! the account known, and one that includes messages alone has no place for
+//! memory. The offer is made only when the host names an `import_endpoint`,
+//! the home holds memory and the login is a person's (in a terminal, or with
+//! `--import`). A refresh, an environment credential, `--non-interactive`,
+//! `--json` without `--import` and any login whose stdin is not a terminal
+//! never measure, never offer and never import.
 //!
-//! The person sees the offered totals, that imported history carries tool
-//! arguments and output exactly as stored and may hold secrets, and that
-//! approving the machine and importing are separate choices. An offer that
-//! never reaches Begin leaves nothing behind: its snapshot is disposed of
-//! when the offer is dropped, unless the journal took it over.
+//! Nothing but the totals leaves the machine before the machine document
+//! says that the approval included the import. An offer that is not taken up
+//! leaves nothing behind: its snapshot is disposed of when the offer is
+//! dropped, unless the journal took it over.
 
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -27,7 +28,7 @@ use crate::login::host::{Discovery, Result};
 use crate::login::local::{self, State};
 use crate::login::output::{Mark, View, fill, host as shown, lost, say};
 
-/// An accepted offer: the snapshot and what it holds.
+/// An offer: the snapshot, what it holds and, after the sign-in, the choice.
 pub(crate) struct Offer {
     pub home: PathBuf,
     pub host: String,
@@ -44,6 +45,8 @@ pub(crate) struct Offer {
     pub held: Option<std::fs::File>,
     /// The digest of the credential this login just approved and installed.
     pub credential: Option<String>,
+    /// The person chose the import on the approval page.
+    pub approved: bool,
 }
 
 impl Offer {
@@ -62,10 +65,9 @@ impl Drop for Offer {
     }
 }
 
-/// The offer: totals, what stays here by reason, the secrets sentence and
-/// the separate choices.
-fn told(ui: &mut View<impl Write>, units: &[Unit], local: &[Left]) -> io::Result<()> {
-    ui.say(&report::filled("memory_offer", &Offered::of(units).words()))?;
+/// What `--import` adds in the terminal: what stays here by reason, the
+/// secrets sentence, and where to choose.
+fn told(ui: &mut View<impl Write>, units: &[Unit], local: &[Left], host: &str) -> io::Result<()> {
     for reason in [NO_TURNS, UNFIT] {
         let n = local.iter().filter(|l| l.reason == reason).count();
         if n > 0 {
@@ -73,12 +75,14 @@ fn told(ui: &mut View<impl Write>, units: &[Unit], local: &[Left]) -> io::Result
             ui.say(&report::filled(&format!("memory_left_{reason}"), &words))?;
         }
     }
-    ui.say(&say("memory_secrets"))?;
-    ui.say(&say("memory_separate"))
+    if units.iter().any(|u| u.kind != "scope") {
+        ui.say(&say("memory_secrets"))?;
+    }
+    ui.say(&fill("memory_choose", &[("host", &shown(host))]))
 }
 
-/// Makes the offer when this login may; None when it may not, when the
-/// home holds nothing to import, or when the person declines.
+/// Makes the offer when this login may; None when it may not, or when the
+/// home holds nothing to import.
 pub(crate) fn offer(
     args: &Login,
     prior: Option<&State>,
@@ -97,8 +101,8 @@ pub(crate) fn offer(
         }
         return Ok(None);
     };
-    let ask = !args.import && !args.json && io::stdin().is_terminal();
-    if !(args.import || ask) || !holds_store(home) {
+    let person = !args.json && io::stdin().is_terminal();
+    if !(args.import || person) || !holds_store(home) {
         if args.import {
             ui.step(&say("step_memory")).map_err(lost)?;
             ui.mark(Mark::Ok, &say("memory_empty")).map_err(lost)?;
@@ -113,19 +117,52 @@ pub(crate) fn offer(
     if super::journal::read(home)?.is_some() {
         return Err(fill("import_waiting", &[("host", &shown(url))]));
     }
+    let mut offer = match measured(home) {
+        Ok(offer) => offer,
+        Err(reason) if args.import => return Err(reason),
+        // Nobody asked for an import, so the login goes on without one.
+        Err(reason) => {
+            let line = fill("memory_unmeasured", &[("reason", &shown(&reason))]);
+            ui.mark(Mark::Warn, &line).map_err(lost)?;
+            return Ok(None);
+        }
+    };
+    offer.host = url.to_string();
+    offer.endpoint = endpoint;
+    offer.account = prior.map(|s| s.account.id.clone());
+    if offer.units.is_empty() {
+        if args.import {
+            // What stays here is named with its reason, also when nothing goes (N6).
+            report::named(ui, &offer.local).map_err(lost)?;
+        }
+        ui.mark(Mark::Ok, &say("memory_empty")).map_err(lost)?;
+        return Ok(None);
+    }
+    let totals = Offered::of(&offer.units).words();
+    ui.say(&report::filled("memory_offer", &totals))
+        .map_err(lost)?;
+    if args.import {
+        told(ui, &offer.units, &offer.local, &discovery.name).map_err(lost)?;
+    }
+    Ok(Some(offer))
+}
+
+/// A fresh snapshot of the home and what it holds, for no host yet.
+fn measured(home: &Path) -> Result<Offer> {
     snapshot::dispose(home).map_err(|f| f.message())?;
     let taken = snapshot::take(home).map_err(|f| f.message())?;
     let mut offer = Offer {
         home: home.to_path_buf(),
-        host: url.to_string(),
-        endpoint,
-        account: prior.map(|s| s.account.id.clone()),
+        host: String::new(),
+        endpoint: String::new(),
+        account: None,
         snapshot: taken,
         units: Vec::new(),
         local: Vec::new(),
         armed: false,
         held: None,
         credential: None,
+        approved: false,
     };
     let made = inventory(&offer.snapshot, &mut |_, _, _| Ok(())).map_err(|e| e.text())?;
     offer.units = made
@@ -147,27 +184,5 @@ pub(crate) fn offer(
             reason: o.reason.into(),
         })
         .collect();
-    if offer.units.is_empty() {
-        // What stays here is named with its reason, also when nothing goes (N6).
-        report::named(ui, &offer.local)
-            .and_then(|()| ui.mark(Mark::Ok, &say("memory_empty")))
-            .map_err(lost)?;
-        return Ok(None);
-    }
-    told(ui, &offer.units, &offer.local).map_err(lost)?;
-    if !ask {
-        ui.mark(Mark::Ok, &say("memory_chosen")).map_err(lost)?;
-        return Ok(Some(offer));
-    }
-    let question = fill("memory_question", &[("host", &shown(&discovery.name))]);
-    ui.prompt(&question).map_err(lost)?;
-    let mut answer = String::new();
-    io::stdin()
-        .read_line(&mut answer)
-        .map_err(|_| "cannot read the import answer")?;
-    if matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
-        return Ok(Some(offer));
-    }
-    ui.mark(Mark::Ok, &say("memory_declined")).map_err(lost)?;
-    Ok(None)
+    Ok(offer)
 }

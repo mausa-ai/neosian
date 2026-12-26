@@ -1,5 +1,5 @@
 //! The ways into an import at login (the L1c slice of the L1 plan): a login
-//! whose offer was accepted, `login --import` when an import is waiting
+//! whose approval included the import, `login --import` when an import is waiting
 //! (it resumes with the credential the session belongs to, never a new
 //! approval), and `login --discard-import`. A waiting import blocks every
 //! other login except a refresh, because a new approval would replace the
@@ -84,10 +84,13 @@ fn personal(units: &[Unit]) -> Option<String> {
         .then_some(scope)
 }
 
-/// After a login that installed the machine and accepted the offer: the
-/// import's answer for the JSON line, its exit code and its Next actions.
+/// After a login that installed the machine and made the offer: the import's
+/// answer for the JSON line, its exit code and its Next actions. An approval
+/// without the import sends nothing and keeps nothing; an account with
+/// messages alone (`memory` false) was never asked, so nothing is said.
 pub(super) fn offered(
     mut offer: Offer,
+    memory: bool,
     verbose: bool,
     ui: &mut View<impl Write>,
 ) -> Result<(Value, u8, Vec<String>)> {
@@ -126,6 +129,19 @@ pub(super) fn offered(
         stage: Stage::Begin,
         targets: Vec::new(),
     };
+    if !offer.approved {
+        if memory {
+            let host = shown(&state.discovery.name);
+            ui.step(&say("step_import"))
+                .and_then(|()| ui.mark(Mark::Ok, &fill("import_not_chosen", &[("host", &host)])))
+                .map_err(lost)?;
+        }
+        return Ok((
+            report::json(&Outcome::NotAuthorized, &journal),
+            0,
+            Vec::new(),
+        ));
+    }
     // Journalled before Begin: a rerun finds the session's credential and snapshot.
     journal::write(&home, &journal)?;
     offer.armed = true;

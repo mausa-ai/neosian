@@ -67,39 +67,43 @@ You can continue to use memory and skills while recording is paused.
 
 ## Bring local memory along
 
-When the host offers an import and this neosian home holds memory, a login
-in an interactive terminal shows what the home holds (memory scopes,
-conversations and their size) under "Your memory" and asks once whether to
-bring it to the host. The default is no. Without `--import`, no unattended
-login imports or asks: a login with `--non-interactive`, with
+When the host offers an import and this neosian home holds memory, the
+approval page in the browser asks whether to copy it to the host. The terminal
+asks nothing. Before the approval, a login in an interactive terminal measures
+the home and shows its totals (memory scopes, conversations and their size)
+under "Your memory". The device start carries those three numbers and nothing
+else about your memory, so the page can show them. An account that includes
+messages only has no place for memory, so its page does not ask.
+
+The copy is off until you select it. Approving the machine without it sends
+nothing, removes the snapshot, and the login says how to copy the memory
+later: `neosian login --import`, which asks on the approval page again and
+resumes an import that is waiting. No unattended login measures or offers
+anything without `--import`: one with `--non-interactive`, with
 `NEOSIAN_LOGIN_TOKEN`, with `--json`, or from a script whose input is not a
-terminal, and every refresh. With `--import`, the person who typed it has
-said yes, wherever it is typed, piped input included: it imports without
-asking, or resumes a waiting import. A host without an import is never
-mentioned, and `--import` against it is refused before the device start.
+terminal, and every refresh. A host without an import is never mentioned, and
+`--import` against it is refused before the device start.
 
 Imported history includes recorded tool arguments and tool output exactly
-as stored, so it may contain secrets; nothing is removed. Approving this
-machine and importing are separate choices: the approval page can approve
-the machine without the import, and the login then says so and imports
-nothing.
+as stored, so it may contain secrets; nothing is removed.
 
 To show those figures, login first takes a private snapshot of the home's
 store data under `login-import/` in the home (owner-only; the home itself
 is never changed): exact figures need a copy recovered and read apart from
 the home, since reading the live store can take its lock and run its
-recovery. The snapshot is taken before the question, so a large home costs
-time and about as much disk space again as its store data before you
-answer; a no removes it at once, and a snapshot that no journal names (a
-login stopped at the question) is removed by the next login before
-anything else, which says so with `--verbose`. The copy takes what the
+recovery. The snapshot is taken before the approval, so a large home costs
+time and about as much disk space again as its store data until you
+decide. Approving without the copy removes it at once, and a snapshot that no
+journal names (a login stopped before the approval) is removed by the next
+login before anything else, which says so with `--verbose`. When the home
+cannot be measured, the login says why and goes on without an import; with
+`--import` it stops there. The copy takes what the
 store reads: `conversations`, `.records` and `.transactions`, and each
 directory whose path is a valid scope with its `documents/`, `versions/`,
 `redactions.jsonl` and the scopes below it; any other file or directory of
 the home is not copied, and a symbolic link among what it takes, or at the
-snapshot's own directories, is refused. On a yes the device start carries the
-offered totals, and after the machine is installed the "Import" step sends
-each unit and commits. In a terminal, one progress bar shows how many of
+snapshot's own directories, is refused. When you selected the copy, the "Import"
+step sends each unit and commits after the machine is installed. In a terminal, one progress bar shows how many of
 this transfer's units have been processed. Redirected output, narrow terminals,
 `NO_COLOR`, `TERM=dumb` and `--json` use periodic plain counts. Use
 `--verbose` for one line per unit. A unit the host refuses is left out and the other

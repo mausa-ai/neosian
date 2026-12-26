@@ -112,15 +112,16 @@ pub(crate) fn after_connect(
     Ok((0, vec![say("next_resume_import")]))
 }
 
-/// After a login whose offer was accepted: the import, then, when the host
-/// succeeded, the directories.
+/// After a login that offered an import: the import when it was chosen, then,
+/// when the host succeeded, the directories.
 pub(crate) fn after_login(
     offer: Offer,
     doc: &mut Value,
     args: &Login,
     ui: &mut View<impl Write>,
 ) -> Result<(u8, Vec<String>)> {
-    let (mut answer, mut code, mut next) = offered(offer, args.verbose, ui)?;
+    let (mut answer, mut code, mut next) =
+        offered(offer, doc["plan"] != "messages", args.verbose, ui)?;
     if answer["status"] == "succeeded" {
         let (more, then) = after_success(args, &mut answer, Some(&mut *doc), ui)?;
         code = code.max(more);

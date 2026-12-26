@@ -1,9 +1,10 @@
 """`neosian login` brings local memory to the host it signs in to (the L1c
 slice of the L1 plan), against the fake host of `login_import_host.py`.
 
-Asked once, default no; `--import` answers yes. A decline, a host without
-`import_endpoint`, an empty home, a non-interactive login and a refresh send
-no import request at all. Begin, every unit, the commit and status follow
+The terminal asks nothing: login sends the home's totals with the device start
+and the approval page asks. An approval without the import, an account with
+messages alone, a host without `import_endpoint`, an empty home, a
+non-interactive login and a refresh send no import request at all. Begin, every unit, the commit and status follow
 the host contract; a unit the host refuses by name is left out and named; an
 interruption during the transfer resumes with the same session and the
 units the host holds are not sent again; a lost commit answer is settled by
@@ -36,7 +37,7 @@ from tests.contract.test_machine_login import SECRET, TRUST
 BEARER = {**TRUST, "NEOSIAN_LOGIN_TOKEN": SECRET}
 AREA = "login-import"
 OWNED = {AREA, "login", "profiles", "profile-bindings.toml", ".profile.lock"}
-QUESTION = r"Bring this memory to Test host\? \[y/N\]"
+TOTALS = "It holds 2 memory scopes and 3 conversations,"
 AGENTS = (r"Connect your agents now\? \[Y/n\]", "n\n")
 NAMES = ["user:contract", "user:contract/proj:demo", "cc-a", "cc-b", "cc-c"]
 NO_TURNS = {"kind": "conversation", "name": "cc-empty", "reason": "no_turns"}
@@ -239,27 +240,27 @@ def test_login_transfers_a_sealed_turn_past_the_whole_read_budget(
 
 
 @unix
-def test_a_yes_in_a_terminal_imports_and_says_so(binary: Binary) -> None:
+def test_a_choice_in_the_browser_imports_and_says_so(binary: Binary) -> None:
     before = seed(binary)
     with hosting() as host:
         code, raw = terminal(
             binary,
             ["login", "--host", host.url + "/host", "--workspace", "none"],
             {**TRUST, "TERM": "xterm", "NO_COLOR": ""},
-            [(QUESTION, "y\n"), AGENTS],
+            [AGENTS],
         )
         assert code == 0, raw
         assert routes(host) == FLOW
+        (totals,) = host.intents
+        assert (totals["scopes"], totals["conversations"]) == (2, 3)
     text = ANSI.sub("", raw)
     frames = re.findall(r"\r  \[([#-]+)\] (\d/5) +([0-9]+)%", text)
     assert frames[0] == ("-" * 20, "0/5", "0")
     assert frames[-1] == ("#" * 20, "5/5", "100")
     assert "5/5 100%\n  ok  Imported" in text
-    assert text.count("Bring this memory") == 1
-    assert "This machine holds 2 memory scopes and 3 conversations," in text
-    assert "1 conversation without turns will stay on this machine." in text
-    assert "it may contain secrets. Nothing is removed." in text
-    assert "approve the machine without the import." in text
+    said = " ".join(text.split())
+    assert TOTALS in said and "unless you choose that in the browser." in said
+    assert "[y/N]" not in text
     assert "  ok  Imported 2 memory scopes and 3 conversations" in text
     assert "  !   Left out conversation cc-empty: it holds no turns" in text
     # This directory's name gave no imported scope (L1d).
@@ -286,18 +287,62 @@ def test_progress_ends_before_a_transfer_error(binary: Binary) -> None:
 
 
 @unix
-def test_a_no_sends_nothing_and_keeps_no_copy(binary: Binary) -> None:
+def test_an_approval_without_the_import_sends_nothing_and_keeps_no_copy(
+    binary: Binary,
+) -> None:
     before = seed(binary)
-    with hosting() as host:
+    with hosting(approve_import=False) as host:
         code, raw = terminal(
             binary,
             ["login", "--host", host.url + "/host", "--workspace", "none"],
             TRUST,
-            [(QUESTION, "n\n"), AGENTS],
+            [AGENTS],
         )
         assert code == 0, raw
+        assert len(host.intents) == 1 and host.imports() == []
+    said = " ".join(ANSI.sub("", raw).split())
+    assert "ok Your memory stays on this machine. To copy it to Test host later" in said
+    assert "Left out" not in said
+    assert not (binary.home / AREA).exists()
+    assert source(binary) == before
+
+
+@unix
+def test_an_account_with_messages_only_is_asked_and_told_nothing_more(
+    binary: Binary,
+) -> None:
+    """The plan is known only after the sign-in; such a host neither asks nor
+    says that the import was chosen."""
+    before = seed(binary)
+    with hosting(approve_import=False, messages_only=True) as host:
+        code, raw = terminal(
+            binary, ["login", "--host", host.url + "/host"], TRUST, [AGENTS]
+        )
+        assert code == 0, raw
+        assert len(host.intents) == 1 and host.imports() == []
+    said = " ".join(ANSI.sub("", raw).split())
+    assert "The memory on this machine stays here, as it is." in said
+    after = said[said.index("Connected to") :]
+    assert "--import" not in after and "Import" not in after
+    assert not (binary.home / AREA).exists()
+    assert source(binary) == before
+
+
+@unix
+def test_a_home_that_cannot_be_measured_does_not_stop_a_login(binary: Binary) -> None:
+    before = seed(binary)
+    link = binary.home / "conversations" / "elsewhere"
+    link.symlink_to(binary.directory)
+    with hosting() as host:
+        args = ["login", "--host", host.url + "/host", "--workspace", "none"]
+        code, raw = terminal(binary, args, TRUST, [AGENTS])
+        assert code == 0, raw
+        assert "Could not measure it" in ANSI.sub("", raw)
         assert host.intents == [None] and host.imports() == []
-    assert "Not importing. Your memory stays on this machine." in ANSI.sub("", raw)
+        asked = login(binary, host, "--workspace", "none", "--import")
+        assert asked.returncode == 1
+        assert host.intents == [None]
+    link.unlink()
     assert not (binary.home / AREA).exists()
     assert source(binary) == before
 
@@ -328,10 +373,14 @@ def test_the_host_can_approve_the_machine_without_the_import(binary: Binary) -> 
     with hosting(approve_import=False) as host:
         result = login(binary, host, "--workspace", "none", "--import", "--json")
         assert result.returncode == 0, result.stderr
-        assert routes(host) == ["POST /"]
+        assert routes(host) == []
     assert last(result)["import"]["status"] == "not_authorized"
     assert last(result)["event"] == "connected"
-    assert "approved this machine without the import" in result.stderr
+    said = " ".join(result.stderr.split())
+    assert "1 conversation without turns will stay on this machine." in said
+    assert "it may contain secrets. Nothing is removed." in said
+    assert "To copy it to Test host, select the copy on the approval page." in said
+    assert "Your memory stays on this machine." in said
     assert not (binary.home / AREA).exists()
     assert source(binary) == before
 
@@ -503,15 +552,10 @@ def test_unattended_logins_and_refresh_never_import(binary: Binary) -> None:
     before = seed(binary)
     with hosting() as host:
         args = ["login", "--host", host.url + "/host", "--workspace", "none"]
-        code, raw = terminal(
-            binary, [*args, "--non-interactive"], BEARER, [(QUESTION, "y\n")]
-        )
-        assert code == 0, raw
-        code, raw = terminal(
-            binary, ["login", "--refresh"], BEARER, [(QUESTION, "y\n")]
-        )
-        assert code == 0, raw
-        assert "Bring this memory" not in raw and "Your memory" not in raw
+        for argv in ([*args, "--non-interactive"], ["login", "--refresh"]):
+            code, raw = terminal(binary, argv, BEARER, [])
+            assert code == 0, raw
+            assert "Your memory" not in raw
         flag = login(binary, host, "--import", env=BEARER)
         assert flag.returncode == 1 and "unset NEOSIAN_LOGIN_TOKEN" in flag.stderr
         clash = login(binary, host, "--import", "--non-interactive", env=BEARER)
@@ -522,8 +566,8 @@ def test_unattended_logins_and_refresh_never_import(binary: Binary) -> None:
         device.directory.mkdir()
         seed(device)
         assert login(device, host, "--workspace", "none").returncode == 0
-        code, raw = terminal(device, ["login", "--refresh"], TRUST, [(QUESTION, "y\n")])
-        assert code == 0 and "Bring this memory" not in raw, raw
+        code, raw = terminal(device, ["login", "--refresh"], TRUST, [])
+        assert code == 0 and "Your memory" not in raw, raw
         assert host.imports() == [] and host.intents == [None]
     assert source(binary) == before
 
@@ -533,7 +577,7 @@ def test_an_empty_home_is_not_offered(binary: Binary) -> None:
     with hosting() as host:
         args = ["login", "--host", host.url + "/host", "--workspace", "none"]
         code, raw = terminal(binary, args, TRUST, [AGENTS])
-        assert code == 0 and "Bring this memory" not in raw, raw
+        assert code == 0 and "Your memory" not in raw, raw
         flag = login(binary, host, "--import")
         assert flag.returncode == 0, flag.stderr
         assert "This machine holds no memory to import." in flag.stderr

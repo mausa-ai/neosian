@@ -169,6 +169,10 @@ pub struct Machine {
     pub notice: String,
     #[serde(default)]
     pub capture_locked_off: bool,
+    /// The approval of this credential included the import the login asked
+    /// about, and it may still begin.
+    #[serde(default)]
+    pub import_approved: bool,
     pub profiles: BTreeMap<String, Profile>,
     #[serde(default)]
     pub repositories: Vec<Repository>,

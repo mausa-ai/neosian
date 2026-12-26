@@ -103,6 +103,7 @@ mod tests {
             token_id: "one".into(),
             name: "Windows".into(),
             expires_at: None,
+            import_approved: false,
         };
         write_secret(&home, local::STAGED, &issued).unwrap();
         let staged = local::path(&home, local::STAGED).unwrap();

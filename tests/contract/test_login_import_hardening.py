@@ -12,7 +12,6 @@ may not. The home's store data stays byte for byte as it was.
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 import time
 from typing import Any
@@ -23,7 +22,6 @@ from tests.contract.support import Binary
 from tests.contract.test_login_import import (
     AREA,
     NAMES,
-    QUESTION,
     hosting,
     interrupted,
     journal,
@@ -43,8 +41,8 @@ def flat(text: str) -> str:
     return " ".join(text.split())
 
 
-def killed_at_the_question(binary: Binary, host: ImportHost) -> None:
-    """A first login in a terminal, killed while it asks whether to import."""
+def killed_before_the_choice(binary: Binary, host: ImportHost) -> None:
+    """A first login in a terminal, killed while the approval page waits."""
     import fcntl
     import pty
     import select
@@ -65,7 +63,7 @@ def killed_at_the_question(binary: Binary, host: ImportHost) -> None:
     os.close(slave)
     shown, deadline = "", time.monotonic() + 60
     try:
-        while not re.search(QUESTION, ANSI.sub("", shown)):
+        while "Waiting for approval" not in ANSI.sub("", shown):
             assert time.monotonic() < deadline, shown
             if select.select([master], [], [], 1)[0]:
                 shown += os.read(master, 4096).decode()
@@ -79,10 +77,10 @@ def killed_at_the_question(binary: Binary, host: ImportHost) -> None:
 def test_a_copy_without_consent_does_not_outlive_its_login(binary: Binary) -> None:
     before = seed(binary)
     with hosting() as host:
-        killed_at_the_question(binary, host)
+        killed_before_the_choice(binary, host)
         assert (binary.home / AREA / "snapshot").is_dir()
         assert not (binary.home / AREA / "journal.json").exists()
-        assert host.intents == [] and host.imports() == []
+        assert len(host.intents) == 1 and host.imports() == []
         plain = login(binary, host, "--workspace", "none", "--verbose")
         assert plain.returncode == 0, plain.stderr
         assert "Removed a copy of your memory that a login left" in plain.stderr

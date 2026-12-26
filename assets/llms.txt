@@ -3,7 +3,7 @@
 > Memory and context for the agent you already use. One Rust binary,
 > CLI/MCP/HTTP interfaces, state on your own files or Postgres.
 
-Release: 3.4.1. Read installed pages with `neosian docs TOPIC` or the MCP
+Release: 3.4.2. Read installed pages with `neosian docs TOPIC` or the MCP
 `docs` tool. They are versioned with the executable and are authoritative
 for that version. The release's neosian-docs.json carries the same pages.
 
@@ -64,8 +64,8 @@ enable`, on Postgres with operator-installed records extension 1 or 2.
 gains views and `search_history` kinds, on every store. A Stop queues its
 turn and a detached lander sends it, at most two per home for at most ten
 minutes; `neosian record held` and `neosian record retry` manage what waits.
-An interactive login can offer to bring local memory to a host that
-advertises an import, default no.
+The browser approval of a login can include a copy of local memory, on a host
+that advertises an import; it is off until selected.
 
 Knowledge format 1 supports previewed Markdown/bundle imports into explicit
 mounted collections. Optional field rules are advisory; structure and source

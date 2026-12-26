@@ -156,8 +156,11 @@ class Session:
 @dataclass
 class ImportHost(Host):
     offers_import: bool = True
-    # The browser approval includes the import whenever the device start asked.
+    # The person chooses the import whenever the device start named totals. The
+    # machine document says so while the credential may still begin it.
     approve_import: bool = True
+    # An account that includes messages and no workspaces.
+    messages_only: bool = False
     # A unit name the host refuses at its first data request: (status, code).
     refuse: dict[str, tuple[int, str]] = field(default_factory=dict)
     # Lose the answer to the n-th request of a kind ("data", "commit",
@@ -212,7 +215,13 @@ class ImportHost(Host):
                 self.release.wait(30)
                 return None
             stated = stated if self.varies else self.variant
-            return self.reply(path, auth, tag, body, stated)
+            code, data = self.reply(path, auth, tag, body, stated)
+            if code == 200 and (auth or "").removeprefix("Bearer ") in self.authorized:
+                data["import_approved"] = True
+            if code == 200 and self.messages_only:
+                data |= {"plan": "messages", "profiles": {}}
+                data.pop("default_profile")
+            return code, data
         if path == "/host":
             code, data = self.reply(path, auth, None, body)
             if self.offers_import:

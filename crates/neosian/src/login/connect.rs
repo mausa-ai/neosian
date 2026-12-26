@@ -169,6 +169,7 @@ impl Session<'_> {
             directories::settle(self.home, self.prior, &doc, finishing, project.as_ref())?;
         if let Some(c) = issued {
             c.account_id = doc.account.id.clone();
+            c.import_approved = doc.import_approved;
         }
         let capture = self.capture_preference()?;
         let shared_tools = doc.profiles.values().any(|profile| {
@@ -272,8 +273,8 @@ impl Session<'_> {
     }
 }
 
-/// The login, and the import offer it accepted (L1c), which the caller runs
-/// once the machine is installed.
+/// The login, and the import it offered (L1c) with the person's choice, which
+/// the caller acts on once the machine is installed.
 pub(super) fn run(
     args: &Login,
     automatic: bool,
@@ -343,7 +344,8 @@ pub(super) fn run(
     } else {
         import::finishing(args, &home, url)?
     };
-    // After discovery and before the device start: asked once, default no.
+    // Measured before the device start: the approval page asks, and only an
+    // account that includes memory (which nobody knows before the sign-in).
     let offer = if automatic || finishing.is_some() {
         None
     } else {
@@ -404,12 +406,13 @@ pub(super) fn run(
                 .map_err(|_| "cannot display capture policy")?;
         }
     }
-    // An accepted offer keeps the lock and the credential just approved
-    // until its journal is written (L1e, N1).
+    // The offer keeps the lock and the credential just approved until its
+    // journal is written (L1e, N1).
     let digest = local::digest(token.as_bytes());
     let offer = offer.map(|mut offer| {
         offer.held = Some(op);
         offer.credential = Some(digest);
+        offer.approved = issued.as_ref().is_some_and(|c| c.import_approved);
         offer
     });
     installed.map(|report| (report, offer))

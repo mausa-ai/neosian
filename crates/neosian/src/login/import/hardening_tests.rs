@@ -101,7 +101,7 @@ fn waiting(home: &Path, stage: Stage) -> Journal {
 }
 
 #[test]
-fn an_accepted_offer_binds_its_journal_to_the_credential_it_approved() {
+fn a_chosen_import_binds_its_journal_to_the_credential_it_approved() {
     let home = Scratch::new("l1e-credential");
     home.plant("user%3Ame/documents/a.md", DOC);
     // Another login installed its own credential of the same account.
@@ -117,9 +117,10 @@ fn an_accepted_offer_binds_its_journal_to_the_credential_it_approved() {
         armed: false,
         held: Some(local::lock(home.path()).unwrap()),
         credential: Some("approved".into()),
+        approved: true,
     };
     let mut ui = View::new(Vec::new(), Style::PLAIN);
-    let refused = offered(offer, false, &mut ui).unwrap_err();
+    let refused = offered(offer, true, false, &mut ui).unwrap_err();
     assert_eq!(refused, say("import_other_credential"));
     assert!(journal::read(home.path()).unwrap().is_none());
 }

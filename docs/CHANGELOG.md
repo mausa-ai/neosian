@@ -8,6 +8,18 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.4.2] - 2026-12-26
+
+- **The browser asks about your local memory, not the terminal.** `neosian
+  login` used to ask whether to bring this machine's memory to the host before
+  it knew your account, and the approval page then asked again. Now only the
+  page asks, the copy is off until you select it, and an account with messages
+  only is not asked at all. Login sends the page three numbers before you
+  decide: memory scopes, conversations and their total size. `--import` offers
+  the copy also outside a terminal, and you select it on the page.
+- A login goes on when this machine's memory cannot be measured, and says why.
+  Before, it stopped, also for people who wanted no import.
+
 ## [3.4.1] - 2026-12-26
 
 - **A session that cannot read chats is no longer started by one.** A Claude

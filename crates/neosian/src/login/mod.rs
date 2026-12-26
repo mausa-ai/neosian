@@ -59,8 +59,8 @@ pub struct Login {
     /// Also show identifiers and each agent's paths, commands and notes in text mode.
     #[arg(long)]
     verbose: bool,
-    /// Bring this machine's memory to the host after the browser approval,
-    /// without asking; resumes an import that is waiting.
+    /// Ask to copy this machine's memory to the host, also outside a terminal.
+    /// You choose it on the approval page. Resumes an import that is waiting.
     #[arg(long, conflicts_with_all = ["refresh", "non_interactive"])]
     import: bool,
     /// Discard a waiting import: the host's open session and the local copy.

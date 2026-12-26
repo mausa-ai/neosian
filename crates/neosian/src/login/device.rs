@@ -21,6 +21,9 @@ pub struct Credential {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expires_at: Option<String>,
+    /// What the machine document said about the import; never stored.
+    #[serde(skip)]
+    pub import_approved: bool,
 }
 
 #[derive(Deserialize)]
@@ -152,7 +155,7 @@ pub fn authorize(
         .chars()
         .take(64)
         .collect();
-    // The import intent rides only on an accepted offer (L1c).
+    // The totals of this home's memory, for the choice on the approval page.
     let mut start = json!({"name":name,"scopes":doc.scopes});
     if let Some(counts) = intent {
         start["import"] = counts;
@@ -222,6 +225,7 @@ pub fn authorize(
                 token_id: data.id,
                 name: data.name,
                 expires_at: data.expires_at,
+                import_approved: false,
             });
         }
         if !response.status().is_client_error() {
