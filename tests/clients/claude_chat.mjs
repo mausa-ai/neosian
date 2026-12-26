@@ -31,6 +31,10 @@ async function harness(extra = {}) {
       assert.equal(path, '/plugin/bridge.json');
       return extra.bridge ?? '{"neosian":"/bin/neosian"}';
     } },
+    tool: { list: async () => {
+      if (extra.noList) throw new Error('not on this Claude Code');
+      return (extra.tools?.() ?? ['Read', 'mcp__neosian__chat']).map(name => ({ name }));
+    } },
     ui: { toast: text => { toasts.push(text); } },
     prompt: { submit: args => { prompts.push(args); return extra.submit?.() ?? new Promise(() => {}); } },
     process: extra.old ? {} : {
@@ -98,6 +102,27 @@ test('an interactive session listens, and nothing else does', async () => {
   }
 });
 
+test('a session without the chat tool is told nothing until it has it', async () => {
+  const names = ['Read', 'mcp__neosian__memory', 'mcp__other__chat'];
+  const host = await started({ tools: () => names });
+  assert.equal(host.children.length, 0);
+  await host.raise('turn.start', {});
+  await host.raise('turn.complete', {});
+  assert.equal(host.children.length, 0);
+  // The person reconnected the server, which offers the tool now.
+  names.push('mcp__neosian__chat');
+  await host.raise('turn.complete', { agentId: 'sub' });
+  assert.equal(host.children.length, 0);
+  await host.raise('turn.complete', {});
+  assert.equal(host.children.length, 1);
+  assert.equal(host.children[0].argv.at(-1), 'native-1');
+  await host.raise('turn.complete', {});
+  assert.equal(host.children.length, 1);
+  for (const extra of [{ noList: true }, { tools: () => ['mcp__neosian-memory__chat'] }]) {
+    assert.equal((await started(extra)).children.length, 1);
+  }
+});
+
 test('an idle session gets the notice at once, as the plugin and not the person', async () => {
   const host = await started();
   const notice = told(ROOM, 'Bo');
@@ -109,7 +134,10 @@ test('an idle session gets the notice at once, as the plugin and not the person'
 
 test('a notice waits for the tool it names, and no longer than that', async () => {
   let ready;
-  const host = await started({ connect: () => new Promise(resolve => { ready = resolve; }) });
+  let slow = false;
+  const host = await started({ connect: () =>
+    slow ? new Promise(resolve => { ready = resolve; }) : { isConnected: true, server: 'neosian' } });
+  slow = true;
   await host.say(told(ROOM, 'Bo') + told(OTHER, 'Cy'));
   assert.equal(host.prompts.length, 0);
   ready({ isConnected: true, server: 'neosian' });
@@ -132,11 +160,12 @@ test('a notice waits for the tool it names, and no longer than that', async () =
 test('a session resumed with a notice waits for the tool, any other prompt does not', async () => {
   let asked = 0;
   const host = await started({ connect: () => { asked += 1; return { isConnected: true }; } });
+  const before = asked;
   const prompt = { text: `${JSON.parse(told(ROOM, 'Bo')).notice}\nRead it.` };
   assert.deepEqual(await host.raise('prompt.submit', prompt), prompt);
-  assert.equal(asked, 1);
+  assert.equal(asked, before + 1);
   await host.raise('prompt.submit', { text: 'What is in my chats?' });
-  assert.equal(asked, 1);
+  assert.equal(asked, before + 1);
 });
 
 test('a busy session gets one notice for each chat when its turn is over', async () => {

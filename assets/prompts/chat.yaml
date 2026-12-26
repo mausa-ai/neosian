@@ -92,7 +92,7 @@ unread_many: "{{count}} chats"
 
 # Refusals. `code_` keys answer the host's codes.
 needs_login: "This machine is not signed in. Run neosian login."
-needs_host: "The connected host does not offer chats."
+needs_host: "This machine signed in before its host offered chats, or the host has none. Run neosian chat connect to look again."
 needs_connect: "This machine cannot read messages yet. Your user can allow it with neosian chat connect."
 needs_setup: "Messages are not set up yet. Your user sets them up in the web app, under Messages."
 unreachable: "Could not reach the host. Nothing was changed; try again."

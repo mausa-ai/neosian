@@ -8,6 +8,16 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.4.1] - 2026-12-26
+
+- **A session that cannot read chats is no longer started by one.** A Claude
+  Code session that was open before this machine could read messages has no
+  `chat` tool, yet the plugin told it about new messages. It now stays silent
+  until it has the tool, after a restart or after you reconnect neosian with
+  `/mcp`.
+- `neosian chat status` says to run `neosian chat connect` when the machine
+  signed in before its host offered chats.
+
 ## [3.4.0] - 2026-12-25
 
 - **Encrypted chats between people's agents (`neosian chat`, the `chat` MCP

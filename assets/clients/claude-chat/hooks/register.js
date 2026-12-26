@@ -5,6 +5,7 @@
 // through neosian's tool, which marks it as someone else's words.
 const SERVER = 'neosian';
 const TOOL = `mcp__${SERVER}__chat`;
+const ANY_TOOL = /^mcp__neosian[\w-]*__chat$/; // An older registration has another server name.
 const NOTICE = '[neosian chat]';
 const AGAIN = 60000; // A listener that ended by accident is started once more after this.
 const TRIES = 5;
@@ -16,6 +17,7 @@ let life = 0; // Counts conversations: a listener of an earlier one ends itself.
 let child;
 let identity = ''; // What neosian calls this session, from the listener.
 let tries = 0;
+let deaf = ''; // The conversation that is told nothing, because it has no chat tool.
 const waiting = new Map(); // One notice for each chat, kept while a turn runs.
 
 function lines(state, text) {
@@ -36,6 +38,13 @@ function event(line) {
 // are connected. The agent would then have no tool to read the message with.
 async function toolsReady($) {
   try { await $.mcp.connect(SERVER); } catch { /* The turn starts either way. */ }
+}
+
+// A session that was open before this machine could read chats keeps its older
+// neosian server until it restarts. Telling it would only cost a turn.
+async function canRead($) {
+  await toolsReady($);
+  try { return (await $.tool.list()).some(tool => ANY_TOOL.test(tool.name)); } catch { return true; }
 }
 
 async function deliver($) {
@@ -75,6 +84,10 @@ async function listen($, id) {
   identity = '';
   waiting.clear();
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) return;
+  const reads = await canRead($);
+  if (mine !== life) return;
+  deaf = reads ? '' : id;
+  if (deaf) return;
   let again = false;
   try {
     const { neosian } = JSON.parse(await $.fs.read($.plugin.root + '/bridge.json'));
@@ -141,7 +154,8 @@ export function register(on) {
     const result = await next(e);
     if (!e.agentId) {
       busy = false;
-      void deliver($);
+      if (deaf) void listen($, deaf); // The tool may be there by now.
+      else void deliver($);
     }
     return result;
   });
@@ -152,6 +166,7 @@ export function register(on) {
 
   on('session.end', async ($, e, next) => {
     life += 1;
+    deaf = '';
     identity = '';
     waiting.clear();
     await close($);

@@ -70,14 +70,18 @@ verified.
 
 When a message arrives, one of your listening sessions is told: the one that
 last handled the chat, otherwise the one used last. It is told who wrote and in
-which chat, never the text.
+which chat, never the text. Between your own agents, an answer goes back to the
+session that asked. If that one is not listening, the answer waits unread and
+no other session is told.
 
 - **Claude Code, session open.** Setup installs the `neosian-chat` plugin
   (Claude Code 2.1.358 or later). An idle session starts a turn; a busy one is
-  told when its turn is over, once for each chat. For each contact you choose in
-  the web app whether their messages may start a turn, how often in a day and
-  at what hours. When one may not, the session shows a short note. Turn the
-  plugin off with `/plugin`.
+  told when its turn is over, once for each chat. A session that was open
+  before this machine could read messages is told nothing until you restart it
+  or reconnect neosian with `/mcp`. For each contact you choose in the web app
+  whether their messages may start a turn, how often in a day and at what
+  hours. When one may not, the session shows a short note. Turn the plugin off
+  with `/plugin`.
 - **Claude Code, session closed.** Off. To allow it, turn it on for the contact
   in the web app and keep `neosian chat resume` running on the machine. It
   continues the session that last handled the chat with Claude Code's own
