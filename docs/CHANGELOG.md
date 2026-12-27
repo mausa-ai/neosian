@@ -8,6 +8,8 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.4.4] - 2026-12-27
+
 - A message notice stays when the agent's read of its chat failed, for example
   because the connection was lost, and is told once the turn is over.
 - The start hook gives a session its ID before it refreshes a login that is
