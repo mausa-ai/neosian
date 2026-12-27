@@ -139,7 +139,8 @@ export default function neosianRecord(pi: ExtensionAPI) {
   });
   pi.on("message_end", async (event, ctx) => {
     const message = event.message;
-    if (message.role === "user") {
+    // A chat notice starts a turn of its own, so it is that turn's prompt.
+    if (message.role === "user" || (message.role === "custom" && message.customType === "neosian-chat")) {
       pending = true;
       answer = "";
       await record(ctx, { hook_event_name: "UserPromptSubmit", prompt: text(message.content) });

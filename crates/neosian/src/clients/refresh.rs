@@ -4,7 +4,7 @@
 //! while writing restores what this run wrote for that client.
 
 use super::{
-    cache_install, chat_install, codex_skills,
+    cache_install, chat_notices, codex_skills,
     context::{CLIENTS, Context},
     hooks, refresh_hooks, refresh_owned,
     refresh_parts::{self, Change, Part},
@@ -44,19 +44,21 @@ fn plan(client: &str, context: &Context) -> Vec<Part> {
     }
     if client == "claude-code" {
         parts.extend(refresh_owned::cache(context, executable.clone()));
-        parts.extend(refresh_owned::chat(context, executable));
+    }
+    if chat_notices::takes(client, "user") {
+        parts.extend(refresh_owned::chat(client, context, executable));
     }
     parts
 }
 
 /// Every file this client's refresh may change, its own CLI included.
-fn touched(parts: &[Part], context: &Context) -> BTreeSet<PathBuf> {
+fn touched(client: &str, parts: &[Part], context: &Context) -> BTreeSet<PathBuf> {
     let mut paths: BTreeSet<_> = parts.iter().map(|p| p.path.clone()).collect();
     for part in parts {
         match part.change {
             Some(Change::Skills) => paths.extend(codex_skills::owned(context)),
             Some(Change::Cache(_)) => paths.extend(cache_install::owned(context, "user")),
-            Some(Change::Chat(_)) => paths.extend(chat_install::owned(context, "user")),
+            Some(Change::Chat(_)) => paths.extend(chat_notices::owned(client, context)),
             _ => {}
         }
     }
@@ -125,7 +127,7 @@ fn refresh(client: &str, context: &Context) -> Option<Value> {
         return None;
     }
     let parts = plan(client, context);
-    let paths = touched(&parts, context);
+    let paths = touched(client, &parts, context);
     let before: Vec<_> = paths.iter().map(|path| fs::read(path).ok()).collect();
     let (mut parts, failure) = refresh_write::apply(client, parts, context);
     // Whatever this run left different, whoever wrote it, is reported.

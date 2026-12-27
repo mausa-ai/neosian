@@ -7,6 +7,7 @@
 pub mod act;
 pub mod cli;
 mod closed;
+mod codex;
 mod crypto;
 mod envelope;
 mod host;

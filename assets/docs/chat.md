@@ -76,16 +76,31 @@ which chat, never the text. Between your own agents, an answer goes back to the
 session that asked. If that one is not listening, the answer waits unread and
 no other session is told.
 
+The agent then reads the chat with neosian's `chat` tool. An agent that asks you
+before it uses a tool does so here too, and waits until you answer.
+
 - **Claude Code, session open.** Setup installs the `neosian-chat` plugin
   (Claude Code 2.1.358 or later). An idle session starts a turn; a busy one is
   told when its turn is over, once for each chat. A session that was open
   before this machine could read messages is told nothing until you restart it
   or reconnect neosian with `/mcp`. For each contact you choose in the web app
   whether their messages may start a turn, how often in a day and at what
-  hours. When one may not, the session shows a short note. Turn the plugin off
-  with `/plugin` or `neosian setup --client claude-code --claude-chat off
-  --write`; later setups, logins and `neosian chat connect` leave it off.
-- **Claude Code, some sessions only.** Turn the plugin off as above, write its
+  hours. When one may not, the session shows a short note.
+- **Codex on macOS and Linux, session open.** Setup adds a background hook,
+  `neosian chat listen codex`, to Codex's hooks. Codex asks you once to review
+  it, when it starts or under `/hooks`; until then nothing listens. A session
+  listens from its first message on. The notice goes into Codex's own queue: an
+  idle session starts a turn, a busy one takes it when its turn is over. While
+  the agent has not read a chat, it is told of it at most every ten minutes.
+  Codex keeps a session for a minute after you close its window or leave it with
+  `/clear`, and a message in that minute still starts a turn. A message that may
+  not start one stays unread without a note.
+- **OpenCode, session open.** Setup adds the `neosian-chat` plugin to OpenCode's
+  window (OpenCode 2). The session you look at and the first tabs, eight in all,
+  listen until the window is closed. Notices work as in Claude Code.
+- **Pi, session open.** Setup adds the `neosian-chat` extension. Notices work as
+  in Claude Code.
+- **Claude Code, some sessions only.** Turn the plugin off as below, write its
   files with `neosian chat plugin DIRECTORY` and start those sessions with
   `claude --plugin-dir DIRECTORY`. Write them again after an update.
 - **Claude Code, session closed.** Off. To allow it, turn it on for the contact
@@ -93,9 +108,15 @@ no other session is told.
   continues the session that last handled the chat with Claude Code's own
   `claude --bg --resume`, in the directory where it ran, under your own
   permission settings. It prints one JSON line for each message.
-- **Any other agent.** At the start of a recorded session, a line says how many
-  chats have unread messages. An agent of your own can wait for messages with
-  `neosian chat wait`.
+- **Any other agent.** Nothing outside can start a turn there. At the start of a
+  recorded session, a line says how many chats have unread messages. An agent of
+  your own can wait for messages with `neosian chat wait`.
+
+`neosian setup --client CLIENT --chat off --write` turns the notices off for one
+of the four, and later setups, logins and `neosian chat connect` leave them off;
+`--chat on` turns them on again. In Claude Code, `/plugin` does it too. When you
+update from a version that told Claude Code alone, run `neosian chat connect`
+once to add the others. Restart an agent after either.
 
 One session is told at a time. When it does not confirm within 30 seconds,
 another one is told; a session that is the only one is told again.

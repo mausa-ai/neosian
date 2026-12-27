@@ -12,6 +12,7 @@ import { spawn } from "node:child_process";
 
 const ARGV = __NEOSIAN_RECORD_ARGV__;
 const DELIVERY = "[neosian delivery —";
+const NOTICE = "[neosian chat]";
 
 export default {
   id: "neosian-record",
@@ -44,6 +45,7 @@ export default {
     const pending = new Map();
     const executing = new Map();
     const delivered = new Set();
+    const queued = new Map(); // the last delivery seen in a session's inbox
     const inbox = async (id) => {
       const frame = await record({ session_id: id, hook_event_name: "MailboxContext" });
       if (frame) frames.set(id, frame);
@@ -83,16 +85,16 @@ export default {
       finally { polling = false; }
     }, 5000);
     timer.unref();
-    await ctx.session.hook("prompt", async (event) => {
-      const prompt = event.prompt.text;
-      if (!prompt) return;
-      const id = event.sessionID;
+    const prompted = async (id, message, prompt) => {
       const queue = pending.get(id) ?? [];
-      queue.push(event.messageID);
+      queue.push(message);
       pending.set(id, queue);
       active.set(id, "busy");
       await inbox(id);
-      await record({ session_id: id, hook_event_name: "UserPromptSubmit", generation_id: event.messageID, prompt });
+      await record({ session_id: id, hook_event_name: "UserPromptSubmit", generation_id: message, prompt });
+    };
+    await ctx.session.hook("prompt", async (event) => {
+      if (event.prompt.text) await prompted(event.sessionID, event.messageID, event.prompt.text);
     });
     // The frame rides every model request of the turn as a system part,
     // refreshed after each tool round; the user's own text is never edited.
@@ -119,8 +121,19 @@ export default {
     const observe = async (event) => {
       const id = event.data?.sessionID;
       if (!id) return;
-      if (event.type === "session.synthetic") {
-        if (event.data.text.startsWith(DELIVERY))
+      if (event.type === "session.inbox.enqueued") {
+        // A plugin's message reaches no prompt hook. A chat notice starts a
+        // turn of its own, so it is that turn's prompt.
+        const { type, payload } = event.data.item;
+        if (type !== "synthetic") return;
+        if (payload.text.startsWith(NOTICE)) await prompted(id, event.data.inboxID, payload.text);
+        else if (payload.text.startsWith(DELIVERY)) {
+          queued.set(id, payload.text);
+          await record({ session_id: id, hook_event_name: "MailboxReceived", text: payload.text });
+        }
+      } else if (event.type === "session.synthetic") {
+        // How OpenCode named a delivery before its sessions had an inbox.
+        if (event.data.text.startsWith(DELIVERY) && queued.get(id) !== event.data.text)
           await record({ session_id: id, hook_event_name: "MailboxReceived", text: event.data.text });
       } else if (event.type === "session.step.started") {
         replies.set(id, { message: event.data.assistantMessageID, parts: [] });
@@ -133,6 +146,7 @@ export default {
         replies.delete(id);
         pending.delete(id);
         executing.delete(id);
+        queued.delete(id);
       } else if (event.type === "session.execution.started") {
         const queue = pending.get(id) ?? [];
         executing.set(id, queue.length === 1 ? queue[0] : undefined);

@@ -124,9 +124,8 @@ pub fn restart(outcome: &Outcome) -> bool {
 pub fn codex_review(outcome: &Outcome) -> bool {
     outcome.level == "user"
         && outcome.rows.iter().any(|row| {
-            row["client"] == "codex"
-                && row["hooks"]["applied"] == true
-                && row["hooks"]["trust_hint"].is_string()
+            let asks = |part: &Value| part["applied"] == true && part["trust_hint"].is_string();
+            row["client"] == "codex" && (asks(&row["hooks"]) || asks(&row["chat"]))
         })
 }
 
@@ -175,5 +174,9 @@ mod tests {
         assert!(restart(&done) && codex_review(&done));
         assert!(!codex_review(&outcome(vec![json!({"client": "codex",
             "hooks": {"success": true, "applied": false, "trust_hint": "x"}})])));
+        assert!(codex_review(&outcome(vec![
+            json!({"client": "codex", "hooks": null,
+            "chat": {"success": true, "applied": true, "trust_hint": "x"}})
+        ])));
     }
 }

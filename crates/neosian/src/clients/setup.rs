@@ -1,7 +1,7 @@
 //! `setup`: wire the selected clients once per machine (§22.6, §30.3).
 
 use super::{
-    cache_install, chat_install, codex_skills,
+    cache_install, chat_notices, codex_skills,
     context::{CLIENTS, Context},
     diagnostics, files, hooks, mcp, naming, owned, receipt, rename, runner, settings, setup_check,
     setup_outcome::{Outcome, Ran},
@@ -22,7 +22,7 @@ pub struct Setup {
     #[arg(long, conflicts_with = "write")]
     check: bool,
     /// Bring existing user-level registrations to this release; connect nothing new (update runs this).
-    #[arg(long, conflicts_with_all = ["write", "check", "client", "level", "binary", "yes", "root", "url", "profile", "claude_cache", "claude_chat", "codex_skills"])]
+    #[arg(long, conflicts_with_all = ["write", "check", "client", "level", "binary", "yes", "root", "url", "profile", "claude_cache", "chat", "codex_skills"])]
     refresh: bool,
     /// With --refresh: move every client still on neosian-memory to neosian, after listing what was found.
     #[arg(long, requires = "refresh")]
@@ -50,9 +50,10 @@ pub struct Setup {
     /// Install idle cache maintenance for Claude Code, or disable it and restore its prior statusline.
     #[arg(long, default_value = "auto", value_parser = ["auto", "off"])]
     claude_cache: String,
-    /// Install notices about chat messages for Claude Code, or turn them off and leave them off.
-    #[arg(long, default_value = "auto", value_parser = ["auto", "off"])]
-    claude_chat: String,
+    /// Install notices about chat messages for the clients that can start a turn with one
+    /// (Claude Code, Codex, OpenCode and Pi), turn them off and leave them off, or on again.
+    #[arg(long, alias = "claude-chat", default_value = "auto", value_parser = ["auto", "on", "off"])]
+    chat: String,
     /// Install Codex's upkeep skill, preserve an opt-out, explicitly enable it, or remove it.
     #[arg(long, default_value = "auto", value_parser = ["auto", "on", "off"])]
     codex_skills: String,
@@ -255,12 +256,15 @@ fn install_pair(args: &Setup, context: &Context, client: &str) -> Value {
             && row["hooks"]["applied"] == true;
         row["skills"] = codex_skills::install(context, &args.codex_skills, args.write && ready);
     }
-    if client == "claude-code" && args.claude_chat == "off" {
-        row["chat"] = chat_install::disable(context, &args.level, args.write);
-    } else if client == "claude-code"
-        && crate::profile::files::home().is_ok_and(|home| machine::offered(&home))
-    {
-        row["chat"] = chat_install::install(context, &args.level, args.write);
+    if chat_notices::takes(client, &args.level) {
+        if args.chat == "off" {
+            row["chat"] = chat_notices::disable(client, context, &args.level, args.write);
+        } else if crate::profile::files::home().is_ok_and(|home| machine::offered(&home)) {
+            if args.chat == "on" && args.write {
+                chat_notices::enable(client, context, &args.level);
+            }
+            row["chat"] = chat_notices::install(client, context, &args.level, args.write);
+        }
     }
     if client == "claude-code" && !chats {
         row["cache"] = if args.claude_cache == "off" {

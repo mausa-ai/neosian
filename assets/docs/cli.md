@@ -230,10 +230,13 @@ usage limit is near (a notice at 85%, a wrap-up note at 95%, less a small
 reserve while keep-warm runs and the reset is near, or about ten minutes left); it never submits a
 prompt or stops a turn, and `usageNotes` in `/config` turns the notes off.
 Keep-warm pauses at a reached or nearly exhausted limit and otherwise waits
-warm for a near reset. When the host you are signed in to offers chats, setup
-also installs the `neosian-chat` plugin, which tells an open session that a
-message arrived (`neosian docs chat`); `setup --claude-chat off --write` turns
-it off and later setups leave it off. See `neosian docs agents` for compatibility and request limits.
+warm for a near reset. See `neosian docs agents` for compatibility and request
+limits.
+
+When the host you are signed in to offers chats, setup also installs what tells
+an open session of Claude Code, Codex, OpenCode or Pi that a message arrived
+(`neosian docs chat`). `setup --chat off --write` turns it off and later setups
+leave it off; `--chat on` turns it on again.
 
 Version 2 retires provider configuration, chat/TUI, playground, evaluation,
 reflection execution and maintenance's model stage. See `neosian docs migration`.

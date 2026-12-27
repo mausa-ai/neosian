@@ -177,7 +177,8 @@ def test_connect_installs_the_notices(binary: Binary, host: ChatHost) -> None:
     assert settings(binary)["enabledPlugins"][PLUGIN] is True
     (binary.directory / "commands/claude").unlink()
     told = run(binary, "chat", "connect", env=env)
-    assert told.returncode == 0 and "will not be told" in told.stderr
+    assert told.returncode == 0 and "will be told" in told.stderr
+    assert "Claude Code" in told.stderr
 
 
 def test_notices_turned_off_stay_off(binary: Binary, host: ChatHost) -> None:

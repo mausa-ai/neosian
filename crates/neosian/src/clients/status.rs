@@ -1,6 +1,7 @@
 //! `status`: read-only findings across both registration levels (§30.1).
 
 use super::{
+    chat_notices,
     context::{CLIENTS, Context},
     diagnostics, hooks, runner, status_render, status_session, targets,
 };
@@ -124,8 +125,10 @@ pub(super) fn client_status(client: &str, context: &Context) -> Value {
             "hooks":diagnostics::registration(hook, context)}});
     if client == "claude-code" {
         result["cache"] = super::cache_install::status(context);
+    }
+    if chat_notices::takes(client, "user") {
         // Absent on a machine that has nothing to do with chats.
-        let chat = super::chat_install::status(context);
+        let chat = chat_notices::status(client, context);
         if chat["installed"] == true
             || crate::profile::files::home().is_ok_and(|home| crate::chat::machine::offered(&home))
         {

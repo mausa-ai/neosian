@@ -3,7 +3,7 @@
 //! what this run wrote and still holds its bytes (§40.48, #426).
 
 use super::{
-    cache_install, chat_install, codex_skills,
+    cache_install, chat_notices, codex_skills,
     context::Context,
     files::{self, Failure, Record},
     refresh::documents,
@@ -36,7 +36,12 @@ fn unchanged_since_planning(part: &Part) -> Result<(), Failure> {
     Err(Failure::new(message, AFTER_FAILURE))
 }
 
-fn write(part: &Part, context: &Context, created: &mut Vec<PathBuf>) -> Result<(), Failure> {
+fn write(
+    client: &str,
+    part: &Part,
+    context: &Context,
+    created: &mut Vec<PathBuf>,
+) -> Result<(), Failure> {
     match &part.change {
         Some(Change::Json(document, cursor)) => {
             unchanged_since_planning(part)?;
@@ -57,7 +62,7 @@ fn write(part: &Part, context: &Context, created: &mut Vec<PathBuf>) -> Result<(
         }
         Some(Change::Chat(executable)) => {
             let context = with_executable(context, executable);
-            step(chat_install::install(&context, "user", true))
+            step(chat_notices::install(client, &context, "user", true))
         }
         None => Ok(()),
     }
@@ -113,7 +118,7 @@ pub(super) fn apply(
         let steps = parts.iter().filter(|p| is_step(p));
         if let Err(failure) = steps
             .clone()
-            .try_for_each(|p| write(p, context, &mut created))
+            .try_for_each(|p| write(client, p, context, &mut created))
         {
             return (parts, Err(failure));
         }
@@ -131,7 +136,7 @@ pub(super) fn apply(
         let documents = parts.iter().filter(|p| !is_step(p));
         let result = documents
             .clone()
-            .try_for_each(|p| write(p, context, &mut created));
+            .try_for_each(|p| write(client, p, context, &mut created));
         (parts, result)
     });
     let Err(mut failure) = result else {

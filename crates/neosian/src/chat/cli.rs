@@ -15,7 +15,7 @@ use super::host::Fail;
 use super::machine::{self, Standing};
 use super::service::with;
 use super::session::Me;
-use super::wait::{Wait, here};
+use super::wait::{Wait, here, lines};
 use super::words::{fill, say};
 use super::writing::Target;
 
@@ -134,6 +134,12 @@ enum Command {
     Sessions(Shared),
     /// Listen for messages and print one JSON line for each.
     Wait(Waiting),
+    /// What setup adds to an agent's own hooks: listen for the session whose
+    /// start the hook announces on standard input, for as long as it is open.
+    Listen {
+        #[arg(value_parser = ["codex"])]
+        client: String,
+    },
     /// Keep running, and resume a closed Claude Code session when a message
     /// comes for it, from the contacts you allow this for in the web app.
     Resume,
@@ -209,6 +215,7 @@ pub fn run(args: &Chat, out: &mut impl Write, err: &mut impl Write) -> io::Resul
         Command::Connect(shared) => return connect(&home, shared.json, out, err),
         Command::Status(shared) => return status(&home, shared.json, out, err),
         Command::Wait(waiting) => return wait(&home, waiting, out),
+        Command::Listen { client: _ } => return super::codex::listen(&home),
         Command::Resume => return resume(&home, out),
         Command::Plugin { directory } => {
             if let Err(why) = crate::clients::chat_install::export(directory) {
@@ -332,9 +339,13 @@ fn connect(home: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) 
 }
 
 fn connected(json: bool, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
-    if let Err(why) = crate::clients::chat_install::connect() {
-        let why = super::people::one_line(&why, 200);
-        writeln!(err, "{}", fill("connected_unnoticed", &[("why", &why)]))?;
+    match crate::clients::chat_notices::connect() {
+        Ok(false) => {}
+        Ok(true) => writeln!(err, "{}", say("connected_review"))?,
+        Err(why) => {
+            let why = super::people::one_line(&why, 200);
+            writeln!(err, "{}", fill("connected_unnoticed", &[("why", &why)]))?;
+        }
     }
     if json {
         writeln!(out, "{}", json!({"event": "connected"}))?;
@@ -403,7 +414,7 @@ fn wait(home: &Path, args: &Waiting, out: &mut impl Write) -> io::Result<u8> {
         project: args.project.clone().or(project),
         text: args.text,
         once: args.once,
-        attached: args.attached,
+        used: args.attached.then(lines),
         known: args.attached.then(|| Known {
             agent: args.agent.clone(),
             native: native.clone(),
@@ -411,6 +422,7 @@ fn wait(home: &Path, args: &Waiting, out: &mut impl Write) -> io::Result<u8> {
         }),
         closed: false,
         timeout: args.timeout.map(Duration::from_secs),
+        hand: None,
     }
     .run(out)
 }
@@ -427,10 +439,11 @@ fn resume(home: &Path, out: &mut impl Write) -> io::Result<u8> {
         project: None,
         text: false,
         once: false,
-        attached: false,
+        used: None,
         known: None,
         closed: true,
         timeout: None,
+        hand: None,
     }
     .run(out)
 }

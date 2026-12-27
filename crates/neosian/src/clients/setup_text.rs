@@ -165,7 +165,9 @@ pub fn full(outcome: &Outcome, out: &mut impl Write, err: &mut impl Write) -> io
                 }
             }
         }
-        for note in [&row["mcp"]["note"], &row["hooks"]["trust_hint"]]
+        let trust = [&row["hooks"]["trust_hint"], &row["chat"]["trust_hint"]];
+        let trust = trust.into_iter().find(|hint| hint.is_string());
+        for note in [&row["mcp"]["note"], trust.unwrap_or(&Value::Null)]
             .into_iter()
             .filter_map(Value::as_str)
         {

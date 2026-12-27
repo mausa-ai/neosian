@@ -239,7 +239,8 @@ unit and integration tests run separately with `make rust-test`. Node 24
 runs `tests/clients/pi_record.mjs` and `tests/clients/mailbox.mjs` for the
 shipped client adapters. `node --test tests/clients/claude_cache.mjs` exercises
 the cache adapter without keys or Claude installed, and `node --test
-tests/clients/claude_chat.mjs` the chat notices. `tests/contract/test_chat*.py`
+tests/clients/claude_chat.mjs tests/clients/chat_notices.mjs` the chat notices
+of Claude Code, OpenCode and Pi. `tests/contract/test_chat*.py`
 run the binary against a host with chats and a second person, both written in
 Python with their own encryption. With Claude Code 2.1.314+,
 copy `assets/clients/claude-cache` to a temporary directory, copy

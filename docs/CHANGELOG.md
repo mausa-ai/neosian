@@ -8,6 +8,21 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-27
+
+- **Codex, OpenCode and Pi are told of messages too.** Until now only an open
+  Claude Code session started a turn when a message arrived. Setup and `neosian
+  chat connect` now add a background hook to Codex, a plugin to OpenCode's window
+  and an extension to Pi. A busy session is told when its turn is over. Codex, on
+  macOS and Linux, asks you once to review the hook. After an update, run
+  `neosian chat connect` once to add them.
+- `neosian setup --chat off --write` turns the notices off for the clients you
+  name and `--chat on` turns them on again. `--claude-chat` still works.
+- A message from the `messages` tool that starts a turn in OpenCode 2.3 is
+  recorded in that turn again. OpenCode had renamed the event.
+- Setting neosian up again no longer moves its hooks in a client's file, so Codex
+  does not ask you to review them a second time.
+
 ## [3.4.4] - 2026-12-27
 
 - A message notice stays when the agent's read of its chat failed, for example

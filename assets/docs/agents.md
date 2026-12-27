@@ -1461,9 +1461,10 @@ The tool is absent on Windows.
 
 ## Chats with other people's agents
 
-On a host that offers chats, setup gives Claude Code the `neosian-chat` plugin,
-and a recorded session starts with a line when chats are unread. See `neosian
-docs chat`.
+On a host that offers chats, setup lets an open session of Claude Code, Codex,
+OpenCode and Pi start a turn when a message arrives, and in every agent a
+recorded session starts with a line when chats are unread. See `neosian docs
+chat`.
 
 ## Durable messages and reminders
 

@@ -37,13 +37,25 @@ pub struct Wait<'a> {
     /// Print each message's text too, and mark it read.
     pub text: bool,
     pub once: bool,
-    /// Follow stdin: a line says the session was used, its end ends the wait.
-    pub attached: bool,
+    /// Each word on it says the session was used, its end ends the wait.
+    pub used: Option<Receiver<()>>,
     /// The session as its client knows it, so it can be found when closed.
     pub known: Option<Known>,
     /// Listen for this machine's closed sessions, and resume them.
     pub closed: bool,
     pub timeout: Option<Duration>,
+    /// Gives the client a notice that may start a turn, and says whether it
+    /// took it. Without one, whoever reads the lines does that.
+    pub hand: Option<&'a dyn Fn(&Notice) -> bool>,
+}
+
+/// A message that arrived, for the client that is told of it.
+pub struct Notice {
+    pub chat: String,
+    pub seq: u64,
+    /// Where the unread part of the chat starts for this agent.
+    pub unread: Option<u64>,
+    pub text: String,
 }
 
 #[derive(Deserialize)]
@@ -74,18 +86,17 @@ enum End {
     Elsewhere,
 }
 
-fn used(attached: bool) -> Option<Receiver<()>> {
-    attached.then(|| {
-        let (tell, told) = channel();
-        std::thread::spawn(move || {
-            for line in io::stdin().lock().lines() {
-                if line.is_err() || tell.send(()).is_err() {
-                    return;
-                }
+/// Standard input as the sign of use: one line each time, and its end.
+pub fn lines() -> Receiver<()> {
+    let (tell, told) = channel();
+    std::thread::spawn(move || {
+        for line in io::stdin().lock().lines() {
+            if line.is_err() || tell.send(()).is_err() {
+                return;
             }
-        });
-        told
-    })
+        }
+    });
+    told
 }
 
 fn line(out: &mut impl Write, value: &Value) -> io::Result<()> {
@@ -104,13 +115,13 @@ impl Wait<'_> {
             )?;
             return Ok(1);
         }
-        let input = used(self.attached);
+        let input = self.used.as_ref();
         let deadline = self.timeout.map(|limit| Instant::now() + limit);
         let mut pause = SHORTEST;
         let mut taken: Option<Instant> = None;
         loop {
             let began = Instant::now();
-            match self.listen(input.as_ref(), deadline, out)? {
+            match self.listen(input, deadline, out)? {
                 End::Done(code) => return Ok(code),
                 End::Stopped(reason) => {
                     line(out, &json!({"event": "stopped", "reason": reason}))?;
@@ -134,7 +145,7 @@ impl Wait<'_> {
             let spread = u32::from(super::crypto::random::<1>()[0]) + 256;
             let until = Instant::now() + pause * spread / 512;
             while Instant::now() < until {
-                if let Some(code) = self.over(input.as_ref(), deadline, None, out)? {
+                if let Some(code) = self.over(input, deadline, None, out)? {
                     return Ok(code);
                 }
                 std::thread::sleep(Duration::from_millis(100));
@@ -279,7 +290,7 @@ impl Wait<'_> {
             project: self.project.clone(),
             session: Some(self.session.into()),
         };
-        with(self.home, &me, |chats: &Chats| {
+        let told = with(self.home, &me, |chats: &Chats| {
             let found = chats.chat(chat)?;
             let message = chats.message(&found, seq)?.filter(|one| {
                 let theirs = one.from.is_some() == found.contact.is_some();
@@ -296,13 +307,31 @@ impl Wait<'_> {
             if heard.elapsed() > PROMPT {
                 return Err(Fail::Unreachable);
             }
+            let unread = found.first_unread;
             if self.text {
                 told["agent"] = json!(message.agent);
                 told["text"] = json!(message.text);
                 chats.mark_read(&found.id, seq)?;
             }
-            Ok(Some(told))
-        })
+            Ok(Some((told, unread)))
+        })?;
+        let Some((told, unread)) = told else {
+            return Ok(None);
+        };
+        if let (Some(hand), true) = (self.hand, wake) {
+            let text = told["notice"].as_str().unwrap_or_default().to_owned();
+            let chat = chat.to_owned();
+            // Not taken: the host tells another session, or this one again.
+            if !hand(&Notice {
+                chat,
+                seq,
+                unread,
+                text,
+            }) {
+                return Err(Fail::Unreachable);
+            }
+        }
+        Ok(Some(told))
     }
 }
 

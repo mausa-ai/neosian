@@ -129,6 +129,18 @@ pub fn disable(context: &Context, level: &str, write: bool) -> Value {
     off().unwrap_or_else(|error| error.payload(&target))
 }
 
+/// Forget that it was turned off; what cannot be written `install` reports.
+pub fn enable(context: &Context, level: &str) {
+    let path = targets::hooks("claude-code", context, level).path;
+    let Ok(mut document) = files::load(&path) else {
+        return;
+    };
+    if document["enabledPlugins"][PLUGIN] == false {
+        document["enabledPlugins"][PLUGIN] = json!(true);
+        let _ = files::write(&path, &document, false);
+    }
+}
+
 /// Write the plugin's files to `root`, for `claude --plugin-dir`. A directory
 /// that holds anything else is left alone.
 pub fn export(root: &Path) -> Result<(), String> {
@@ -174,20 +186,4 @@ pub fn status(context: &Context) -> Value {
     });
     json!({"plugin":PLUGIN,"directory":root,"installed":bridge.is_object(),"current":current,
         "enabled":settings["enabledPlugins"][PLUGIN],"executable":bridge["neosian"]})
-}
-
-/// After a person allowed this machine: install it for a Claude Code that
-/// neosian is set up in. Answers what failed.
-pub fn connect() -> Result<bool, String> {
-    let mut context = Context::new().map_err(|error| error.to_string())?;
-    context.binary(None)?;
-    let target = targets::mcp("claude-code", &context, "user");
-    if targets::registered(&target).is_none() {
-        return Ok(false);
-    }
-    let report = install(&context, "user", true);
-    if report["success"] == true {
-        return Ok(true);
-    }
-    Err(report["error"].as_str().unwrap_or_default().to_owned())
 }

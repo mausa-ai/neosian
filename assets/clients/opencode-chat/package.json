@@ -1,0 +1,9 @@
+{
+  "name": "neosian-chat",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./server.js",
+    "./tui": "./tui.js"
+  }
+}

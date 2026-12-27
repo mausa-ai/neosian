@@ -66,26 +66,31 @@ pub(super) fn count(groups: &[Value]) -> usize {
 /// Remove our hooks alone: other hooks and members of a shared group stay where
 /// they are, and a group goes only when nothing of it remains.
 pub(super) fn remove(groups: &mut Vec<Value>) {
+    take(groups, carries);
+}
+
+/// Remove the hooks whose command is `ours`, and answer where the first was, or
+/// the end. Codex remembers a person's approval by a hook's place, so what
+/// replaces one goes there.
+pub(super) fn take(groups: &mut Vec<Value>, ours: impl Fn(&str) -> bool) -> usize {
+    let is_ours = |hook: &Value| hook["command"].as_str().is_some_and(&ours);
+    let (mut place, mut kept) = (None, 0);
     groups.retain_mut(|group| {
-        if group
-            .get("command")
-            .and_then(Value::as_str)
-            .is_some_and(carries)
-        {
-            return false;
+        let mut stays = !is_ours(group);
+        let mut found = !stays;
+        if stays && let Some(hooks) = group.get_mut("hooks").and_then(Value::as_array_mut) {
+            let before = hooks.len();
+            hooks.retain(|hook| !is_ours(hook));
+            found = hooks.len() != before;
+            stays = !found || !hooks.is_empty();
         }
-        let Some(hooks) = group.get_mut("hooks").and_then(Value::as_array_mut) else {
-            return true;
-        };
-        let before = hooks.len();
-        hooks.retain(|hook| {
-            !hook
-                .get("command")
-                .and_then(Value::as_str)
-                .is_some_and(carries)
-        });
-        hooks.len() == before || !hooks.is_empty()
+        kept += usize::from(stays);
+        if found && place.is_none() {
+            place = Some(kept);
+        }
+        stays
     });
+    place.unwrap_or(kept)
 }
 
 pub fn installed(target: &Target) -> Option<Vec<String>> {
@@ -160,8 +165,9 @@ pub fn merge(mut document: Value, fragment: &Value, path: &Path) -> Result<Value
                 FIX,
             )
         })?;
-        remove(current);
-        current.extend(groups.as_array().expect("fragment groups").iter().cloned());
+        let place = take(current, carries);
+        let groups = groups.as_array().expect("fragment groups").iter().cloned();
+        current.splice(place..place, groups);
     }
     Ok(document)
 }

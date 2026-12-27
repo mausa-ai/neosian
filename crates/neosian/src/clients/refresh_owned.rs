@@ -3,7 +3,7 @@
 //! installation; and the project registrations, which are only listed (§40.48).
 
 use super::{
-    cache_install, chat_install, codex_skills,
+    cache_install, chat_notices, codex_skills,
     context::Context,
     hooks,
     refresh_parts::{Change, Part, RETRY},
@@ -91,9 +91,9 @@ pub fn cache(context: &Context, executable: Option<String>) -> Option<Part> {
     )
 }
 
-/// The plugin that tells Claude Code of chat messages, while it is on.
-pub fn chat(context: &Context, executable: Option<String>) -> Option<Part> {
-    let status = chat_install::status(context);
+/// What tells a client of chat messages, while it is on.
+pub fn chat(client: &str, context: &Context, executable: Option<String>) -> Option<Part> {
+    let status = chat_notices::status(client, context);
     if status["installed"] != true {
         return None;
     }
@@ -107,12 +107,12 @@ pub fn chat(context: &Context, executable: Option<String>) -> Option<Part> {
     if status["current"] == true && status["executable"] == executable {
         return Some(part);
     }
-    if runner::which("claude", &context.env).is_none() {
+    if client == "claude-code" && runner::which("claude", &context.env).is_none() {
         return Some(part.left_alone(format!("{NO_CLI}, {RETRY}")));
     }
     Some(
         part.update(Change::Chat(executable), None)
-            .guarded(&chat_install::owned(context, "user")),
+            .guarded(&chat_notices::owned(client, context)),
     )
 }
 
