@@ -253,14 +253,29 @@ def test_a_process_that_never_levels_fails_and_names_its_operation() -> None:
     growth = iter([12.0 + 0.5 * n for n in range(200)])
     assert bench.warm_up(post, lambda: next(growth)) == (128, False)
     assert len(sent) == 129 and sent[-1][1]["discard"] is True
+    case = Case("restore part", "messages", 16 * MIB)
+    assert bench.verdicts(late((case, 1), (case, 3))) == [
+        f"restore part messages 16 MiB #{sample}: resident size never levelled"
+        " within 128 parts"
+        for sample in (1, 3)
+    ]
+
+
+def late(*samples: tuple[Case, int]) -> list[Measured]:
+    """A run within its budgets in which these samples never levelled."""
     results = measured(within())
     for m in results:
-        if m.case == Case("restore part", "messages", 16 * MIB) and m.sample == 3:
+        if (m.case, m.sample) in samples:
             m.levelled, m.warm_parts = False, 128
-    assert bench.verdicts(results) == [
-        "restore part messages 16 MiB #3: resident size never levelled within 128"
-        " parts"
-    ]
+    return results
+
+
+def test_one_late_process_of_a_case_is_noise_and_three_in_a_run_are_not() -> None:
+    """One in a thousand creeps past the limit in any release (K10)."""
+    one, two, three = ((case, 0) for case in bench.matrix()[:3])
+    assert bench.verdicts(late(one)) == []
+    assert bench.verdicts(late(one, two)) == []
+    assert len(bench.verdicts(late(one, two, three))) == 3
 
 
 def test_a_flat_matrix_within_budget_passes() -> None:

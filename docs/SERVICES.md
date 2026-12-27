@@ -363,9 +363,9 @@ The window is 24 parts because, on Linux after K8, FileStore restore parts
 still rose 4.12 MiB (medians 20.0 / 21.8 / 24.2 MiB for turns of 1, 4 and
 16 MiB, against a level 23.2 / 24.9 / 24.4 for conversations) after warm-ups
 of 14 to 31 parts judged level over eight. A process that has not levelled
-after 128 parts fails the gate and names its operation: this is the leak
-check. The number of parts each
-process needed is printed.
+after 128 parts is late. Two late processes of one case, or three on one
+store in a run, fail the gate and name their operations: this is the leak
+check. The number of parts each process needed is printed.
 
 Every gated case runs in five fresh processes, and every sample is printed.
 A case with fewer than five samples fails the gate. Flatness compares the
@@ -385,7 +385,7 @@ sample may pass it by more than 2 MiB:
 A FileStore operation's 16 MiB figure is printed beside it as "idle-process
 budget (item 16.1), not gated".
 
-The protocol changed eight times after a run, each for a stated reason of
+The protocol changed nine times after a run, each for a stated reason of
 measurement, none to fit a product number:
 
 1. The pool term (ruling K1). The formula omitted memory a store keeps
@@ -412,6 +412,11 @@ measurement, none to fit a product number:
    so restore and commit cases warm with a throwaway restore.
 8. A stricter level test (K9): level over 24 parts (was 8), at most 128 parts
    (was 64), because a Linux process judged level over eight was still rising.
+9. A bounded straggler (K10). One process in a thousand creeps about 1 MiB
+   past 128 parts in any release: 4 of 2951 in 3.6.0 and 2 of 2951 in 3.7.0,
+   measured in turn on the same ten Linux machines. A run has 490 processes, so
+   about one run in five failed on that. Growth would make every process late,
+   so the gate still fails on it.
 
 The first CI run on Linux showed steady figures 1 to 2 MiB above the macOS
 figures the ceilings were declared from, and one flatness of 2.42 MiB. The
