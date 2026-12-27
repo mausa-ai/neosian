@@ -156,7 +156,14 @@ pub fn frame(
 /// The one message a wake delivers, framed, the body cut to what the
 /// budget leaves after the frame.
 pub fn wake_text(item: &InboxMessage) -> String {
-    let template = block(MESSAGES, "wake").expect("messages.yaml carries the wake frame");
+    let mut template = block(MESSAGES, "wake").expect("messages.yaml carries the wake frame");
+    if item.audience == Some(Audience::Agent) {
+        // Where a reminder is and what holds for its turn, and not what it says.
+        let woken = block(MESSAGES, "woken").expect("messages.yaml carries the notice");
+        let head = template.lines().next().unwrap_or_default();
+        let rules = woken.split_once('\n').map_or("", |(_, rules)| rules);
+        template = format!("{head}\n{rules}");
+    }
     let occurrence = item.occurrence.to_string();
     let frame = render(
         &template,

@@ -25,15 +25,16 @@ authority. The transport's actor is recorded separately.
 
 `delivery="next_activity"` is the default. The next supported lifecycle
 boundary delivers unread items. `delivery="wake"` also requests a turn from
-an attached capable receiver. An unavailable receiver leaves the item pending;
-neosian never launches a stopped agent. A busy receiver finishes its current
-operation. Wake receivers poll every five seconds while attached, including
-for reminders that become due. No model checks anything before delivery.
+an open, idle session, where the user [allowed that](#what-wakes-a-session). An
+unavailable receiver leaves the item pending; neosian never launches a stopped
+agent. Receivers look every five seconds while attached, including for reminders
+that become due. No model checks anything before delivery.
 
 | Integration | Automatic delivery | Idle wake |
 |---|---|---|
-| Claude Code | Session start, prompt submission, post-tool | No |
-| Codex, Cursor, Muse Code, Vibe, Antigravity CLI | Session start/resume/compaction; with a profile also at prompts (Cursor: tool calls) | No |
+| Claude Code | Session start, prompt submission, post-tool | A `for=agent` reminder, as a prompt |
+| Codex | The same, and resume and compaction | A `for=agent` reminder, from its own queue |
+| Cursor, Muse Code, Vibe, Antigravity CLI | Session start/resume/compaction; with a profile also at prompts (Cursor: tool calls) | No |
 | Pi | Session start and before each agent turn | Custom message, follow-up turn |
 | OpenCode | Prompt and tool boundaries | Attached plugin, async session prompt |
 | MCP-only client | Explicit tool calls | No |
@@ -103,8 +104,50 @@ it.
 
 ### What wakes a session
 
-Pi and OpenCode wake delivery is covered by keyless adapter harnesses;
-it has not yet been qualified with live model sessions.
+By default nothing does. `neosian messages wake-on` allows it on one machine: an
+agent's reminder saved with `delivery="wake"` may then start a turn in a session
+that is open there and idle. `neosian messages wake-off` ends it. If you turn it
+off for your whole account in your host's web app, every machine that reads your
+chat messages hears that within a minute. One that does not keeps its own switch.
+
+A woken turn costs what any turn costs, and you may not be watching. So neosian
+itself keeps these limits, whatever an agent remembers of them:
+
+- Only sessions that you wrote in during the last four hours, the one used last
+  first.
+- Not a session that runs tools without asking you: Claude Code's `auto`,
+  `dontAsk` and `bypassPermissions` modes, and Pi and OpenCode, which do not tell
+  neosian whether they ask. `neosian messages wake-on --unasked` includes them.
+- One turn at a time on a machine, at most ten an hour, and three a day for one
+  reminder, put off or not.
+- No reminder that a contact may have caused. One saved after the session read a
+  contact's chat message, and before you wrote again, is shown and starts nothing.
+- No chain: a reminder saved in a turn that a reminder started, or in a later one
+  before you wrote again, is only shown.
+- No chat message from such a turn, to a contact or to your own agents. It can save
+  a reminder for you.
+
+An agent has to name its session, and neosian does not take its word alone: a turn
+must be running there, and while another session works on a contact's message or on
+a reminder, no new one that wakes can be saved. These limits hold against mistakes
+and against what a contact writes. They are no wall around an agent that runs
+commands on your machine without asking: it could change the switch itself, as it
+could change your other settings.
+
+The notice says where the reminder is and not what it says. The agent claims it,
+checks whether it is still needed, and completes it or puts it off. If it has not
+finished after half an hour, or two hours while it holds a claim, you get a
+reminder that says so: it may be waiting for your answer in its session. `woken_at`
+in `neosian messages view ID --json` is when a reminder last started a turn.
+
+One session gets a reminder, also when several machines are open: it is reserved for
+a minute with a write that only one can win. That needs one store that the machines
+share, a server or a database. A folder that a sync tool copies has no such write.
+
+Claude Code and Codex are reached through the connection for chat messages, so
+their machine must be signed in and [allowed to read them](chat.md). Pi and
+OpenCode need no server. Before 3.7.0 they started turns without any switch, for
+plain messages too; now the switch is needed for both.
 
 Re-run `neosian setup --write` to regenerate installed client adapters after
 upgrading. Pi receivers stop on session shutdown; OpenCode receivers track
@@ -212,11 +255,10 @@ and conversation records (`neosian docs memory`).
 The canonical format-1 body is the `Mailbox` definition in
 `assets/contracts/state-v1.schema.json` (source tree and contracts artifact).
 It includes the destination and provenance, due time, occurrence, status,
-read receipt, claim lease and wake reservation, and, where they are used, `for`
-and `repeat`: a message without them keeps the form it had. A stored `repeat` is
-the state at the last change; a reader works out the current date from it. The
-surrounding memory
-document has its own version; an occurrence is a separate lifecycle fence.
+read receipt, claim lease and wake reservation, and, where they are used, `for`,
+`repeat` and `woken_at`: a message without them keeps the form it had. A stored
+`repeat` is the state at the last change; a reader works out the current date from
+it. The surrounding memory document has its own version; an occurrence is a separate lifecycle fence.
 `make test-contract` exercises all ten CLI operations, stale occurrence
 and claim-token refusals, and idempotent completion and cancellation
 without importing any product implementation.

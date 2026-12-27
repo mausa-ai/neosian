@@ -1074,6 +1074,9 @@
             "agent"
           ]
         },
+        "woken_at": {
+          "$ref": "#/$defs/Timestamp"
+        },
         "repeat": {
           "type": "object",
           "additionalProperties": false,

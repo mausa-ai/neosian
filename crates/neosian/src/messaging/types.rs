@@ -142,6 +142,9 @@ pub struct InboxMessage {
     pub wake_accepted: bool,
     pub audience: Option<Audience>,
     pub repeat: Option<super::repeat::Repeat>,
+    /// When one for an agent last started a turn: the person can see what ran
+    /// while they were away.
+    pub woken_at: Option<Stamp>,
 }
 
 impl InboxMessage {
@@ -284,6 +287,9 @@ pub fn to_value(message: &InboxMessage) -> Map<String, Value> {
     if let Some(repeat) = &message.repeat {
         value.insert("repeat".into(), json!(repeat));
     }
+    if let Some(woken) = message.woken_at {
+        value.insert("woken_at".into(), json!(woken.z()));
+    }
     value
 }
 
@@ -372,6 +378,7 @@ pub fn decode(content: &str) -> Result<InboxMessage, String> {
                 Ok::<_, String>(repeat)
             })
             .transpose()?,
+        woken_at: stamp("woken_at")?,
     };
     message_path(&message.id)?;
     check_target(

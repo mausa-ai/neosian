@@ -101,6 +101,7 @@ impl Mailbox<'_> {
             wake_accepted: false,
             audience: send.audience,
             repeat: send.repeat.clone(),
+            woken_at: None,
         };
         let path = message_path(&message.id).map_err(Error::Value)?;
         let version = self

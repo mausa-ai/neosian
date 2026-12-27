@@ -170,6 +170,7 @@ neosian chat wait --agent my-agent --session worker-1 --text --once
 | Line | Meaning |
 |---|---|
 | `{"event":"ready","session":…}` | It is listening |
+| `{"event":"reminder","id":…,"notice":…}` | With `--attached`, for Claude Code: an agent's reminder is due and [may start a turn](messaging.md#what-wakes-a-session). Pass `notice` on now or not at all; it is reserved for one minute |
 | `{"event":"message","chat":…,"seq":…,"at":…,"name":…,"title":…,"wake":…,"notice":…}` | A message arrived; `wake` says whether the contact may start work, `notice` is ready to pass to an agent |
 | `{"event":"timeout"}` | `--timeout` seconds are over |
 | `{"event":"stopped","reason":…}` | Something only a person can change, such as a sign-out; exit code 1 |

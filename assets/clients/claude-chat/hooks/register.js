@@ -56,6 +56,14 @@ async function deliver($) {
   Promise.resolve($.prompt.submit({ text })).catch(() => {});
 }
 
+// A reminder starts a turn only now. Kept for later, another session would do
+// the work meanwhile: neosian offers it again to whichever is idle.
+async function remind($, notice) {
+  if (busy) return;
+  await toolsReady($);
+  if (!busy) Promise.resolve($.prompt.submit({ text: notice })).catch(() => {});
+}
+
 function hear($, told) {
   if (told.event === 'ready') {
     identity = typeof told.session === 'string' ? told.session : '';
@@ -68,6 +76,7 @@ function hear($, told) {
       $.ui.toast(typeof told.name === 'string' ? `New neosian message from ${told.name}` : 'New neosian message');
     }
   }
+  if (told.event === 'reminder' && typeof told.notice === 'string') void remind($, told.notice);
   return told.event !== 'stopped'; // Something only a person can change.
 }
 

@@ -227,6 +227,18 @@ test('a contact who may not wake the session leaves a note on screen alone', asy
   assert.deepEqual([host.prompts.length, host.toasts], [0, ['New neosian message from Bo']]);
 });
 
+test('a reminder starts a turn in an idle session and is never kept for later', async () => {
+  const host = await started();
+  const notice = '[neosian reminder — message 1, occurrence 1, scope user:unit]';
+  const due = line({ event: 'reminder', id: '1', notice });
+  await host.raise('turn.start', { turnId: 't' });
+  await host.say(due);
+  await host.raise('turn.complete', { turnId: 't' });
+  assert.deepEqual(host.prompts, []);
+  await host.say(due);
+  assert.deepEqual(host.prompts, [{ text: notice }]);
+});
+
 test('noise is not a notice', async () => {
   const host = await started();
   await host.say('not json\n[1]\nnull\n{"event":7}\n{"event":"message","wake":true}\n');

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use super::delivery::frame;
 use super::mailbox::{Mailbox, Seen};
 use super::shown::pick;
+use super::standing::Standing;
 use super::types::{Audience, Delivery, InboxMessage};
 use crate::assets::{MESSAGES, quoted, render};
 use crate::chat::turn::{Told, moment};
@@ -54,6 +55,7 @@ struct Kept {
     /// What OpenCode's requests carry until the next look.
     frame: String,
     /// Something else than the person started this turn: they may not be there.
+    #[serde(skip)]
     away: bool,
 }
 
@@ -116,7 +118,10 @@ impl Kept {
 
     fn of(home: &Path, session: &str) -> Self {
         let text = std::fs::read_to_string(Self::file(home, session)).unwrap_or_default();
-        serde_json::from_str(&text).unwrap_or_default()
+        Self {
+            away: Standing::of(home, session).away,
+            ..serde_json::from_str(&text).unwrap_or_default()
+        }
     }
 
     fn save(&self, home: &Path, session: &str) -> bool {
@@ -269,23 +274,11 @@ pub fn connected(store: &dyn State, mounts: &[Mount]) -> Option<String> {
     frame(pick(&home, &found.unread, None), &[], "unbound")
 }
 
-/// Whether a chat notice or the end of a background task is this prompt, and not
-/// the person. A client may put a line of its own before it.
-fn noticed(payload: &Payload) -> bool {
-    let prompt = payload.get("prompt").and_then(|prompt| prompt.as_str());
-    let mut lines = prompt.unwrap_or_default().lines().take(2);
-    lines.any(|line| line.starts_with("[neosian chat]") || line.starts_with("<task-notification>"))
-}
-
 /// What the hook call of `payload` tells `session` of what became due.
 pub fn told(selected: &Resolved, payload: &Payload, agent: &str, session: &str) -> Option<Told> {
     let prompt = moment(payload, agent)?;
     let home = &selected.home;
     let (mut kept, now) = (Kept::of(home, session), millis(SystemTime::now()));
-    if prompt && kept.away != noticed(payload) {
-        kept.away = !kept.away;
-        kept.save(home, session);
-    }
     // Cursor takes nothing at a prompt, so its tool calls ask instead.
     let asks = (prompt || agent == "cursor") && kept.stale(home, now);
     let fits = |one: &Coming| !kept.told.contains(&one.key) && (one.agent || !kept.away);
@@ -341,23 +334,20 @@ pub fn riding(selected: &Resolved, session: &str) -> String {
     kept.frame
 }
 
-/// Whether a poll of Pi's or OpenCode's receiver may find a wake to deliver.
-pub fn wakes(selected: &Resolved, session: &str) -> bool {
+/// Whether a reminder that may start a turn is due, one of those that `may`
+/// names by its ID.
+pub fn wakes(selected: &Resolved, session: &str, may: impl Fn(&str) -> bool) -> bool {
     let home = &selected.home;
     let (mut kept, now) = (Kept::of(home, session), millis(SystemTime::now()));
-    let ask = kept.due(now, |one| one.wake) || kept.stale(home, now);
+    let fits = |one: &Coming| one.wake && one.key.split('#').next().is_some_and(&may);
+    let ask = kept.due(now, fits) || kept.stale(home, now);
     if !ask || kept.waits(now) || off(home) {
         return false;
     }
     kept.looked = now;
     let found = kept.take(soon(selected, session)).is_some();
     kept.save(home, session);
-    found && kept.due(now, |one| one.wake)
-}
-
-/// Whether the person may be missing from the turn of `session`.
-pub fn away(home: &Path, session: &str) -> bool {
-    Kept::of(home, session).away
+    found && kept.due(now, fits)
 }
 
 /// The sentence for a sender on a machine that shows nothing by itself.

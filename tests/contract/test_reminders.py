@@ -293,9 +293,14 @@ def test_a_server_is_asked_only_when_there_may_be_news(binary: Binary) -> None:
         for _ in range(2):
             poll = event(binary, "MailboxPoll", agent="pi", session_id="one", env=TOKEN)
             assert poll["messages"] == []
-        # Pi's own first look; the session of Claude Code asked nothing. What
-        # was read before is not read again, open or closed.
-        assert len(relay.asked) == 2, relay.asked
+        # Nothing may start a turn here, so Pi's receiver has nothing to look for.
+        assert relay.asked == []
+        run(binary, "messages", "wake-on", "--unasked")
+        for name in (PROMPT, "Stop", *("MailboxPoll",) * 2):
+            event(binary, name, agent="pi", session_id="two", env=TOKEN)
+        # Its session's first look, and none by the polls after it: a person's
+        # reminder starts nothing. What was read before is not read again.
+        assert relay.asked == ["/v1/capabilities", "/v1/memory/list_documents"]
         relay.asked.clear()
         moved(binary, 400)
         assert said(binary, PROMPT, env=TOKEN) == ""

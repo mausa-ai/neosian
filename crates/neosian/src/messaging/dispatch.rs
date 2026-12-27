@@ -2,7 +2,9 @@
 
 use super::mailbox::{ListStatus, Mailbox, Receipt};
 use super::repeat::Repeat;
+use super::standing::Standing;
 use super::types::{Action, Audience, Delivery, check_target, due_time, to_value};
+use super::waking::Switch;
 use super::writes::{Send, Update};
 use crate::conversation::Error;
 use crate::memory::dispatch::{Memory, Outcome};
@@ -124,6 +126,9 @@ fn perform(memory: &Memory, arguments: &Map<String, Value>, command: &str) -> Ou
         if let Err(sentence) = check_target(selected, conversation, turn) {
             return Outcome::fail(sentence);
         }
+        let delivery = text(arguments, "delivery").and_then(Delivery::parse);
+        let delivery = delivery.unwrap_or(Delivery::NextActivity);
+        let held = held_back(memory, mailbox.session(), delivery);
         let send = Send {
             context: match super::context::select(memory, arguments) {
                 Ok(reference) => reference,
@@ -132,8 +137,10 @@ fn perform(memory: &Memory, arguments: &Map<String, Value>, command: &str) -> Ou
             scope: selected,
             conversation,
             turn,
-            delivery: Delivery::parse(text(arguments, "delivery").unwrap_or("next_activity"))
-                .unwrap_or(Delivery::NextActivity),
+            delivery: match held {
+                Some(_) => Delivery::NextActivity,
+                None => delivery,
+            },
             actionable: arguments
                 .get("actionable")
                 .and_then(Value::as_bool)
@@ -146,7 +153,11 @@ fn perform(memory: &Memory, arguments: &Map<String, Value>, command: &str) -> Ou
             repeat,
         };
         return match mailbox.send(text(arguments, "body").unwrap_or(""), &send) {
-            Ok(receipt) => Outcome::ok(dumps(&receipt_json(&receipt))),
+            Ok(receipt) => {
+                let mut outcome = Outcome::ok(dumps(&receipt_json(&receipt)));
+                outcome.reminder = held.or_else(|| asleep(memory, delivery));
+                outcome
+            }
             Err(error) => refused(error),
         };
     }
@@ -260,13 +271,29 @@ fn kind(
     Repeat::new(every, first, until, timezone).map(|repeat| (audience, Some(repeat)))
 }
 
+/// Why a reminder that asks to start a turn is saved without that.
+fn held_back(memory: &Memory, session: Option<&str>, delivery: Delivery) -> Option<String> {
+    if delivery != Delivery::Wake || memory.store.profile().is_none() {
+        return None;
+    }
+    let home = super::glance::home()?;
+    Standing::refusal(&home, session.unwrap_or_default()).map(say)
+}
+
+/// The sentence for a sender on a machine where nothing starts a turn.
+fn asleep(memory: &Memory, delivery: Delivery) -> Option<String> {
+    let home = super::glance::home().filter(|_| memory.store.profile().is_some())?;
+    let off = delivery == Delivery::Wake && Switch::of(&home) == Switch::Off;
+    off.then(|| say("wake_is_off"))
+}
+
 /// Whether an acknowledgment would say that the person was told in a turn that
 /// they did not start.
 fn unheard(mailbox: &Mailbox, scope: &str, id: &str) -> bool {
     let away = mailbox
         .session()
         .zip(super::glance::home())
-        .is_some_and(|(session, home)| super::glance::away(&home, session));
+        .is_some_and(|(session, home)| Standing::of(&home, session).away);
     away && mailbox
         .view(scope, id)
         .is_ok_and(|receipt| receipt.message.audience == Some(Audience::User))

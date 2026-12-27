@@ -8,6 +8,22 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-27
+
+- **A due reminder can start a turn** in an open, idle session of Claude Code or
+  Codex, as it could in Pi and OpenCode. It is off until you run
+  `neosian messages wake-on` on a machine. It takes a `for=agent` reminder saved
+  with `delivery=wake`, and one session gets it. If the work is not finished in its
+  time, you get a reminder that says so. `woken_at` keeps when one last did.
+- neosian keeps the limits itself. A reminder that a contact's message may have
+  caused starts nothing, and neither does one saved in a turn that a reminder
+  started. Such a turn cannot write in a chat. One runs at a time, at most ten an
+  hour, and three a day for one reminder. Sessions that run tools without asking you
+  are left alone unless you add `--unasked`.
+- **Changed:** Pi and OpenCode start no turn by themselves any more until you run
+  `neosian messages wake-on --unasked`. They do not say whether they ask before a
+  tool runs. What is due is still shown at their next turn.
+
 ## [3.6.0] - 2026-12-27
 
 - **A reminder says whom it is for.** `for=user` is for something you must know or

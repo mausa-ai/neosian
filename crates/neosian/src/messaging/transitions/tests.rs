@@ -1,4 +1,5 @@
 use super::*;
+use crate::messaging::types::{decode, encode};
 use crate::store::time::Stamp;
 
 fn at(text: &str) -> Stamp {
@@ -35,6 +36,7 @@ fn item(actionable: bool, delivery: Delivery) -> InboxMessage {
         wake_accepted: false,
         audience: None,
         repeat: None,
+        woken_at: None,
     }
 }
 
@@ -315,6 +317,22 @@ fn a_wake_is_reserved_once_then_accepted_or_retried() {
     assert!(
         accepted.wake_accepted && accepted.wake_owner.is_none() && accepted.wake_until.is_none()
     );
+    // Only a reminder for an agent notes when, and keeps it when it is over.
+    assert!(accepted.woken_at.is_none());
+    let mut agents = reserved.clone();
+    agents.audience = Some(Audience::Agent);
+    let at = by("r", "2026-10-03T01:00:30Z", 1);
+    let woken = transition(
+        &agents,
+        Action::Accepted,
+        &Move {
+            token: Some(&token),
+            ..at
+        },
+    );
+    let woken = woken.unwrap().unhandled();
+    assert_eq!(woken.woken_at.unwrap().z(), "2026-10-03T01:00:30Z");
+    assert_eq!(decode(&encode(&woken)).unwrap(), woken);
     assert_eq!(
         transition(
             &accepted,

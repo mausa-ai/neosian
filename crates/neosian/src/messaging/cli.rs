@@ -8,6 +8,7 @@ use serde_json::json;
 
 use super::dispatch::{AUDIENCES, COMMANDS, DELIVERIES, STATUSES, dispatch};
 use super::repeat::EVERY;
+use super::waking::Switch;
 use crate::cli::usage;
 use crate::conversation::Error;
 use crate::memory::cli::render;
@@ -53,6 +54,9 @@ pub struct Messages {
     /// With `complete`: the work could not be done, so the user is told why.
     #[arg(long)]
     failed: bool,
+    /// With `wake-on`: also sessions that run tools without asking.
+    #[arg(long)]
+    unasked: bool,
     #[arg(long)]
     about: Option<String>,
     #[arg(long)]
@@ -84,23 +88,51 @@ pub struct Messages {
     actionable: bool,
 }
 
-/// The tool's commands, and the person's two.
+/// The tool's commands, and the person's own for this machine.
 fn verbs() -> clap::builder::PossibleValuesParser {
-    COMMANDS.into_iter().chain(["mute", "unmute"]).into()
+    COMMANDS.into_iter().chain(OWN).into()
 }
+
+const OWN: [&str; 4] = ["mute", "unmute", "wake-on", "wake-off"];
 
 pub fn run(args: &Messages, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
     let flags = &args.flags;
-    if matches!(args.command.as_str(), "mute" | "unmute") {
+    if OWN.contains(&args.command.as_str()) {
         let home = crate::home::home()?;
-        super::glance::mute(&home, args.command == "mute")?;
-        let key = if args.command == "mute" {
-            "muted_now"
-        } else {
-            "unmuted"
+        let key = match (args.command.as_str(), args.unasked) {
+            ("mute", _) => {
+                super::glance::mute(&home, true)?;
+                "muted_now"
+            }
+            ("unmute", _) => {
+                super::glance::mute(&home, false)?;
+                "unmuted"
+            }
+            ("wake-off", _) => {
+                Switch::Off.set(&home)?;
+                "wake_off"
+            }
+            (_, false) => {
+                Switch::On.set(&home)?;
+                "wake_on"
+            }
+            (_, true) => {
+                Switch::Unasked.set(&home)?;
+                "wake_unasked"
+            }
         };
         let said = crate::assets::quoted(crate::assets::MESSAGES, key);
-        let outcome = Outcome::ok(said.expect("messages.yaml carries both"));
+        let mut said = said.expect("messages.yaml carries each");
+        for (note, holds) in [
+            ("wake_refused", super::waking::refused(&home)),
+            ("wake_needs_chat", !crate::chat::machine::allowed(&home)),
+        ] {
+            if holds && args.command == "wake-on" {
+                let more = crate::assets::quoted(crate::assets::MESSAGES, note);
+                said = format!("{said} {}", more.expect("messages.yaml carries each"));
+            }
+        }
+        let outcome = Outcome::ok(said);
         return render(&outcome, flags.json, out, err);
     }
     let cwd = env::current_dir()?;

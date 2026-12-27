@@ -8,37 +8,29 @@ use serde_json::{Value, json};
 use super::payload::Payload;
 use crate::conversation::Error;
 use crate::messaging::delivery::wake_text;
-use crate::messaging::mailbox::{LIST_LIMIT, ListStatus, Mailbox};
-use crate::messaging::types::Action;
+use crate::messaging::mailbox::{LIST_LIMIT, ListStatus, Mailbox, Receipt};
+use crate::messaging::types::{Action, InboxMessage};
 use crate::messaging::writes::Update;
 use crate::pyfmt::py_str;
 
 const CONTINUE_HEADER: &str = "[continuing conversation ";
 
-/// The wake deliveries pending for this session, the first one reserved
-/// and handed to the plugin; a batch surfaces one wake per poll.
-pub fn poll(mailbox: &Mailbox) -> Result<Vec<Value>, Error> {
+/// The wake deliveries pending for this session, the first one that `take`
+/// reserves handed to the plugin; a batch surfaces one wake per poll.
+pub fn poll(
+    mailbox: &Mailbox,
+    take: impl Fn(&Mailbox, &InboxMessage) -> Result<Option<Receipt>, Error>,
+) -> Result<Vec<Value>, Error> {
     for receipt in mailbox.list(None, ListStatus::Unread, LIST_LIMIT, true, true)? {
         let item = &receipt.message;
-        let reserve = Update {
-            occurrence: item.occurrence,
-            token: None,
-            outcome: None,
-            due_at: None,
-            delay_seconds: None,
-        };
-        match mailbox.update(&item.scope, &item.id, Action::Reserve, &reserve) {
-            Ok(reserved) => {
-                return Ok(vec![json!({
-                    "id": item.id,
-                    "scope": item.scope,
-                    "occurrence": item.occurrence,
-                    "token": reserved.message.wake_token,
-                    "text": wake_text(item),
-                })]);
-            }
-            Err(Error::Value(_)) => continue,
-            Err(error) => return Err(error),
+        if let Some(reserved) = take(mailbox, item)? {
+            return Ok(vec![json!({
+                "id": item.id,
+                "scope": item.scope,
+                "occurrence": item.occurrence,
+                "token": reserved.message.wake_token,
+                "text": wake_text(item),
+            })]);
         }
     }
     Ok(Vec::new())

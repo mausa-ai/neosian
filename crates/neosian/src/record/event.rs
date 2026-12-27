@@ -6,7 +6,7 @@ use std::io::{self, Write};
 
 use super::context::{History, render_session_start};
 use super::land::land;
-use super::mailbox::{deliver, note_continue, poll};
+use super::mailbox::{deliver, note_continue};
 use super::output::Envelope;
 use super::payload::{PROMPT_EVENT, Payload, SESSION_START_EVENT, TOOL_EVENT, reduce_payload};
 use super::settings::Settings;
@@ -50,15 +50,13 @@ pub(super) fn record_payload(
     };
     let event = envelope.event.as_str();
     if matches!(event, "MailboxPoll" | "MailboxDelivery") {
-        let store = settings.store.open()?;
-        let mailbox = Mailbox::of_mounts(store.as_ref(), &settings.mounts, Some(session_id))
-            .with_actor(envelope.actor.clone());
-        envelope.messages = Some(if event == "MailboxPoll" {
-            poll(&mailbox)?
-        } else {
-            deliver(&mailbox, payload)?;
-            Vec::new()
-        });
+        // Nothing to give without a profile: there the person has no switch.
+        if event == "MailboxDelivery" {
+            let store = settings.store.open()?;
+            let mailbox = Mailbox::of_mounts(store.as_ref(), &settings.mounts, Some(session_id));
+            deliver(&mailbox.with_actor(envelope.actor.clone()), payload)?;
+        }
+        envelope.messages = Some(Vec::new());
         return Ok(envelope);
     }
     let mount = &settings.mounts[settings.sessions_mount];

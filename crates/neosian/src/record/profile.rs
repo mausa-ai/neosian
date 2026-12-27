@@ -7,7 +7,8 @@ use super::landing::queue::Queue;
 use super::output::Envelope;
 use super::payload::{Payload, parse_payload};
 use crate::conversation::{Error, failed};
-use crate::messaging::glance;
+use crate::messaging::standing::Standing;
+use crate::messaging::{glance, waking};
 use crate::profile::model::CaptureMode;
 use crate::profile::resolve::Resolved;
 use crate::remote::selection::Selection;
@@ -113,9 +114,14 @@ pub fn run(
     let unread = crate::chat::unread::line(&payload, &args.agent, &id);
     let reserve = startup.as_ref().map_or(0, |startup| startup.reserve())
         + crate::chat::unread::room(unread.as_ref());
+    // Before the record, which another call of the same turn may overtake.
+    let begins = Standing::note(&selected.home, &id, &payload);
     match process(args, selected.clone(), &payload, reserve, err) {
         Ok(mut envelope) => {
             crate::chat::unread::join(&mut envelope.context, unread);
+            if begins {
+                envelope.tell(waking::confirm(&selected, &payload, &args.agent, &id));
+            }
             envelope.tell(glance::told(&selected, &payload, &args.agent, &id));
             // After the record, which a slow host must not hold up.
             envelope.tell(crate::chat::turn::told(&payload, &args.agent, &id));
@@ -201,7 +207,7 @@ fn process(
         return Ok(envelope);
     }
     // The receivers of Pi and OpenCode ask every five seconds.
-    if event == "MailboxPoll" && !glance::wakes(&selected, &id) {
+    if event == "MailboxPoll" && !waking::polled(&selected, &id, &args.agent) {
         envelope.messages = Some(vec![]);
         return Ok(envelope);
     }
@@ -285,14 +291,19 @@ fn process(
     }
     if mailbox_event {
         let store = selected.open()?;
+        let home = spool_dir.parent().expect("spool under home");
         let mailbox =
             crate::messaging::mailbox::Mailbox::of_mounts(store.as_ref(), &mounts, Some(&id))
                 .with_actor(envelope.actor.clone());
         envelope.messages = Some(if event == "MailboxPoll" {
-            super::mailbox::poll(&mailbox)?
+            super::mailbox::poll(&mailbox, |mailbox, item| waking::take(home, mailbox, item))?
         } else {
-            super::mailbox::deliver(&mailbox, payload)?;
-            glance::changed(spool_dir.parent().expect("spool under home"));
+            let done = super::mailbox::deliver(&mailbox, payload);
+            let accepted = payload.get("accepted") == Some(&Value::Bool(true));
+            let id = payload.get("message_id").and_then(Value::as_str);
+            waking::delivered(home, id.unwrap_or_default(), accepted && done.is_ok());
+            done?;
+            glance::changed(home);
             vec![]
         });
         return Ok(envelope);

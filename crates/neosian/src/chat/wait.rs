@@ -18,6 +18,7 @@ use super::session::Me;
 use super::socket::{Heard, Refusal, Socket};
 use super::words::say;
 use super::{session, show};
+use crate::messaging::waking::{self, Watch};
 
 /// The host beats every 25 seconds; a quiet connection is a dead one.
 const SILENCE: Duration = Duration::from_secs(80);
@@ -64,8 +65,15 @@ pub struct Notice {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 enum Frame {
-    Ready,
-    Beat,
+    Ready {
+        #[serde(default = "yes")]
+        waking: bool,
+    },
+    Beat {
+        /// Whether the person lets reminders start turns at all.
+        #[serde(default = "yes")]
+        waking: bool,
+    },
     Message {
         chat: String,
         seq: u64,
@@ -75,6 +83,10 @@ enum Frame {
         /// For a machine's closed sessions: the one to resume.
         resume: Option<String>,
     },
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// What ends the wait from outside: the input, and the program that started it.
@@ -130,9 +142,13 @@ impl Wait<'_> {
         let deadline = self.timeout.map(|limit| Instant::now() + limit);
         let mut pause = SHORTEST;
         let mut taken: Option<Instant> = None;
+        let mut watch = self
+            .known
+            .as_ref()
+            .and_then(|known| Watch::new(self.home, self.session, self.agent, &known.directory));
         loop {
             let began = Instant::now();
-            match self.listen((input, starter), deadline, out)? {
+            match self.listen((input, starter), deadline, &mut watch, out)? {
                 End::Done(code) => return Ok(code),
                 End::Stopped(reason) => {
                     self.line(out, &json!({"event": "stopped", "reason": reason}))?;
@@ -197,10 +213,40 @@ impl Wait<'_> {
         Ok(None)
     }
 
+    /// Hand over a reminder that is due and may start a turn here.
+    fn remind(
+        &self,
+        watch: &mut Option<Watch>,
+        allowed: bool,
+        out: &mut impl Write,
+    ) -> io::Result<()> {
+        let Some(watch) = watch.as_mut().filter(|_| allowed) else {
+            return Ok(());
+        };
+        let Some(wake) = watch.look() else {
+            return Ok(());
+        };
+        let notice = Notice {
+            chat: format!("reminder {}", wake.id),
+            seq: 0,
+            unread: None,
+            text: wake.text,
+        };
+        if self.hand.is_some_and(|hand| !hand(&notice)) {
+            watch.declined();
+            return Ok(());
+        }
+        self.line(
+            out,
+            &json!({"event": "reminder", "id": wake.id, "notice": notice.text}),
+        )
+    }
+
     fn listen(
         &self,
         from: Starter<'_>,
         deadline: Option<Instant>,
+        watch: &mut Option<Watch>,
         out: &mut impl Write,
     ) -> io::Result<End> {
         let Machine { state: _, host } = match machine::signed_in(self.home, 15) {
@@ -218,7 +264,10 @@ impl Wait<'_> {
             return Ok(End::Again);
         }
         let mut heard = Instant::now();
+        // Nothing is woken before the host has said that it may.
+        let mut allowed = false;
         loop {
+            self.remind(watch, allowed, out)?;
             if let Some(code) = self.over(from, deadline, Some(&mut socket), out)? {
                 socket.close();
                 return Ok(End::Done(code));
@@ -231,7 +280,9 @@ impl Wait<'_> {
             };
             heard = Instant::now();
             match serde_json::from_str::<Frame>(&text) {
-                Ok(Frame::Ready) => {
+                Ok(Frame::Ready { waking: may }) => {
+                    waking::account(self.home, may);
+                    allowed = true;
                     if let Some(known) = &self.known {
                         // Given the banner's ID, it does not know the client's
                         // own one, which the start hook has kept.
@@ -284,8 +335,9 @@ impl Wait<'_> {
                         return Ok(End::Done(0));
                     }
                 }
-                // A beat, or something a later host says.
-                Ok(Frame::Beat) | Err(_) => {}
+                Ok(Frame::Beat { waking: may }) => waking::account(self.home, may),
+                // Something a later host says.
+                Err(_) => {}
             }
         }
     }

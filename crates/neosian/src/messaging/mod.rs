@@ -15,6 +15,8 @@ pub mod mailbox;
 pub mod record_history;
 pub mod repeat;
 pub mod shown;
+pub mod standing;
 pub mod transitions;
 pub mod types;
+pub mod waking;
 pub mod writes;

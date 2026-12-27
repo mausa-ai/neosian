@@ -169,6 +169,9 @@ fn wake(item: &InboxMessage, action: Action, m: &Move) -> Result<InboxMessage, S
         return Err("a current wake reservation is required".to_string());
     }
     next.wake_accepted = action == Action::Accepted;
+    if next.wake_accepted && item.audience == Some(Audience::Agent) {
+        next.woken_at = Some(m.now);
+    }
     next.wake_owner = None;
     next.wake_token = None;
     next.wake_until = None;

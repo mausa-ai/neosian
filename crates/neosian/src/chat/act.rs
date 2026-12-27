@@ -14,6 +14,7 @@ use super::show;
 use super::turn;
 use super::words::fill;
 use super::writing::Target;
+use crate::messaging::standing::Standing;
 
 pub const COMMANDS: [&str; 7] = [
     "contacts", "list", "read", "send", "start", "rename", "sessions",
@@ -62,6 +63,26 @@ impl Request {
         }
     }
 
+    /// The session saw a contact's words: what it saves now starts no turn.
+    fn heard(&self, home: &Path, contact: bool) {
+        if contact {
+            Standing::heard(home, self.session.as_deref());
+        }
+    }
+
+    /// Nobody watches a turn that a reminder started, so it writes in no chat: not
+    /// to a contact, and not to an own agent that would write to one. While one
+    /// runs here, a caller has to name a session that is in a turn.
+    fn may_write(&self, home: &Path) -> Result<()> {
+        let standing = Standing::of(home, self.session.as_deref().unwrap_or_default());
+        let known = standing.busy && !crate::harness::is_child();
+        match known {
+            _ if standing.busy && standing.reminder => Err(Fail::said("woken_silent")),
+            false if crate::messaging::waking::running(home) => Err(Fail::said("woken_unknown")),
+            _ => Ok(()),
+        }
+    }
+
     /// Do it. `agent` is who reads and writes, as the other side sees it.
     pub fn act(&self, home: &Path, agent: Option<&str>) -> Result<Answer> {
         let me = Me::here(agent, self.session.as_deref());
@@ -75,6 +96,8 @@ impl Request {
                 let limit = self.limit()?;
                 with(&|chats| {
                     let (found, more) = chats.list(self.contact.as_deref(), limit)?;
+                    // A title is a contact's words too.
+                    self.heard(home, found.iter().any(|chat| chat.contact.is_some()));
                     let text = show::chats(&found, more);
                     answer(text, json!({"chats": found, "more": more}))
                 })
@@ -89,6 +112,7 @@ impl Request {
                 with(&|chats| {
                     let reading = chats.read(chat, &window)?;
                     turn::took(home, &me, &reading.chat.id);
+                    self.heard(home, reading.chat.contact.is_some());
                     answer(show::reading(&reading), json!(reading))
                 })
             }
@@ -104,6 +128,7 @@ impl Request {
                 };
                 with(&|chats| {
                     let found = chats.chat(chat)?;
+                    self.may_write(home)?;
                     let seq = chats.send(&found, (kind, text), &self.to)?;
                     turn::took(home, &me, &found.id);
                     let said = if naming {
@@ -120,6 +145,7 @@ impl Request {
                 let text = self.need("text", self.text.as_ref())?;
                 with(&|chats| {
                     let contact = self.contact.as_deref().filter(|name| !name.is_empty());
+                    self.may_write(home)?;
                     let chat = chats.start(contact, (title, text), &self.to)?;
                     turn::took(home, &me, &chat.id);
                     answer(show::started(&chat), json!({"chat": chat.id}))
