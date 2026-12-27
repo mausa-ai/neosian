@@ -94,8 +94,18 @@ pub struct Chats {
 /// Open the chats and do one thing. Keys that changed meanwhile are read
 /// again once: a new machine or a contact's new keys are not an error.
 pub fn with<T>(home: &Path, me: &Me, act: impl Fn(&Chats) -> Result<T>) -> Result<T> {
-    match act(&Chats::open(home, me)?) {
-        Err(fail) if fail.code() == "chat_keys_changed" => act(&Chats::open(home, me)?),
+    within(home, me, 15, act)
+}
+
+/// The same, with a host that has `seconds` for each answer.
+pub(super) fn within<T>(
+    home: &Path,
+    me: &Me,
+    seconds: u64,
+    act: impl Fn(&Chats) -> Result<T>,
+) -> Result<T> {
+    match act(&Chats::open(home, me, seconds)?) {
+        Err(fail) if fail.code() == "chat_keys_changed" => act(&Chats::open(home, me, seconds)?),
         done => done,
     }
 }
@@ -113,8 +123,8 @@ pub fn chat_id(text: &str) -> Result<String> {
 }
 
 impl Chats {
-    fn open(home: &Path, me: &Me) -> Result<Self> {
-        let machine = machine::signed_in(home, 15)?;
+    fn open(home: &Path, me: &Me, seconds: u64) -> Result<Self> {
+        let machine = machine::signed_in(home, seconds)?;
         let own = machine.keyring(home)?;
         let host = machine.host;
         #[derive(Deserialize)]

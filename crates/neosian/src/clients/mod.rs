@@ -8,6 +8,7 @@ mod cache_shell;
 pub mod chat_install;
 pub mod chat_notices;
 mod chat_parts;
+mod chat_turns;
 mod codex_skills;
 pub mod context;
 mod diagnostics;

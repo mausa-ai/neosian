@@ -56,6 +56,7 @@ pub(super) fn cursor_payload(mut payload: Payload) -> Payload {
         .get("hook_event_name")
         .cloned()
         .unwrap_or(Value::Null);
+    let event_name = event.clone();
     let mapped = match event.as_str() {
         Some("beforeSubmitPrompt") => json!(PROMPT_EVENT),
         Some("postToolUse" | "afterMCPExecution") => json!(TOOL_EVENT),
@@ -78,6 +79,7 @@ pub(super) fn cursor_payload(mut payload: Payload) -> Payload {
         .cloned()
         .unwrap_or(Value::Null);
     payload.insert("session_id".to_string(), session);
+    payload.insert("cursor_event".to_string(), event_name);
     payload.insert("hook_event_name".to_string(), mapped);
     payload.insert("tool_response".to_string(), response);
     payload.insert("last_assistant_message".to_string(), json!(""));

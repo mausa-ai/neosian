@@ -2,7 +2,7 @@
 //! origin, over the same verified TLS as every other request.
 
 use std::io;
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::TcpStream;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -53,17 +53,6 @@ fn trust() -> io::Result<rustls::ClientConfig> {
         .with_no_client_auth())
 }
 
-fn dial(host: &str, port: u16) -> io::Result<TcpStream> {
-    let mut last = io::Error::from(io::ErrorKind::NotFound);
-    for address in (host, port).to_socket_addrs()? {
-        match TcpStream::connect_timeout(&address, CONNECT) {
-            Ok(stream) => return Ok(stream),
-            Err(error) => last = error,
-        }
-    }
-    Err(last)
-}
-
 impl Socket {
     /// Listen on `endpoint`, the host's HTTPS chat address.
     pub fn open(endpoint: &str, token: &str) -> Result<Self, Refusal> {
@@ -72,9 +61,7 @@ impl Socket {
         let uri: ureq::http::Uri = url.parse().map_err(|_| Refusal::Unreachable)?;
         let host = uri.host().unwrap_or_default().trim_matches(['[', ']']);
         let name = ServerName::try_from(host.to_owned()).map_err(|_| Refusal::Unreachable)?;
-        let stream = dial(host, uri.port_u16().unwrap_or(443)).map_err(gone)?;
-        stream.set_read_timeout(Some(CONNECT)).map_err(gone)?;
-        stream.set_write_timeout(Some(CONNECT)).map_err(gone)?;
+        let stream = super::proxy::reach(&uri, CONNECT).map_err(gone)?;
         let trust = Arc::new(trust().map_err(gone)?);
         let session =
             rustls::ClientConnection::new(trust, name).map_err(|_| Refusal::Unreachable)?;

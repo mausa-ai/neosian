@@ -26,7 +26,8 @@ const MCP: [&str; 7] = [
     "--actor",
     "--schema",
 ];
-pub(super) const RECORD: [&str; 8] = [
+pub(super) const RECORD: [&str; 9] = [
+    "--tools",
     "--root",
     "--url",
     "--profile",

@@ -45,7 +45,8 @@ fn plan(client: &str, context: &Context) -> Vec<Part> {
     if client == "claude-code" {
         parts.extend(refresh_owned::cache(context, executable.clone()));
     }
-    if chat_notices::takes(client, "user") {
+    // Elsewhere the recorder's own hook says it, refreshed with the hooks.
+    if chat_notices::wakes(client) && chat_notices::takes(client, "user") {
         parts.extend(refresh_owned::chat(client, context, executable));
     }
     parts

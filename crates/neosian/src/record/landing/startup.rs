@@ -205,6 +205,7 @@ pub fn alone(
         client: None,
         context: None,
         messages: None,
+        screen: None,
     };
     let Some(delivery) = startup.claim(&mut envelope.context) else {
         return Ok(None);

@@ -1,7 +1,7 @@
-"""The delta list stays small, reviewed and exact (owner ruling on #448).
+"""The delta list stays small, reviewed and exact (owner ruling on #448; #471).
 
 Each entry names a frozen case and a path that `APPROVED` names, a literal
-that differs from the frozen value there, and decision #448. A tool entry
+that differs from the frozen value there, and its decision. A tool entry
 keeps its tool's name and changes only its description and schema. The
 comparison changes exactly the listed values: an expectation with every
 delta applied differs from the frozen one at those paths and nowhere else,
@@ -24,13 +24,14 @@ from tests.contract.replay.test_reference import compare
 HERE = Path(__file__).parent
 EXPECTED: dict[str, Any] = json.loads((HERE / "expected.json").read_text())
 
-# Every #448 entry approved: its case, its path, and the tool it describes
+# Every entry approved: its case, its path, and the tool it describes
 # (None for an answer's text). No other case or path may carry an entry.
 _TEXT = ("result", "content", 0, "text")
 _TOOLS = ("result", "tools")
 APPROVED: dict[tuple[str, tuple[Any, ...]], str | None] = {
     ("mcp recalls", ("output", 1, 1, *_TEXT)): None,
     ("serve mcp session", ("output", 10, 1, 0, *_TEXT)): None,
+    ("muse-code session start", ("output", 1)): None,
     **{
         (case, (*at, *_TOOLS, index)): tool
         for case, at in (
@@ -98,6 +99,19 @@ def test_each_delta_is_a_reviewed_literal_of_a_frozen_case() -> None:
             }
             assert changed <= {"description", "inputSchema"}, (key, changed)
     assert seen == set(APPROVED)
+
+
+def test_muse_is_given_the_frozen_text_in_its_own_form() -> None:
+    name = "muse-code session start"
+    (delta,) = (d for d in DELTAS if d["case"] == name)
+    answer = json.loads(delta["literal"])
+    assert answer.keys() == {"hookSpecificOutput"}
+    inner = answer["hookSpecificOutput"]
+    assert inner.keys() == {"hookEventName", "additionalContext"}
+    assert inner["hookEventName"] == "SessionStart"
+    # v2 names the MCP server neosian; nothing else in the text differs.
+    frozen = EXPECTED[name]["output"][1].replace("neosian-memory", "neosian")
+    assert inner["additionalContext"] + "\n" == frozen
 
 
 def test_only_the_listed_values_change() -> None:

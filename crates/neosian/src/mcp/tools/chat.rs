@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 use super::{Outcome, Tool, integer, text};
 use crate::assets::{CHAT, block, mapping};
 use crate::chat::act::{COMMANDS, Request};
+use crate::chat::hearing;
 use crate::chat::writing::Target;
 use crate::mcp::schema::{Field, Kind, Presence};
 use crate::mcp::server::Server;
@@ -56,12 +57,19 @@ impl Config {
             agent: agent.map(str::to_owned),
         }
     }
+
+    pub fn agent(&self) -> Option<&str> {
+        self.agent.as_deref()
+    }
 }
 
-pub fn tool() -> Tool {
+/// The tool as a client reads it: how its sessions hear of messages differs.
+pub fn tool(config: &Config) -> Tool {
+    let mut description = block(CHAT, "tool").expect("chat.yaml carries the tool");
+    description.push_str(&hearing::habit(config.agent.as_deref()));
     Tool {
         name: NAME,
-        description: block(CHAT, "tool").expect("chat.yaml carries the tool"),
+        description,
         params: mapping(CHAT, "params").expect("chat.yaml carries the params"),
         fields: &FIELDS,
         read_only: false,
@@ -100,7 +108,18 @@ fn call(server: &Server, arguments: &Map<String, Value>) -> Outcome {
         before: number("before"),
         limit: integer(arguments, "limit"),
     };
-    match request.act(&config.home, config.agent.as_deref()) {
+    let agent = config.agent.as_deref();
+    match request.act(&config.home, agent) {
+        Ok(answer) if matches!(request.command.as_str(), "send" | "start") => {
+            let next = hearing::next(agent, request.session.as_deref());
+            Outcome::ok(
+                [Some(answer.text), next]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
+        }
         Ok(answer) => Outcome::ok(answer.text),
         Err(fail) => Outcome::fail(fail.text()),
     }

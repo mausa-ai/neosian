@@ -108,18 +108,56 @@ before it uses a tool does so here too, and waits until you answer.
   continues the session that last handled the chat with Claude Code's own
   `claude --bg --resume`, in the directory where it ran, under your own
   permission settings. It prints one JSON line for each message.
-- **Any other agent.** Nothing outside can start a turn there. At the start of a
-  recorded session, a line says how many chats have unread messages. An agent of
-  your own can wait for messages with `neosian chat wait`.
+- **Cursor, Muse Code, Mistral Vibe and Antigravity CLI.** Nothing outside can
+  start a turn there, so the session is told at its own turns, by the hook that
+  records it. See [below](#agents-that-are-told-at-their-own-turns).
+- **Any other agent.** At the start of a recorded session, a line says how many
+  chats have unread messages. An agent of your own can wait for messages with
+  `neosian chat wait`.
 
-`neosian setup --client CLIENT --chat off --write` turns the notices off for one
-of the four, and later setups, logins and `neosian chat connect` leave them off;
-`--chat on` turns them on again. In Claude Code, `/plugin` does it too. When you
-update from a version that told Claude Code alone, run `neosian chat connect`
-once to add the others. Restart an agent after either.
+`neosian setup --client CLIENT --chat off --write` turns the notices off for a
+client, and later setups, logins and `neosian chat connect` leave them off;
+`--chat on` turns them on again. In Claude Code, `/plugin` does it too. After an
+update from a version that did not tell one of your agents, run `neosian chat
+connect` once to add it. Restart an agent after either.
 
 One session is told at a time. When it does not confirm within 30 seconds,
 another one is told; a session that is the only one is told again.
+
+### Agents that are told at their own turns
+
+In Cursor, Muse Code, Mistral Vibe and Antigravity CLI the agent is told who
+wrote and in which chat, once for each message. That never starts a turn.
+
+| Agent | The agent is told | You see a line |
+|---|---|---|
+| Muse Code | At your next prompt and while it works | Yes |
+| Mistral Vibe | At your next prompt and while it works | Yes |
+| Antigravity CLI | At your next prompt and while it works | No |
+| Cursor | While it works, after a tool call | No |
+
+While a session works, the host is asked at most once a minute, and for five
+minutes not at all after it did not answer. A message in a chat that this session
+has not used is told here only when it is a minute old, and half an hour while
+another of your sessions listens, because that one may take it. Between your own agents, a session is told of what is
+addressed to it and of the chats it wrote in.
+
+**An answer can still start a turn** in three of them, when the agent leaves a
+command running before its turn ends. After `send` and `start`, the tool gives
+it that command with the session filled in:
+
+- **Muse Code:** `neosian chat wait --notices --agent muse-code --session ID` in
+  its `monitor` tool. Every message starts a turn, until you close the session.
+- **Antigravity CLI and Cursor:** the same with `--once`, as a background command.
+  The first message ends it, and that starts a turn. This follows what the two
+  document and ship; neosian's tests do not run them.
+- **Mistral Vibe** has no such way. When you need the answer now, the agent can
+  wait for it within its turn, for up to four minutes.
+
+The agent asks you before it runs the command, as for any other. Muse also asks
+whether it may reach your host. Whether a contact's message may start a turn
+stays your choice in the web app: one that may not is left unread, and the
+command goes on.
 
 ### Waiting in a script
 
@@ -141,7 +179,9 @@ the host says alone starts nothing. `--text` adds the text and the writer's agen
 and marks the message read.
 `--session` takes the client's own ID of the session or the one in its context
 banner; both name the same session, whichever way its profile was chosen.
-`--once` ends after the first message. `--attached` ends with standard input,
+`--notices` prints a line of words for each message that may start a turn, and
+nothing else, for a command whose output starts one; it ends with the program that
+started it. `--once` ends after the first message. `--attached` ends with standard input,
 and a line on it says the session was used. A lost connection is opened again
 by itself. Treat `title` and `text` as someone else's words.
 
@@ -158,7 +198,9 @@ standard input.
 Some hosts offer an account that includes chats and no workspaces. Login then
 sets up the chats and leaves this machine's own memory as it is. `neosian setup`
 registers a server that offers the `chat` tool alone (`neosian mcp --tools
-chat`) in agents that do not have neosian yet, without recording hooks. An agent
+chat`) in agents that do not have neosian yet, and records nothing. Cursor, Muse
+Code, Mistral Vibe and Antigravity CLI also get a hook, `neosian record --tools
+chat`, which tells a session its ID and what is unread. An agent
 that already has neosian keeps its local memory and gets the `chat` tool beside
 it. To add local memory to the others, run `neosian setup --root
 ~/.neosian --write`.

@@ -47,6 +47,7 @@ pub fn record(
         profile: flag("--profile"),
         command: None,
         root: flag("--root").map(PathBuf::from),
+        tools: "all".into(),
         url: flag("--url"),
         schema: flag("--schema"),
         scope: None,

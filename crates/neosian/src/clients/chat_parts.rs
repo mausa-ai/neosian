@@ -68,11 +68,11 @@ fn place(client: &str, context: &Context) -> PathBuf {
     }
 }
 
-fn choice(client: &str, context: &Context) -> PathBuf {
+pub(super) fn choice(client: &str, context: &Context) -> PathBuf {
     context.directory(client).join(CHOICE)
 }
 
-fn off(client: &str, context: &Context) -> bool {
+pub(super) fn off(client: &str, context: &Context) -> bool {
     files::read(&choice(client, context)).is_some_and(|found| found["notices"] == "off")
 }
 

@@ -129,7 +129,7 @@ pub(super) fn client_status(client: &str, context: &Context) -> Value {
     if chat_notices::takes(client, "user") {
         // Absent on a machine that has nothing to do with chats.
         let chat = chat_notices::status(client, context);
-        if chat["installed"] == true
+        if (chat["installed"] == true && chat_notices::wakes(client))
             || crate::profile::files::home().is_ok_and(|home| crate::chat::machine::offered(&home))
         {
             result["chat"] = chat;

@@ -42,14 +42,20 @@ pub fn remember(home: &Path, session: &str, known: &Known) {
     let Some(path) = file(home, session) else {
         return;
     };
+    keep(&path, &serde_json::to_string(known).expect("plain data"));
+}
+
+/// Write one session's file, forget those beside it that nobody wrote for a
+/// month, and say whether it was written.
+pub(super) fn keep(path: &Path, text: &str) -> bool {
     let Some(directory) = path.parent() else {
-        return;
+        return false;
     };
-    if crate::store::fileio::private_mkdir(directory).is_err() {
-        return;
+    if crate::store::fileio::private_mkdir(directory).is_err()
+        || crate::store::fileio::atomic_write(path, text, true).is_err()
+    {
+        return false;
     }
-    let text = serde_json::to_string(known).expect("plain data");
-    let _ = crate::store::fileio::atomic_write(&path, &text, true);
     let now = SystemTime::now();
     for entry in fs::read_dir(directory).into_iter().flatten().flatten() {
         let written = entry.metadata().and_then(|meta| meta.modified());
@@ -58,6 +64,7 @@ pub fn remember(home: &Path, session: &str, known: &Known) {
             let _ = fs::remove_file(entry.path());
         }
     }
+    true
 }
 
 pub fn find(home: &Path, session: &str) -> Option<Known> {

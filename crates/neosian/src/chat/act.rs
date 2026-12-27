@@ -11,6 +11,7 @@ use super::reading::Window;
 use super::service::{Chats, with};
 use super::session::Me;
 use super::show;
+use super::turn;
 use super::words::fill;
 use super::writing::Target;
 
@@ -87,6 +88,7 @@ impl Request {
                 };
                 with(&|chats| {
                     let reading = chats.read(chat, &window)?;
+                    turn::took(home, &me, &reading.chat.id);
                     answer(show::reading(&reading), json!(reading))
                 })
             }
@@ -103,6 +105,7 @@ impl Request {
                 with(&|chats| {
                     let found = chats.chat(chat)?;
                     let seq = chats.send(&found, (kind, text), &self.to)?;
+                    turn::took(home, &me, &found.id);
                     let said = if naming {
                         fill("renamed", &[("title", text)])
                     } else {
@@ -118,6 +121,7 @@ impl Request {
                 with(&|chats| {
                     let contact = self.contact.as_deref().filter(|name| !name.is_empty());
                     let chat = chats.start(contact, (title, text), &self.to)?;
+                    turn::took(home, &me, &chat.id);
                     answer(show::started(&chat), json!({"chat": chat.id}))
                 })
             }

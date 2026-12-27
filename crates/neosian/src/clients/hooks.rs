@@ -245,7 +245,7 @@ pub fn install(target: &Target, context: &Context, settings: &Settings, write: b
     if agent != "claude-code" {
         argv.extend(["--agent".into(), agent.into()]);
     }
-    if settings.profile.is_none() {
+    if settings.profile.is_none() && !super::settings::chats(&settings.store) {
         argv.extend(["--spool".into(), settings.spool.display().to_string()]);
     }
     let mut command = shell_join(&argv);

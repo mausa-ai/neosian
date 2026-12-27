@@ -305,7 +305,7 @@ def test_v1_reference(case: Case, binary: Binary, tmp_path: Path) -> None:
 def compare(name: str, observed: Any) -> None:
     """One case's observed answer against its frozen expectation. JSON removes
     Python tuples; content and every nonvolatile field stay exact, but for the
-    reviewed #448 deltas of deltas.json (test_deltas.py). Each listed literal
+    reviewed deltas of deltas.json (test_deltas.py). Each listed literal
     is compared as written first, before any normalization below can map a
     description back or drop a field: a delta that no longer applies fails."""
     written = json.loads(json.dumps(observed))

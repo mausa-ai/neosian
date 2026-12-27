@@ -1,18 +1,41 @@
 //! Notices about chat messages, in the clients that can start a turn with one
 //! (DESIGN §40.58): Claude Code through its plugin CLI, and Codex, OpenCode
 //! and Pi through files of their own. A chat belongs to the machine and not to
-//! a project, so those three have them at the user level alone.
+//! a project, so those three have them at the user level alone. The clients
+//! nothing outside can start a turn in hear of messages at their own turns
+//! instead, from the hook that records them (`chat_turns.rs`).
 
-use super::{chat_install, chat_parts, context::Context, targets};
+use super::{chat_install, chat_parts, chat_turns, context::Context, targets};
+use crate::chat::turn;
 use serde_json::Value;
 use std::path::PathBuf;
 
 const CLIENTS: [&str; 4] = ["claude-code", "codex", "opencode", "pi"];
 
+/// Whether a notice starts a turn in `client`.
+pub fn wakes(client: &str) -> bool {
+    CLIENTS.contains(&client)
+}
+
+/// Whether notices start a turn in `client` as it is set up now.
+pub fn on(client: &str) -> bool {
+    wakes(client) && Context::new().is_ok_and(|context| status(client, &context)["enabled"] == true)
+}
+
+fn turns(client: &str) -> bool {
+    turn::CLIENTS.contains(&client)
+}
+
+/// Whether the person turned the notices off in a client that hears of
+/// messages at its own turns.
+pub fn quiet(client: &str) -> bool {
+    Context::new().is_ok_and(|context| chat_parts::off(client, &context))
+}
+
 /// Whether notices can be installed for `client` at `level`. A listener in
 /// Codex ends with the process that started it, which only Unix tells it.
 pub fn takes(client: &str, level: &str) -> bool {
-    CLIENTS.contains(&client)
+    (wakes(client) || turns(client))
         && (client == "claude-code" || level == "user")
         && (client != "codex" || cfg!(unix))
 }
@@ -21,6 +44,7 @@ pub fn takes(client: &str, level: &str) -> bool {
 pub fn install(client: &str, context: &Context, level: &str, write: bool) -> Value {
     match client {
         "claude-code" => chat_install::install(context, level, write),
+        _ if turns(client) => chat_turns::install(client, context, write),
         _ => chat_parts::install(client, context, write),
     }
 }
@@ -29,6 +53,7 @@ pub fn install(client: &str, context: &Context, level: &str, write: bool) -> Val
 pub fn disable(client: &str, context: &Context, level: &str, write: bool) -> Value {
     match client {
         "claude-code" => chat_install::disable(context, level, write),
+        _ if turns(client) => chat_turns::disable(client, context, write),
         _ => chat_parts::disable(client, context, write),
     }
 }
@@ -45,6 +70,7 @@ pub fn enable(client: &str, context: &Context, level: &str) {
 pub fn status(client: &str, context: &Context) -> Value {
     match client {
         "claude-code" => chat_install::status(context),
+        _ if turns(client) => chat_turns::status(client, context),
         _ => chat_parts::status(client, context),
     }
 }
@@ -65,7 +91,7 @@ pub fn connect() -> Result<bool, String> {
     context.binary(None)?;
     let mut review = false;
     let mut failed = vec![];
-    for client in CLIENTS {
+    for client in CLIENTS.into_iter().chain(turn::CLIENTS) {
         let target = targets::mcp(client, &context, "user");
         if !takes(client, "user") || targets::registered(&target).is_none() {
             continue;

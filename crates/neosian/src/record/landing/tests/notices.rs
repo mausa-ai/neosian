@@ -129,6 +129,7 @@ fn envelope(context: Option<&str>) -> Envelope {
         client: None,
         context: context.map(str::to_string),
         messages: None,
+        screen: None,
     }
 }
 

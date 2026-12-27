@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use super::closed::Known;
 use super::machine;
+use super::session::parent;
 use super::wait::{Notice, Wait, here};
 
 const AGENT: &str = "codex";
@@ -40,14 +41,6 @@ struct Start {
     cwd: PathBuf,
     /// Null for a session that is not kept, which takes nothing into a queue.
     transcript_path: Option<PathBuf>,
-}
-
-/// Whoever started this process; another one once that has ended.
-fn parent() -> u32 {
-    #[cfg(unix)]
-    return std::os::unix::process::parent_id();
-    #[cfg(not(unix))]
-    0
 }
 
 /// Whether a person has this session open in a terminal, as its record's first
@@ -178,6 +171,7 @@ pub fn listen(home: &Path) -> io::Result<u8> {
         project,
         text: false,
         once: false,
+        notices: false,
         used: Some(follow(transcript, codex)),
         known: Some(Known {
             agent: AGENT.into(),

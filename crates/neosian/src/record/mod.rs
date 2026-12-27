@@ -10,6 +10,7 @@
 //! prompt and tool round, the plugins' poll and delivery events, the
 //! lineage note a continue call leaves (#360, R1 slice D).
 
+mod chats;
 pub mod cli;
 pub mod context;
 mod event;

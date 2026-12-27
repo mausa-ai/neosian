@@ -4,7 +4,8 @@
 //! every event but SessionStart through `hookSpecificOutput`, as Codex
 //! does on every event; Cursor reads `additional_context` and answers every
 //! other successful hook with an empty object; Codex's Stop wants a JSON
-//! decision, which `{}` is none of; Muse kills a hook above 16 KiB.
+//! decision, which `{}` is none of; Muse takes output that starts with '['
+//! for JSON, as Codex does, and kills a hook above 16 KiB.
 
 use std::io::{self, Write};
 
@@ -34,9 +35,19 @@ pub struct Envelope {
     pub context: Option<String>,
     /// The plugins' poll and delivery events answer with this key too.
     pub messages: Option<Vec<Value>>,
+    /// A line for the person, in the clients that show one.
+    pub screen: Option<String>,
 }
 
 impl Envelope {
+    /// Add what a session is told of chat messages at its own turn.
+    pub fn tell(&mut self, told: Option<crate::chat::turn::Told>) {
+        if let Some(told) = told {
+            crate::chat::unread::join(&mut self.context, Some(told.text));
+            self.screen = Some(told.screen);
+        }
+    }
+
     pub fn json(&self) -> Value {
         let mut envelope = json!({
             "event": self.event,
@@ -53,6 +64,30 @@ impl Envelope {
             envelope["messages"] = json!(messages);
         }
         envelope
+    }
+}
+
+/// Muse's answer, which it takes for JSON because our context starts with
+/// '[', cut so that all of it fits.
+fn muse(event: &str, context: &str, screen: Option<&str>) -> String {
+    let made = |context: &str| {
+        let mut answer = json!({"hookSpecificOutput": {"hookEventName": event,
+            "additionalContext": context}});
+        if let Some(line) = screen {
+            answer["systemMessage"] = json!(line);
+        }
+        answer.to_string()
+    };
+    let mut shown = cut_bytes(context, MUSE_STDOUT_BYTES);
+    loop {
+        let answer = made(shown);
+        // A byte of the text is at least one of the answer.
+        match answer.len().checked_sub(MUSE_STDOUT_BYTES) {
+            Some(over) if over > 0 && !shown.is_empty() => {
+                shown = cut_bytes(shown, shown.len().saturating_sub(over));
+            }
+            _ => return answer,
+        }
     }
 }
 
@@ -94,7 +129,10 @@ pub fn respond(
         }
         if agent == "vibe" {
             // Vibe 3.1.5 gave this context to the model in a live headless canary.
-            let answer = json!({"hook_specific_output": {"additional_context": context}});
+            let mut answer = json!({"hook_specific_output": {"additional_context": context}});
+            if let Some(line) = &envelope.screen {
+                answer["system_message"] = json!(line);
+            }
             return writeln!(out, "{}", dumps_spaced(&answer, true, false));
         }
         if agent == "agy" {
@@ -102,12 +140,11 @@ pub fn respond(
             let answer = json!({"injectSteps": [{"systemMessage": {"systemMessage": context}}]});
             return writeln!(out, "{}", dumps_spaced(&answer, true, false));
         }
-        let shown = if agent == "muse-code" {
-            cut_bytes(context, MUSE_STDOUT_BYTES)
-        } else {
-            context
-        };
-        return writeln!(out, "{shown}");
+        if agent == "muse-code" {
+            let screen = envelope.screen.as_deref();
+            return writeln!(out, "{}", muse(&envelope.event, context, screen));
+        }
+        return writeln!(out, "{context}");
     }
     if (envelope.event == STOP_EVENT && JSON_STOP_AGENTS.contains(&agent))
         || matches!(agent, "cursor" | "agy")
@@ -132,6 +169,7 @@ mod tests {
             document: None,
             context: context.map(str::to_string),
             messages: None,
+            screen: None,
             client: None,
         }
     }
@@ -186,7 +224,28 @@ mod tests {
             "muse-code",
             false,
         );
-        assert_eq!(shown, format!("{}\n", "x".repeat(MUSE_STDOUT_BYTES - 1)));
+        assert!(shown.len() <= MUSE_STDOUT_BYTES + 1 && shown.len() > MUSE_STDOUT_BYTES - 8);
+        let answer: Value = serde_json::from_str(&shown).unwrap();
+        let context = &answer["hookSpecificOutput"]["additionalContext"];
+        assert!(context.as_str().unwrap().chars().all(|ch| ch == 'x'));
+        let lines = "[é]\n\"".repeat(MUSE_STDOUT_BYTES);
+        let shown = printed(&envelope("PostToolUse", Some(&lines)), "muse-code", false);
+        assert!(shown.len() <= MUSE_STDOUT_BYTES + 1);
+        let answer: Value = serde_json::from_str(&shown).unwrap();
+        assert_eq!(answer["hookSpecificOutput"]["hookEventName"], "PostToolUse");
         assert_eq!(cut_bytes("abc", 10), "abc");
+    }
+
+    #[test]
+    fn the_person_sees_a_line_where_the_client_shows_one() {
+        let mut told = envelope("UserPromptSubmit", Some("[inbox]"));
+        told.screen = Some("neosian: unread messages from Bo".into());
+        let answer =
+            |agent: &str| -> Value { serde_json::from_str(&printed(&told, agent, false)).unwrap() };
+        assert_eq!(answer("muse-code")["systemMessage"], json!(told.screen));
+        assert_eq!(answer("vibe")["system_message"], json!(told.screen));
+        for agent in ["agy", "cursor", "codex"] {
+            assert!(!answer(agent).to_string().contains("neosian: unread"));
+        }
     }
 }

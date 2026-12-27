@@ -3,13 +3,15 @@
 `expected.json` is the released behavior and never changes. `deltas.json`
 lists each answer a ledger decision changed on purpose: the case, the path
 of the value inside its expected output, the new literal, and the decision.
-Only #448 is listed: `recall_turn` gained `view`, `seq` and `part`, its
+#448: `recall_turn` gained `view`, `seq` and `part`, its
 default answer became the light view, and its description and schema name
 the new inputs; `continue_session` gained `view`, whose default is its
 released answer, so only its description and schema are listed;
 `search_history` gained `kinds` and record hits, whose answers on the plain
 store this corpus records to are the released ones, so only its description
-and schema are listed. The replay comparison first compares each listed
+and schema are listed. #471: Muse Code refuses hook output that starts with
+`[`, so the released session-start text is given in Muse's JSON answer, word
+for word. The replay comparison first compares each listed
 value with its literal as written, then replaces exactly these values and
 nothing else, so any other difference fails it. `test_deltas.py` allows an
 entry only on the cases and paths it names.
@@ -24,7 +26,7 @@ from typing import Any
 
 HERE = Path(__file__).parent
 DELTAS: list[dict[str, Any]] = json.loads((HERE / "deltas.json").read_text())
-DECISIONS = frozenset({"#448"})
+DECISIONS = frozenset({"#448", "#471"})
 
 
 def located(value: Any, path: list[Any]) -> tuple[Any, Any]:

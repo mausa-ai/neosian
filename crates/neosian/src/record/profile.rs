@@ -109,12 +109,14 @@ pub fn run(
             selected
         };
     let startup = super::landing::startup::profile(&payload, &selected.home);
-    let unread = crate::chat::unread::line(&payload, &args.agent);
+    let unread = crate::chat::unread::line(&payload, &args.agent, &id);
     let reserve = startup.as_ref().map_or(0, |startup| startup.reserve())
         + crate::chat::unread::room(unread.as_ref());
-    match process(args, selected, payload, reserve, err) {
+    match process(args, selected, &payload, reserve, err) {
         Ok(mut envelope) => {
             crate::chat::unread::join(&mut envelope.context, unread);
+            // After the record, which a slow host must not hold up.
+            envelope.tell(crate::chat::turn::told(&payload, &args.agent, &id));
             super::landing::startup::answer(startup, &mut envelope, &args.agent, args.json, out)
                 .map(|()| 0)
         }
@@ -141,7 +143,7 @@ pub fn run(
 fn process(
     args: &Record,
     selected: Resolved,
-    payload: Payload,
+    payload: &Payload,
     reserve: usize,
     err: &mut dyn Write,
 ) -> Result<Envelope, Error> {
@@ -171,6 +173,7 @@ fn process(
         client: None,
         context: None,
         messages: None,
+        screen: None,
     };
     let spool_dir = selected.home.join("profile-spool");
     let guard = spool_dir.join(format!("{key}.policy"));
@@ -211,7 +214,7 @@ fn process(
                 || !crate::login::local::capture_off(&selected.home).map_err(Error::Value)?);
         if held.is_some()
             && (!prompt_event || super::pause::paused(&spool_dir, &id)?)
-            && super::pause::blocks(&spool_dir, &id, &key, &payload, &args.agent, enabled)?
+            && super::pause::blocks(&spool_dir, &id, &key, payload, &args.agent, enabled)?
         {
             envelope.disposition = "capture_paused";
             return Ok(envelope);
@@ -264,7 +267,7 @@ fn process(
         if store.profile().is_some_and(|p| p.context.mailbox) {
             match event.as_str() {
                 "MailboxPoll" => envelope.messages = Some(super::mailbox::poll(&mailbox)?),
-                "MailboxDelivery" => super::mailbox::deliver(&mailbox, &payload)?,
+                "MailboxDelivery" => super::mailbox::deliver(&mailbox, payload)?,
                 _ => {
                     let inbox = crate::messaging::delivery::context(&mailbox)?;
                     let identity = if opencode_frame {
@@ -316,7 +319,7 @@ fn process(
         envelope.disposition = off(&guard, &spool_dir, &id)?;
         return Ok(envelope);
     }
-    let record = crate::profile::filter::record(&payload, &policy);
+    let record = crate::profile::filter::record(payload, &policy);
     let parent = super::watched::parent(args, native);
     let recorder = Recorder {
         agent: &args.agent,
@@ -328,7 +331,7 @@ fn process(
     let old = guarded(&guard, &key, &fingerprint, records, &recorder)?;
     // Verify ownership of any pending span before admitting the fresh prompt.
     // A policy that keeps only replies still observes this turn boundary.
-    if prompt_event && super::pause::blocks(&spool_dir, &id, &key, &payload, &args.agent, true)? {
+    if prompt_event && super::pause::blocks(&spool_dir, &id, &key, payload, &args.agent, true)? {
         envelope.disposition = "capture_paused";
         return Ok(envelope);
     }
@@ -362,7 +365,7 @@ fn process(
     // At its close the span's guard goes with its pause-fence marker.
     let landed = match &record {
         _ if reader => {
-            let call = (id.as_str(), &envelope.actor, event.as_str(), &payload);
+            let call = (id.as_str(), &envelope.actor, event.as_str(), payload);
             super::readers::land(&settings, &spool, call, Some(&policy), err)?
         }
         Some(record) => super::land::land(&settings, &spool, &id, &envelope.actor, &event, record)?,

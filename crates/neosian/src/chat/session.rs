@@ -107,6 +107,11 @@ pub fn id(home: &Path, agent: &str, native: &str, directory: &Path, starting: bo
         }
         std::thread::sleep(Duration::from_millis(100));
     }
+    placed(agent, native, directory)
+}
+
+/// The ID under the directory's profile, or the native one without a profile.
+pub fn placed(agent: &str, native: &str, directory: &Path) -> String {
     match crate::profile::resolve::selected(None, directory) {
         Ok(Some(found)) => crate::record::profile::conversation_id(
             &found.profile.conversation_prefix(),
@@ -116,6 +121,14 @@ pub fn id(home: &Path, agent: &str, native: &str, directory: &Path, starting: bo
         ),
         _ => native.into(),
     }
+}
+
+/// Whoever started this process; another one once that has ended.
+pub(super) fn parent() -> u32 {
+    #[cfg(unix)]
+    return std::os::unix::process::parent_id();
+    #[cfg(not(unix))]
+    0
 }
 
 /// The checkout's directory name as the host takes a project: lowercase

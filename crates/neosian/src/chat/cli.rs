@@ -166,6 +166,11 @@ struct Waiting {
     /// End after the first message.
     #[arg(long)]
     once: bool,
+    /// For an agent that runs this as a background command whose output starts a
+    /// turn: print one line of words for each message that may start one, and
+    /// nothing else; end with the agent.
+    #[arg(long, conflicts_with_all = ["text", "attached"])]
+    notices: bool,
     /// End after this many seconds.
     #[arg(long, value_name = "SECONDS")]
     timeout: Option<u64>,
@@ -414,6 +419,7 @@ fn wait(home: &Path, args: &Waiting, out: &mut impl Write) -> io::Result<u8> {
         project: args.project.clone().or(project),
         text: args.text,
         once: args.once,
+        notices: args.notices,
         used: args.attached.then(lines),
         known: args.attached.then(|| Known {
             agent: args.agent.clone(),
@@ -439,6 +445,7 @@ fn resume(home: &Path, out: &mut impl Write) -> io::Result<u8> {
         project: None,
         text: false,
         once: false,
+        notices: false,
         used: None,
         known: None,
         closed: true,

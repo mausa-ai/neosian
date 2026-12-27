@@ -131,7 +131,9 @@ def test_a_messages_only_account_connects_chats_and_nothing_else(
             actor,
         ]
     assert settings(binary) == {"enabledPlugins": {PLUGIN: True}}
-    assert not (binary.directory / ".cursor/hooks.json").exists()
+    # Nothing starts a turn in Cursor, so it hears of messages at its own.
+    hooks = json.loads((binary.directory / ".cursor/hooks.json").read_text())["hooks"]
+    assert all("record --tools chat" in one[0]["command"] for one in hooks.values())
     checked = run(binary, "setup", "--check", "--json", env=env)
     assert json.loads(checked.stdout)["issues"] == [], checked.stdout
     text = run(binary, "status", env=env)
@@ -147,7 +149,7 @@ def test_a_messages_only_account_connects_chats_and_nothing_else(
     assert "--tools" in server(binary, "cursor")["args"]
     setup(binary, env, "--client", "cursor", "--root", str(binary.home))
     assert "--tools" not in server(binary, "cursor")["args"]
-    assert (binary.directory / ".cursor/hooks.json").exists()
+    assert "--tools" not in (binary.directory / ".cursor/hooks.json").read_text()
 
 
 def test_a_client_with_local_memory_keeps_it_on_a_messages_only_account(

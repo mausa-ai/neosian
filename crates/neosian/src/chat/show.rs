@@ -175,14 +175,56 @@ pub fn started(chat: &Chat) -> String {
     fill("started", &words)
 }
 
+/// Who wrote, as a sentence of ours names them.
+pub fn who(contact: Option<&str>, name: Option<&str>) -> String {
+    match contact {
+        Some(_) => fill("notice_contact", &[("name", &named(name))]),
+        None => say("notice_own"),
+    }
+}
+
+/// What a session is told at its own turn: who waits in which chat, and how
+/// many `more` chats there are.
+pub fn waiting(chats: &[Chat], more: usize, session: &str) -> String {
+    let mut lines: Vec<String> = chats
+        .iter()
+        .map(|chat| {
+            let who = who(chat.contact.as_deref(), chat.name.as_deref());
+            fill("turn_chat", &[("who", &who), ("chat", &chat.id)])
+        })
+        .collect();
+    if more > 0 {
+        lines.push(fill("turn_more", &[("count", &more.to_string())]));
+    }
+    let words = [("chats", lines.join("\n")), ("session", session.to_owned())];
+    let words = words.each_ref().map(|(key, value)| (*key, value.as_str()));
+    super::words::passage("turn", &words)
+}
+
+/// The same for the person, in one line on their screen.
+pub fn screen(chats: &[Chat], more: usize) -> String {
+    let mut names: Vec<String> = Vec::new();
+    for chat in chats {
+        let name = match chat.contact {
+            Some(_) => named(chat.name.as_deref()),
+            None => say("screen_own"),
+        };
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    let more = match more {
+        0 => String::new(),
+        _ => fill("screen_more", &[("count", &more.to_string())]),
+    };
+    fill("screen", &[("names", &names.join(", ")), ("more", &more)])
+}
+
 /// What a session is told when a message arrives: who and where, never the
 /// words. A title is the other side's words too, and `session` is this
 /// machine's own name for the session, never what a host said.
 pub fn notice(chat: &Chat, session: &str) -> String {
-    let who = match chat.contact {
-        Some(_) => fill("notice_contact", &[("name", &named(chat.name.as_deref()))]),
-        None => say("notice_own"),
-    };
+    let who = who(chat.contact.as_deref(), chat.name.as_deref());
     let words = [
         ("chat", chat.id.as_str()),
         ("session", session),

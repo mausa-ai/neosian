@@ -55,6 +55,9 @@ pub struct Record {
     /// State process URL; bearer token comes from NEOSIAN_CLIENT_TOKEN.
     #[arg(long)]
     pub(super) url: Option<String>,
+    /// `chat` tells a session of its chats and records nothing.
+    #[arg(long, value_parser = ["all", "chat"], default_value = "all", conflicts_with_all = ["root", "url", "profile", "schema", "scope", "mount", "spool"])]
+    pub(super) tools: String,
     /// Postgres schema (Postgres only).
     #[arg(long)]
     pub(super) schema: Option<String>,
@@ -105,6 +108,9 @@ pub fn run(args: &Record, out: &mut impl Write, err: &mut impl Write) -> io::Res
             return crate::clients::install::record(install, out, err);
         }
         None => {}
+    }
+    if args.tools == "chat" {
+        return super::chats::run(args, out, err);
     }
     let json = args.json;
     let cwd = env::current_dir()?;
@@ -239,7 +245,8 @@ pub fn run(args: &Record, out: &mut impl Write, err: &mut impl Write) -> io::Res
         err,
     );
     let startup = super::landing::startup::direct(&payload, &settings);
-    let unread = crate::chat::unread::line(&payload, &settings.agent);
+    let id = payload["session_id"].as_str().unwrap_or_default();
+    let unread = crate::chat::unread::line(&payload, &settings.agent, id);
     let reserve = startup.as_ref().map_or(0, |startup| startup.reserve())
         + crate::chat::unread::room(unread.as_ref());
     match record_payload(&settings, (&payload, args.watched.is_some()), reserve, err) {
@@ -251,6 +258,7 @@ pub fn run(args: &Record, out: &mut impl Write, err: &mut impl Write) -> io::Res
                 });
             }
             crate::chat::unread::join(&mut envelope.context, unread);
+            envelope.tell(crate::chat::turn::told(&payload, &settings.agent, id));
             super::landing::startup::answer(startup, &mut envelope, &settings.agent, json, out)
                 .map(|()| 0)
         }

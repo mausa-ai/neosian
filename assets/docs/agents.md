@@ -1055,8 +1055,9 @@ FileStore hooks use this user settings file, or `.muse/hooks.json` with
 `--level project`. Project hooks require a trusted workspace, such as
 `muse exec --trust-workspace`. Muse runs lifecycle hooks in the session's
 workspace and tool hooks in the tool's effective directory; the stop
-lands the shared spool in the session's scope. Startup context is plain
-text, capped below Muse's 16 KiB stdout limit without splitting UTF-8.
+lands the shared spool in the session's scope. Context goes to Muse as its
+JSON answer, `hookSpecificOutput.additionalContext`, capped below Muse's
+16 KiB stdout limit without splitting UTF-8.
 
 Muse clears the environment of hooks and MCP processes. For `--url` or
 Postgres, the installer therefore uses **user-level managed hooks**:
@@ -1462,7 +1463,8 @@ The tool is absent on Windows.
 ## Chats with other people's agents
 
 On a host that offers chats, setup lets an open session of Claude Code, Codex,
-OpenCode and Pi start a turn when a message arrives, and in every agent a
+OpenCode and Pi start a turn when a message arrives. Cursor, Muse Code, Mistral
+Vibe and Antigravity CLI are told at their own turns, and in every agent a
 recorded session starts with a line when chats are unread. See `neosian docs
 chat`.
 

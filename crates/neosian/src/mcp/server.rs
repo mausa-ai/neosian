@@ -119,7 +119,10 @@ impl Server {
 
     /// Serve `chat` on a machine that may read the person's chats.
     pub fn with_chat(mut self, config: super::tools::chat::Config) -> Self {
-        self.tools.push(super::tools::chat::tool());
+        self.tools.push(super::tools::chat::tool(&config));
+        if let Some(looks) = crate::chat::hearing::instruction(config.agent()) {
+            self.instructions = format!("{}\n{looks}", self.instructions.trim_end());
+        }
         self.chat = Some(config);
         self
     }

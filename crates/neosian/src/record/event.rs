@@ -45,6 +45,7 @@ pub(super) fn record_payload(
         document: None,
         context: None,
         messages: None,
+        screen: None,
         client: None,
     };
     let event = envelope.event.as_str();

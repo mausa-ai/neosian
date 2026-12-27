@@ -98,6 +98,21 @@ fn chats_only(
     }
 }
 
+/// What tells the client of chat messages, where the host has chats.
+fn put_chat(args: &Setup, context: &Context, client: &str, row: &mut Value) {
+    if !chat_notices::takes(client, &args.level) {
+        return;
+    }
+    if args.chat == "off" {
+        row["chat"] = chat_notices::disable(client, context, &args.level, args.write);
+    } else if crate::profile::files::home().is_ok_and(|home| machine::offered(&home)) {
+        if args.chat == "on" && args.write {
+            chat_notices::enable(client, context, &args.level);
+        }
+        row["chat"] = chat_notices::install(client, context, &args.level, args.write);
+    }
+}
+
 fn install_pair(args: &Setup, context: &Context, client: &str) -> Value {
     let target = targets::mcp(client, context, &args.level);
     let hook = targets::hooks(client, context, &args.level);
@@ -170,6 +185,7 @@ fn install_pair(args: &Setup, context: &Context, client: &str) -> Value {
             row["profile"] = profile;
             row["profile_support"] = settings::support(client);
         }
+        put_chat(args, context, client, &mut row);
         return row;
     }
     if client == "codex" && args.level == "user" && !chats {
@@ -256,16 +272,7 @@ fn install_pair(args: &Setup, context: &Context, client: &str) -> Value {
             && row["hooks"]["applied"] == true;
         row["skills"] = codex_skills::install(context, &args.codex_skills, args.write && ready);
     }
-    if chat_notices::takes(client, &args.level) {
-        if args.chat == "off" {
-            row["chat"] = chat_notices::disable(client, context, &args.level, args.write);
-        } else if crate::profile::files::home().is_ok_and(|home| machine::offered(&home)) {
-            if args.chat == "on" && args.write {
-                chat_notices::enable(client, context, &args.level);
-            }
-            row["chat"] = chat_notices::install(client, context, &args.level, args.write);
-        }
-    }
+    put_chat(args, context, client, &mut row);
     if client == "claude-code" && !chats {
         row["cache"] = if args.claude_cache == "off" {
             cache_install::disable(context, &args.level, args.write)

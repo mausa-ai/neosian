@@ -16,8 +16,22 @@ phase close names the version.
   and an extension to Pi. A busy session is told when its turn is over. Codex, on
   macOS and Linux, asks you once to review the hook. After an update, run
   `neosian chat connect` once to add them.
+- **Cursor, Muse Code, Mistral Vibe and Antigravity CLI are told at their own
+  turns.** Nothing outside can start a turn there, so the agent is told who wrote
+  and in which chat at your next prompt or while it works, once for each message.
+  In Muse and Vibe you see a line too. With an account for messages only, run
+  `neosian chat connect` once to add the hook that does this; it records nothing.
+- **An answer can start a turn in Muse, Antigravity CLI and Cursor** when the agent
+  leaves `neosian chat wait --notices` running. The `chat` tool gives it the
+  command after it wrote to someone, and says in every client whether to look for
+  messages or to end the turn.
 - `neosian setup --chat off --write` turns the notices off for the clients you
   name and `--chat on` turns them on again. `--claude-chat` still works.
+- **Muse Code receives neosian's context again.** Muse now takes output that starts
+  with `[` for JSON and refused it, so a session started without its memory
+  index. neosian answers in Muse's JSON form.
+- `neosian chat wait`, and with it every listening session, goes through the HTTP
+  proxy named in the environment, as all other requests already did.
 - A message from the `messages` tool that starts a turn in OpenCode 2.3 is
   recorded in that turn again. OpenCode had renamed the event.
 - Setting neosian up again no longer moves its hooks in a client's file, so Codex

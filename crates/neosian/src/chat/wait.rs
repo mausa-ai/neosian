@@ -37,6 +37,9 @@ pub struct Wait<'a> {
     /// Print each message's text too, and mark it read.
     pub text: bool,
     pub once: bool,
+    /// Print only what an agent should start a turn for, in words, and end
+    /// with the program that started this.
+    pub notices: bool,
     /// Each word on it says the session was used, its end ends the wait.
     pub used: Option<Receiver<()>>,
     /// The session as its client knows it, so it can be found when closed.
@@ -74,6 +77,9 @@ enum Frame {
     },
 }
 
+/// What ends the wait from outside: the input, and the program that started it.
+type Starter<'a> = (Option<&'a Receiver<()>>, Option<u32>);
+
 /// How one connection ended.
 enum End {
     /// Finished, with this exit code.
@@ -99,39 +105,44 @@ pub fn lines() -> Receiver<()> {
     told
 }
 
-fn line(out: &mut impl Write, value: &Value) -> io::Result<()> {
-    writeln!(out, "{value}")?;
-    out.flush()
-}
-
 impl Wait<'_> {
+    fn line(&self, out: &mut impl Write, value: &Value) -> io::Result<()> {
+        if !self.notices {
+            writeln!(out, "{value}")?;
+        } else if let Some(text) = super::hearing::line(value, self.session, self.once) {
+            writeln!(out, "{text}")?;
+        }
+        out.flush()
+    }
+
     /// Listen until the time is over, the input ends, or, with `once`, the
     /// first message came. A lost connection is opened again.
     pub fn run(&self, out: &mut impl Write) -> io::Result<u8> {
         if !machine::allowed(self.home) {
-            line(
+            self.line(
                 out,
                 &json!({"event": "stopped", "reason": say("needs_connect")}),
             )?;
             return Ok(1);
         }
         let input = self.used.as_ref();
+        let starter = self.notices.then(session::parent);
         let deadline = self.timeout.map(|limit| Instant::now() + limit);
         let mut pause = SHORTEST;
         let mut taken: Option<Instant> = None;
         loop {
             let began = Instant::now();
-            match self.listen(input, deadline, out)? {
+            match self.listen((input, starter), deadline, out)? {
                 End::Done(code) => return Ok(code),
                 End::Stopped(reason) => {
-                    line(out, &json!({"event": "stopped", "reason": reason}))?;
+                    self.line(out, &json!({"event": "stopped", "reason": reason}))?;
                     return Ok(1);
                 }
                 // Once can be the host tidying up after a stall. Twice in a
                 // row is another process with this session's name.
                 End::Elsewhere if taken.is_some_and(|at| at.elapsed() < 2 * STEADY) => {
                     let reason = say("wait_elsewhere");
-                    line(out, &json!({"event": "stopped", "reason": reason}))?;
+                    self.line(out, &json!({"event": "stopped", "reason": reason}))?;
                     return Ok(1);
                 }
                 End::Elsewhere => taken = Some(Instant::now()),
@@ -145,7 +156,7 @@ impl Wait<'_> {
             let spread = u32::from(super::crypto::random::<1>()[0]) + 256;
             let until = Instant::now() + pause * spread / 512;
             while Instant::now() < until {
-                if let Some(code) = self.over(input, deadline, None, out)? {
+                if let Some(code) = self.over((input, starter), deadline, None, out)? {
                     return Ok(code);
                 }
                 std::thread::sleep(Duration::from_millis(100));
@@ -157,13 +168,16 @@ impl Wait<'_> {
     /// Whether the wait is over; tells the host of use on the way.
     fn over(
         &self,
-        input: Option<&Receiver<()>>,
+        (input, starter): Starter<'_>,
         deadline: Option<Instant>,
         socket: Option<&mut Socket>,
         out: &mut impl Write,
     ) -> io::Result<Option<u8>> {
         if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
-            line(out, &json!({"event": "timeout"}))?;
+            self.line(out, &json!({"event": "timeout"}))?;
+            return Ok(Some(0));
+        }
+        if starter.is_some_and(|starter| session::parent() != starter) {
             return Ok(Some(0));
         }
         let mut active = false;
@@ -185,7 +199,7 @@ impl Wait<'_> {
 
     fn listen(
         &self,
-        input: Option<&Receiver<()>>,
+        from: Starter<'_>,
         deadline: Option<Instant>,
         out: &mut impl Write,
     ) -> io::Result<End> {
@@ -205,7 +219,7 @@ impl Wait<'_> {
         }
         let mut heard = Instant::now();
         loop {
-            if let Some(code) = self.over(input, deadline, Some(&mut socket), out)? {
+            if let Some(code) = self.over(from, deadline, Some(&mut socket), out)? {
                 socket.close();
                 return Ok(End::Done(code));
             }
@@ -225,7 +239,7 @@ impl Wait<'_> {
                             .filter(|_| known.native == self.session);
                         closed::remember(self.home, self.session, kept.as_ref().unwrap_or(known));
                     }
-                    line(
+                    self.line(
                         out,
                         &json!({"event": "ready", "session": self.session, "agent": self.agent,
                             "project": self.project}),
@@ -249,7 +263,7 @@ impl Wait<'_> {
                         continue;
                     };
                     if let (Some(told), false) = (&told, self.closed) {
-                        line(out, told)?;
+                        self.line(out, told)?;
                     }
                     let got = json!({"type": "got", "chat": chat, "seq": seq});
                     if socket.say(&got).is_err() {
@@ -261,9 +275,11 @@ impl Wait<'_> {
                     if self.closed {
                         // Only after it is confirmed: the client may take
                         // longer to start than the host waits.
-                        line(out, &resumed(told, resumes))?;
+                        self.line(out, &resumed(told, resumes))?;
                     }
-                    if self.once {
+                    // One that may not start a turn does not end the wait of
+                    // a command whose end does.
+                    if self.once && (wake || !self.notices) {
                         socket.close();
                         return Ok(End::Done(0));
                     }
@@ -308,6 +324,9 @@ impl Wait<'_> {
                 return Err(Fail::Unreachable);
             }
             let unread = found.first_unread;
+            if self.notices && wake && !super::turn::heard(self.home, &me, &found) {
+                return Ok(None);
+            }
             if self.text {
                 told["agent"] = json!(message.agent);
                 told["text"] = json!(message.text);

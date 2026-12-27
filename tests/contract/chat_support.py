@@ -43,6 +43,8 @@ class ChatHost(Host):
     # Requests to apply and then drop the connection on, by path prefix.
     lose: list[str] = field(default_factory=list)
     state_of_bo: str = "active"
+    # When the last message of every chat came.
+    last_at: str = AT
     published: list[dict[str, Any]] | None = None
     sessions: list[dict[str, Any]] = field(default_factory=list)
     # The listening connection: what it said, and what to tell it.
@@ -100,8 +102,10 @@ class ChatHost(Host):
         last = len(kept["messages"])
         return range(last - kept["unread"] + 1, last + 1)
 
-    def row(self, chat: str) -> dict[str, Any]:
+    def row(self, chat: str, agent: str | None = None) -> dict[str, Any]:
+        """As one agent sees it: what is for another is not unread."""
         kept = self.chats[chat]
+        mine = kept.get("only") in (None, agent)
         titles = [
             number + 1
             for number, envelope in enumerate(kept["messages"])
@@ -111,10 +115,10 @@ class ChatHost(Host):
             "id": chat,
             "contact_id": kept["contact"],
             "created_at": AT,
-            "last_at": AT,
+            "last_at": self.last_at,
             "last_seq": len(kept["messages"]),
-            "unread": kept["unread"],
-            "first_unread": min(self.unread(chat), default=None),
+            "unread": kept["unread"] if mine else 0,
+            "first_unread": min(self.unread(chat), default=None) if mine else None,
             "title": self.stored(chat, titles[-1]),
         }
 
@@ -187,7 +191,7 @@ class ChatHost(Host):
         if parts == ["chats"]:
             only = query.get("contact_id")
             rows = [
-                self.row(chat)
+                self.row(chat, query.get("agent"))
                 for chat, kept in self.chats.items()
                 if only in (None, kept["contact"])
             ]
@@ -220,7 +224,7 @@ class ChatHost(Host):
             self.reads.append((parts[1], data["seq"], data.get("session")))
             kept["unread"] = max(0, len(kept["messages"]) - data["seq"])
             return 204, {}
-        return 200, self.row(parts[1])
+        return 200, self.row(parts[1], query.get("agent"))
 
     def upgrade(self, handler: BaseHTTPRequestHandler) -> None:
         """Just enough of RFC 6455 for one listening session."""
