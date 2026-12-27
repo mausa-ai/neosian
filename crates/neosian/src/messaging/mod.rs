@@ -9,6 +9,7 @@ pub mod cli_history;
 pub mod context;
 pub mod delivery;
 pub mod dispatch;
+pub mod glance;
 pub mod history;
 pub mod mailbox;
 pub mod record_history;

@@ -4,9 +4,9 @@
 //! never guessed. The writes (`send`, `update`, the lineage note) are in
 //! `writes.rs`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::types::{Delivery, InboxMessage, PREFIX, decode, message_path};
+use super::types::{Delivery, InboxMessage, PREFIX, decode, encode, message_path};
 use crate::conversation::Error;
 use crate::conversation::ids::parse_conversation_id;
 use crate::conversation::sessions::{continues, sessions_path};
@@ -78,6 +78,10 @@ pub struct Mailbox<'a> {
     pub(super) actor: Actor,
     clock: Option<Stamp>,
 }
+
+/// A version of a message that was read, and its document while it is open: a
+/// closed one never opens again.
+pub type Seen = (u64, Option<String>);
 
 impl<'a> Mailbox<'a> {
     fn new(store: &'a dyn State, reach: Vec<Reach>, session: Option<&str>) -> Self {
@@ -228,6 +232,59 @@ impl<'a> Mailbox<'a> {
             (a.message.created_at.instant(), &a.message.id)
                 .cmp(&(b.message.created_at.instant(), &b.message.id))
         });
+        Ok(found)
+    }
+
+    /// Every open message this session may read, due or not, the earliest due
+    /// first. `seen` keeps what was read before, so that a version is read once.
+    pub fn open(&self, seen: &mut BTreeMap<String, Seen>) -> Result<Vec<InboxMessage>, Error> {
+        let (mut found, mut known) = (Vec::new(), BTreeMap::new());
+        for reach in &self.reach {
+            let mut lineage: Option<HashSet<String>> = None;
+            for entry in self.store.list_documents(&reach.scope, PREFIX)? {
+                if entry.redacted {
+                    continue;
+                }
+                let address = format!("{}/{}", reach.scope, entry.path);
+                let before = seen.get(&address).filter(|(at, _)| *at == entry.version);
+                let one = match before {
+                    Some(before) => before.clone(),
+                    None => match self.view(&reach.scope, &entry.path[PREFIX.len()..]) {
+                        Err(Error::Memory(error)) if error.code == "memory_document_not_found" => {
+                            continue;
+                        }
+                        read => {
+                            let read = read?;
+                            let open = read.message.status == "open";
+                            (read.version, open.then(|| encode(&read.message)))
+                        }
+                    },
+                };
+                let open = one.1.as_deref().map(decode).transpose();
+                known.insert(address, one.clone());
+                let Some(message) = open.map_err(Error::Value)? else {
+                    continue;
+                };
+                if let Some(conversation) = &message.conversation {
+                    if lineage.is_none() {
+                        lineage = Some(self.lineage(&reach.scope)?);
+                    }
+                    if !lineage.iter().any(|all| all.contains(conversation)) {
+                        continue;
+                    }
+                }
+                found.push(message);
+            }
+        }
+        // Another workspace's stay known; one that is gone here is forgotten.
+        let here = |address: &String| {
+            self.reach
+                .iter()
+                .any(|reach| address.starts_with(&format!("{}/{PREFIX}", reach.scope)))
+        };
+        seen.retain(|address, _| !here(address));
+        seen.extend(known);
+        found.sort_by_key(|item| (item.due_at.instant(), item.created_at.instant()));
         Ok(found)
     }
 

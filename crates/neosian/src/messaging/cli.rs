@@ -17,7 +17,9 @@ use crate::memory::mounts::Refusal;
 /// Durable messages and reminders.
 #[derive(Args)]
 pub struct Messages {
-    #[arg(value_parser = COMMANDS)]
+    /// What to do. `mute` stops showing due reminders and new messages to
+    /// sessions on this machine, `unmute` shows them again.
+    #[arg(value_parser = verbs())]
     command: String,
     #[command(flatten)]
     flags: Flags,
@@ -65,8 +67,25 @@ pub struct Messages {
     actionable: bool,
 }
 
+/// The tool's commands, and the person's two.
+fn verbs() -> clap::builder::PossibleValuesParser {
+    COMMANDS.into_iter().chain(["mute", "unmute"]).into()
+}
+
 pub fn run(args: &Messages, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
     let flags = &args.flags;
+    if matches!(args.command.as_str(), "mute" | "unmute") {
+        let home = crate::home::home()?;
+        super::glance::mute(&home, args.command == "mute")?;
+        let key = if args.command == "mute" {
+            "muted_now"
+        } else {
+            "unmuted"
+        };
+        let said = crate::assets::quoted(crate::assets::MESSAGES, key);
+        let outcome = Outcome::ok(said.expect("messages.yaml carries both"));
+        return render(&outcome, flags.json, out, err);
+    }
     let cwd = env::current_dir()?;
     let selected = match flags.select(&cwd) {
         Ok(selected) => selected,

@@ -40,11 +40,15 @@ pub struct Envelope {
 }
 
 impl Envelope {
-    /// Add what a session is told of chat messages at its own turn.
+    /// Add what a session is told at its own turn, of chat messages or of
+    /// what is due.
     pub fn tell(&mut self, told: Option<crate::chat::turn::Told>) {
         if let Some(told) = told {
             crate::chat::unread::join(&mut self.context, Some(told.text));
-            self.screen = Some(told.screen);
+            self.screen = Some(match self.screen.take() {
+                Some(line) => format!("{line}; {}", told.screen),
+                None => told.screen,
+            });
         }
     }
 

@@ -111,7 +111,6 @@ documents = ["decisions/current"]
 
 [context]
 max_chars = 8192
-mailbox = false
 
 [capture]
 mode = "off"
@@ -127,8 +126,9 @@ cross-scope move within one source keeps its existing non-atomic behavior.
 `index` injects references, `full` injects only the named documents, and
 `none` injects no memory content automatically. These modes do not remove
 tool read access. Full selection excludes session, handoff and mailbox
-records. History has its own selection below, and automatic mailbox context
-requires `context.mailbox = true`. Skills are explicitly qualified paths or
+records. History has its own selection below. Due reminders and new messages of
+the mounts it may write to are always shown (`neosian docs messaging`); a
+`context.mailbox` from an older profile is read and not used. Skills are explicitly qualified paths or
 `builtin:handoff` / `builtin:upkeep`; no bare-name shadowing occurs. A selected
 missing or malformed skill is reported. Tools and MCP prompts read the
 current version on each call. A permitted memory reader can still view an

@@ -56,6 +56,29 @@ def test_preview_import_export_and_local_binding(binary: Binary) -> None:
     assert "shared" in memory(binary, "view", "/project/decision")["data"]
 
 
+def test_an_installed_profile_keeps_its_exact_text(binary: Binary) -> None:
+    """Machines compare the profiles that login installed by this text. An
+    update that writes them differently refuses every signed-in machine."""
+    install(binary)
+    installed = binary.home / "profiles" / "portable.toml"
+    assert installed.read_text(encoding="utf-8") == (PROFILE + """documents = []
+
+[context]
+max_chars = 8192
+mailbox = false
+
+[capture]
+mode = "off"
+fields = [
+    "prompt",
+    "assistant",
+]
+exclude_tools = []
+remove_keys = []
+replacements = []
+""")
+
+
 @pytest.mark.parametrize(
     "change",
     [

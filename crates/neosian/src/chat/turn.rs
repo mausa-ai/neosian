@@ -101,7 +101,7 @@ impl Kept {
 
 /// Whether this hook call can tell the model something, and whether it is a
 /// prompt. Each client takes context at some of its events only.
-fn moment(payload: &Payload, agent: &str) -> Option<bool> {
+pub(crate) fn moment(payload: &Payload, agent: &str) -> Option<bool> {
     let text = |key: &str| payload.get(key).and_then(Value::as_str).unwrap_or("");
     // A subagent has its own work; the session is told.
     if !text("agent_id").is_empty() {
@@ -116,7 +116,7 @@ fn moment(payload: &Payload, agent: &str) -> Option<bool> {
         }
         // Its prompt hook can stop a prompt and add nothing to it.
         "cursor" => text("cursor_event") == "postToolUse",
-        "muse-code" => [PROMPT_EVENT, TOOL_EVENT].contains(&event),
+        "claude-code" | "codex" | "muse-code" => [PROMPT_EVENT, TOOL_EVENT].contains(&event),
         "vibe" => matches!(text("vibe_event"), "pre_agent" | "post_tool"),
         _ => false,
     };
@@ -270,7 +270,7 @@ fn look(home: &Path, me: &Me, session: &str, kept: &mut Kept, now: u64) -> Resul
 /// machine reads the person's chats and nobody turned it off. A host that does
 /// not answer adds nothing, and what cannot be noted as told is not told.
 pub fn told(payload: &Payload, agent: &str, session: &str) -> Option<Told> {
-    let prompt = moment(payload, agent)?;
+    let prompt = moment(payload, agent).filter(|_| CLIENTS.contains(&agent))?;
     let home = crate::profile::files::home().ok()?;
     if crate::harness::is_child() || !machine::opened(&home) {
         return None;
@@ -302,7 +302,7 @@ pub fn told(payload: &Payload, agent: &str, session: &str) -> Option<Told> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Kept, Row, counted, moment, took};
+    use super::{CLIENTS, Kept, Row, counted, moment, took};
     use crate::chat::session::Me;
     use crate::record::payload::parse_payload;
     use crate::testing::Scratch;
@@ -340,7 +340,13 @@ mod tests {
         let mut child = plain("post_tool");
         child["parent_session_id"] = json!("p");
         assert_eq!(at("vibe", child), None);
-        assert_eq!(at("claude-code", plain("UserPromptSubmit")), None);
+        // They hear of chats outside their turns, and of reminders here.
+        for client in ["claude-code", "codex"] {
+            assert_eq!(at(client, plain("UserPromptSubmit")), Some(true));
+            assert_eq!(at(client, plain("Stop")), None);
+            assert!(!CLIENTS.contains(&client));
+        }
+        assert_eq!(at("pi", plain("UserPromptSubmit")), None);
     }
 
     #[test]

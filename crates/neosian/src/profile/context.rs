@@ -24,15 +24,10 @@ pub fn identity(id: &str) -> String {
 // OpenCode receives workspace context from MCP and the current session from
 // the plugin. Both contributions share the configured character budget.
 pub fn opencode_hook_limit(profile: &super::Profile) -> usize {
-    if profile.context.mailbox {
-        profile
-            .context
-            .max_chars
-            .min(crate::record::context::context_chars("opencode") as usize)
-            / 2
-    } else {
-        identity("").chars().count() + profile.conversation_prefix().len() + 64
-    }
+    let named = identity("").chars().count() + profile.conversation_prefix().len() + 64;
+    let whole = crate::record::context::context_chars("opencode") as usize;
+    let half = profile.context.max_chars.min(whole) / 2;
+    half.min(named + crate::messaging::types::CONTEXT_CHARS)
 }
 
 struct Budget {
@@ -60,6 +55,7 @@ pub fn render_context(
     mounts: &[Mount],
     limit: usize,
     own: Option<(&str, &str)>,
+    due: Option<&str>,
 ) -> Result<String, Error> {
     let p = store
         .profile()
@@ -84,6 +80,10 @@ pub fn render_context(
         &template("profile_header"),
         &[("workspace", &p.workspace_id), ("name", &p.name)],
     ));
+    // Before the index, which can fill the budget: someone counts on these.
+    if let Some(due) = due {
+        b.push(due);
+    }
     for m in &p.mounts {
         if m.injection == Injection::None {
             continue;
@@ -179,11 +179,6 @@ pub fn render_context(
                 .or(skill.error.as_deref())
                 .unwrap_or("")
         ));
-    }
-    if p.context.mailbox {
-        b.push(&crate::messaging::delivery::context(
-            &crate::messaging::mailbox::Mailbox::of_mounts(store, mounts, own.map(|(id, _)| id)),
-        )?);
     }
     if let Some(history) = &p.history {
         let left = b.limit.saturating_sub(b.text.chars().count() + 2);

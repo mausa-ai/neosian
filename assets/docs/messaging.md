@@ -6,7 +6,7 @@ summary: Durable session inboxes, history annotations, claims and resettable rem
 # Messages and reminders
 
 The `messages` tool is available over MCP and the same lifecycle is exposed
-by `neosian messages`. There is no hosted inbox or background model runtime.
+by `neosian messages`. There is no background model runtime.
 
 ## Address and deliver
 
@@ -33,10 +33,40 @@ for reminders that become due. No model checks anything before delivery.
 | Integration | Automatic delivery | Idle wake |
 |---|---|---|
 | Claude Code | Session start, prompt submission, post-tool | No |
-| Codex, Cursor, Muse Code | Session start/resume/compaction | No |
+| Codex, Cursor, Muse Code, Vibe, Antigravity CLI | Session start/resume/compaction; with a profile also at prompts (Cursor: tool calls) | No |
 | Pi | Session start and before each agent turn | Custom message, follow-up turn |
 | OpenCode | Prompt and tool boundaries | Attached plugin, async session prompt |
 | MCP-only client | Explicit tool calls | No |
+
+### In a session with a profile
+
+A machine that is signed in to a host always uses a profile. There a session is
+told of everything due at its start, and at a prompt or tool call of what became
+due since: each once in that session, and again in the next one, until it is
+handled. A notice says who set it and when, since when it is due, how often it was
+put off and what was found last. When several are due it names the three newest,
+long ones cut, and says how many more `messages list` shows. In Muse Code and
+Mistral Vibe you see a line too. A turn that a chat notice started shows none,
+because you may be away: it waits for your own next prompt.
+
+The store may be a server, so a prompt asks it only when something is due, when
+this machine changed a message, or after five minutes, and waits at most two
+seconds. A reminder set on another machine can therefore come up to five minutes
+late, and a wake too. A store that does not answer is left alone for five minutes;
+at a session's start the agent is told that reminders could not be read.
+
+`neosian messages mute` stops this on a machine, and `neosian messages unmute`
+starts it again; `messages list` shows everything either way. An agent that saves
+a reminder on a muted machine is told that it will not be shown there.
+
+A reminder is shown to every session that can write to its scope: one in
+`/project` to the sessions of that project, one in your personal scope to all of
+yours. A project that a session only reads keeps its reminders to its own
+sessions, since they could not be marked as done elsewhere; `messages list` shows
+them. When different kinds of sessions share one memory, give each kind a profile
+with a scope of its own and save its reminders there.
+
+### What wakes a session
 
 Pi and OpenCode wake delivery is covered by keyless adapter harnesses;
 it has not yet been qualified with live model sessions.
@@ -58,8 +88,8 @@ The tool has `send`, `list`, `view`, `ack`, `claim`, `renew`, `release`,
 `all`, with a default limit of 50 and maximum 500. `view` includes versions.
 
 Reading or printing context never marks an item read. `ack` explicitly
-acknowledges its returned `occurrence`. Until then it reappears at activity
-boundaries. Wake acceptance is separate: missing acknowledgment does not
+acknowledges its returned `occurrence`. Until then it reappears: at activity
+boundaries without a profile, in the next session with one. Wake acceptance is separate: missing acknowledgment does not
 start an endless sequence of autonomous turns.
 
 Immediate messages are informational unless `actionable=true`. Dated

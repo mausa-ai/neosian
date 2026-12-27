@@ -8,6 +8,25 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.5.1] - 2026-12-27
+
+- **Due reminders are shown to sessions with a profile**, which every machine
+  signed in to a host uses. They were switched off by default, silently, so a
+  reminder waited until an agent happened to list it. Now a session hears of what
+  is due at its start and at its next prompt, once, and the next session again
+  until it is handled. It hears those of the scopes it may write to: its project's
+  and the person's own. Profiles that carry the old `mailbox = false` show them too.
+  When many are due, the three newest are shown and the rest is counted. A turn
+  that a chat notice started shows none and waits for the person's own prompt.
+- `neosian messages mute` turns this off on a machine and `unmute` on again. An
+  agent that saves a reminder on a muted machine is told so.
+- A due reminder says when it was set, since when it is due, how often it was put
+  off and what was found last. The `messages` tool asks agents to write reminders
+  that make sense without the conversation they come from.
+- Reminders are listed before the memory index at a session's start, so a long
+  index no longer pushes them out, and one that cannot be read no longer costs the
+  session its context.
+
 ## [3.5.0] - 2026-12-27
 
 - **Codex, OpenCode and Pi are told of messages too.** Until now only an open

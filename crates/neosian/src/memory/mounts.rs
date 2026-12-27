@@ -12,7 +12,7 @@ const STATE_PREFIXES: [&str; 2] = ["messages/", "message-links/"];
 /// One binding of a scope to a directory of the path space. `description`
 /// is model-facing prose for the index; `edit_only` fixes the document
 /// set while leaving every document editable.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Mount {
     pub scope: String,
     pub path: String,

@@ -25,7 +25,24 @@ enum Opening {
 
 impl Resolved {
     pub fn open(&self) -> Result<Arc<dyn State>, Error> {
-        Ok(self.routed()?)
+        Ok(self.routed(|_| true)?)
+    }
+
+    /// The stores of the mounts alone, for a look at their messages; the
+    /// history's own stays closed, as does one `absent` says is not there.
+    pub fn open_mounts(&self) -> Result<Arc<dyn State>, Error> {
+        let mounted = |id: &str| {
+            let mut mounts = self.profile.mounts.iter();
+            mounts.any(|mount| mount.source == id) && !self.absent(id)
+        };
+        Ok(self.routed(mounted)?)
+    }
+
+    /// Whether `source` is a folder that does not exist: it holds nothing, and
+    /// opening it would make it.
+    pub fn absent(&self, source: &str) -> bool {
+        let binding = self.bindings.get(source).map(|binding| &binding.endpoint);
+        matches!(binding, Some(Endpoint::File { root }) if !root.exists())
     }
 
     /// The profile opened for its history records: the routed store every
@@ -35,13 +52,13 @@ impl Resolved {
         if self.profile.history.is_none() {
             return Err(denied());
         }
-        Ok(HistoryRecords::new(self.routed()?))
+        Ok(HistoryRecords::new(self.routed(|_| true)?))
     }
 
-    fn routed(&self) -> Result<Arc<Routed>, Error> {
+    fn routed(&self, opens: impl Fn(&str) -> bool) -> Result<Arc<Routed>, Error> {
         self.check().map_err(MemoryError::configuration)?;
         let mut openings = BTreeMap::new();
-        for id in &self.profile.sources {
+        for id in self.profile.sources.iter().filter(|id| opens(id)) {
             let credential = || {
                 self.credential(id)
                     .and_then(|v| v.ok_or_else(|| "source requires a credential".into()))

@@ -6,7 +6,7 @@
 
 pub mod act;
 pub mod cli;
-mod closed;
+pub(crate) mod closed;
 mod codex;
 mod crypto;
 mod envelope;

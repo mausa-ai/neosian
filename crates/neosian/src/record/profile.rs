@@ -7,6 +7,7 @@ use super::landing::queue::Queue;
 use super::output::Envelope;
 use super::payload::{Payload, parse_payload};
 use crate::conversation::{Error, failed};
+use crate::messaging::glance;
 use crate::profile::model::CaptureMode;
 use crate::profile::resolve::Resolved;
 use crate::remote::selection::Selection;
@@ -112,9 +113,10 @@ pub fn run(
     let unread = crate::chat::unread::line(&payload, &args.agent, &id);
     let reserve = startup.as_ref().map_or(0, |startup| startup.reserve())
         + crate::chat::unread::room(unread.as_ref());
-    match process(args, selected, &payload, reserve, err) {
+    match process(args, selected.clone(), &payload, reserve, err) {
         Ok(mut envelope) => {
             crate::chat::unread::join(&mut envelope.context, unread);
+            envelope.tell(glance::told(&selected, &payload, &args.agent, &id));
             // After the record, which a slow host must not hold up.
             envelope.tell(crate::chat::turn::told(&payload, &args.agent, &id));
             super::landing::startup::answer(startup, &mut envelope, &args.agent, args.json, out)
@@ -181,14 +183,29 @@ fn process(
     let context_event =
         event == "SessionStart" || (args.agent == "pi" && event == "MailboxContext");
     let opencode_frame = args.agent == "opencode" && event == "MailboxContext";
-    if opencode_frame && !selected.profile.context.mailbox {
-        envelope.context = Some(crate::profile::context::identity(&id));
+    if opencode_frame {
+        let limit = crate::profile::context::opencode_hook_limit(&selected.profile);
+        let named = crate::profile::context::identity(&id);
+        let due = glance::riding(&selected, &id);
+        let text = if due.is_empty() {
+            named.clone()
+        } else {
+            format!("{named}\n\n{due}")
+        };
+        let fits = text.chars().count() <= limit;
+        envelope.context = Some(if fits {
+            text
+        } else {
+            crate::text::head(&text, limit).into()
+        });
         return Ok(envelope);
     }
-    let mailbox_event = matches!(
-        event.as_str(),
-        "MailboxPoll" | "MailboxDelivery" | "MailboxContext"
-    );
+    // The receivers of Pi and OpenCode ask every five seconds.
+    if event == "MailboxPoll" && !glance::wakes(&selected, &id) {
+        envelope.messages = Some(vec![]);
+        return Ok(envelope);
+    }
+    let mailbox_event = matches!(event.as_str(), "MailboxPoll" | "MailboxDelivery");
     let spool = super::spool::Spool::new(&spool_dir);
     let prompt_event = event == super::payload::PROMPT_EVENT;
     // The harness child's watcher records this session (X4a).
@@ -231,6 +248,11 @@ fn process(
     let fingerprint = fingerprint(&selected)?;
     let history_scope = selected.profile.history.as_ref().map(|h| h.scope.clone());
     let project = selected.project.clone();
+    // Beside the rest of the context: both ask the store.
+    let due = context_event.then(|| {
+        let (selected, id) = (selected.clone(), id.clone());
+        std::thread::spawn(move || glance::started(&selected, &id))
+    });
     let selected = Selection::Profile(Box::new(selected));
     let mounts = selected
         .mounts()
@@ -248,12 +270,14 @@ fn process(
             limit = limit.min(4090);
         }
         limit = limit.saturating_sub(reserve);
+        let due = due.and_then(|due| due.join().ok().flatten());
         envelope.context = Some(crate::profile::context::render_context(
             store.as_ref(),
             records.as_deref(),
             &mounts,
             limit,
             Some((&id, source)),
+            due.as_deref(),
         )?);
         envelope.disposition = "context";
         super::landing::start::profile(&spool_dir, &id, &event, false);
@@ -264,52 +288,13 @@ fn process(
         let mailbox =
             crate::messaging::mailbox::Mailbox::of_mounts(store.as_ref(), &mounts, Some(&id))
                 .with_actor(envelope.actor.clone());
-        if store.profile().is_some_and(|p| p.context.mailbox) {
-            match event.as_str() {
-                "MailboxPoll" => envelope.messages = Some(super::mailbox::poll(&mailbox)?),
-                "MailboxDelivery" => super::mailbox::deliver(&mailbox, payload)?,
-                _ => {
-                    let inbox = crate::messaging::delivery::context(&mailbox)?;
-                    let identity = if opencode_frame {
-                        crate::profile::context::identity(&id)
-                    } else {
-                        String::new()
-                    };
-                    let frame = |body: &str| {
-                        [identity.as_str(), body]
-                            .into_iter()
-                            .filter(|s| !s.is_empty())
-                            .collect::<Vec<_>>()
-                            .join("\n\n")
-                    };
-                    let text = frame(&inbox);
-                    let limit = store
-                        .profile()
-                        .expect("profile")
-                        .context
-                        .max_chars
-                        .min(super::context::context_chars(&args.agent) as usize);
-                    let limit = if opencode_frame {
-                        crate::profile::context::opencode_hook_limit(
-                            store.profile().expect("profile"),
-                        )
-                    } else {
-                        limit
-                    };
-                    envelope.context = Some(if text.chars().count() <= limit {
-                        text
-                    } else {
-                        frame(&crate::assets::render(
-                            &crate::assets::literal(crate::assets::CONTEXT, "profile_omitted")
-                                .expect("profile asset"),
-                            &[("count", "1")],
-                        ))
-                    });
-                }
-            }
+        envelope.messages = Some(if event == "MailboxPoll" {
+            super::mailbox::poll(&mailbox)?
         } else {
-            envelope.messages = Some(vec![]);
-        }
+            super::mailbox::deliver(&mailbox, payload)?;
+            glance::changed(spool_dir.parent().expect("spool under home"));
+            vec![]
+        });
         return Ok(envelope);
     }
     if managed

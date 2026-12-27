@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use super::Profile;
 use super::files::{self, Binding, Endpoint};
 
+#[derive(Clone)]
 pub struct Resolved {
     pub name: String,
     pub profile: Profile,
@@ -100,6 +101,17 @@ fn select(
 }
 
 impl Resolved {
+    /// The profile's mounts, as the memory and message doors take them.
+    pub fn mounts(&self) -> Result<Vec<crate::memory::mounts::Mount>, String> {
+        use super::model::Access;
+        let made = |m: &super::model::Mount| {
+            let access = (m.access == Access::Ro, m.access == Access::Eo);
+            crate::memory::mounts::Mount::new(&m.scope, &m.path, access, "")
+                .map_err(|_| "invalid profile mount".into())
+        };
+        self.profile.mounts.iter().map(made).collect()
+    }
+
     /// Validation without opening any source or exposing credential values.
     pub fn check(&self) -> Result<(), String> {
         for source in &self.profile.sources {

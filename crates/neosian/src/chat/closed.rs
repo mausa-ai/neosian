@@ -47,7 +47,7 @@ pub fn remember(home: &Path, session: &str, known: &Known) {
 
 /// Write one session's file, forget those beside it that nobody wrote for a
 /// month, and say whether it was written.
-pub(super) fn keep(path: &Path, text: &str) -> bool {
+pub(crate) fn keep(path: &Path, text: &str) -> bool {
     let Some(directory) = path.parent() else {
         return false;
     };

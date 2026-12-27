@@ -54,8 +54,24 @@ fn moment(text: Option<&str>) -> Result<Option<Stamp>, Outcome> {
     }
 }
 
+/// One command. A write tells this machine's sessions to look again, and a
+/// sender whether due reminders are shown here at all.
 pub fn dispatch(memory: &Memory, arguments: &Map<String, Value>) -> Outcome {
     let command = text(arguments, "command").unwrap_or_default();
+    let mut outcome = perform(memory, arguments, command);
+    let home = super::glance::home().filter(|_| !matches!(command, "list" | "view"));
+    if let (Some(home), true) = (home, outcome.result.is_ok()) {
+        if memory.store.profile().is_some() {
+            super::glance::changed(&home);
+        }
+        if matches!(command, "send" | "snooze") && outcome.reminder.is_none() {
+            outcome.reminder = super::glance::silent(&home);
+        }
+    }
+    outcome
+}
+
+fn perform(memory: &Memory, arguments: &Map<String, Value>, command: &str) -> Outcome {
     let mailbox = Mailbox::of_mounts(
         memory.store.as_ref(),
         &memory.mounts,

@@ -147,12 +147,14 @@ pub fn render_instructions_with(
 ) -> Result<String, Error> {
     let store = history.state;
     if let Some(profile) = store.profile() {
+        let due = crate::messaging::glance::connected(store, mounts);
         return crate::profile::context::render_context(
             store,
             history.records,
             mounts,
             profile.context.max_chars,
             None,
+            due.as_deref(),
         );
     }
     let template = literal(MEMORY, "system_section").expect("memory.yaml carries the section");

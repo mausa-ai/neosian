@@ -64,6 +64,10 @@ pub struct Mount {
 pub struct Context {
     #[serde(default = "context_budget")]
     pub max_chars: usize,
+    /// No longer used: `false` was written into every profile by default, and
+    /// due reminders were never shown. `messages mute` turns them off. It is
+    /// still written as before, since installed profiles are compared by their
+    /// exact text and a policy by its digest.
     #[serde(default)]
     pub mailbox: bool,
 }

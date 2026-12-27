@@ -41,22 +41,7 @@ impl Selection {
         let Self::Profile(p) = self else {
             return None;
         };
-        Some(
-            p.profile
-                .mounts
-                .iter()
-                .map(|m| {
-                    use crate::profile::model::Access;
-                    crate::memory::mounts::Mount::new(
-                        &m.scope,
-                        &m.path,
-                        (m.access == Access::Ro, m.access == Access::Eo),
-                        "",
-                    )
-                    .map_err(|_| "invalid profile mount".into())
-                })
-                .collect(),
-        )
+        Some(p.mounts())
     }
     /// Resolve store selection without constructing a home or a database client.
     pub fn resolve_schema(

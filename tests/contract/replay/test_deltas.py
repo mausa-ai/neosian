@@ -1,4 +1,4 @@
-"""The delta list stays small, reviewed and exact (owner ruling on #448; #471).
+"""The delta list stays small, reviewed and exact (owner ruling on #448; #471, #472).
 
 Each entry names a frozen case and a path that `APPROVED` names, a literal
 that differs from the frozen value there, and its decision. A tool entry
@@ -42,6 +42,7 @@ APPROVED: dict[tuple[str, tuple[Any, ...]], str | None] = {
             ("serve mcp without a session", ("output", 7, 1, 0)),
         )
         for index, tool in (
+            (3, "messages"),
             (4, "recall_turn"),
             (5, "search_history"),
             (6, "continue_session"),

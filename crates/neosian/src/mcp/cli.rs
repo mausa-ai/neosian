@@ -271,7 +271,7 @@ pub fn run(args: &Mcp, out: &mut impl Write, err: &mut impl Write) -> io::Result
                     let limit = profile.context.max_chars
                         - crate::profile::context::opencode_hook_limit(profile);
                     let render = crate::profile::context::render_context;
-                    render(store.as_ref(), records, &mounts, limit, None)
+                    render(store.as_ref(), records, &mounts, limit, None, None)
                 }
                 _ => {
                     let history = History::new(store.as_ref(), records);

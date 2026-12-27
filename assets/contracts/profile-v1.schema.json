@@ -44,7 +44,7 @@
       "type": "object", "additionalProperties": false,
       "properties": {
         "max_chars": {"type": "integer", "minimum": 512, "maximum": 65536, "default": 8192},
-        "mailbox": {"type": "boolean", "default": false}
+        "mailbox": {"type": "boolean", "default": false, "description": "Read and not used since 3.5.1: due reminders are always shown, unless `neosian messages mute` turned that off on the machine."}
       }
     },
     "capture": {
