@@ -21,10 +21,12 @@ phase close names the version.
   and in which chat at your next prompt or while it works, once for each message.
   In Muse and Vibe you see a line too. With an account for messages only, run
   `neosian chat connect` once to add the hook that does this; it records nothing.
-- **An answer can start a turn in Muse, Antigravity CLI and Cursor** when the agent
-  leaves `neosian chat wait --notices` running. The `chat` tool gives it the
-  command after it wrote to someone, and says in every client whether to look for
-  messages or to end the turn.
+- **An answer can start a turn in Muse Code** when the agent leaves `neosian chat
+  wait --notices` running in its monitor. Antigravity CLI and Cursor get the same
+  as a background command, which follows what the two document and ship and is not
+  tried there yet. The `chat` tool gives the agent the command after it wrote to
+  someone, and says in every client whether to look for messages or to end the
+  turn.
 - `neosian setup --chat off --write` turns the notices off for the clients you
   name and `--chat on` turns them on again. `--claude-chat` still works.
 - **Muse Code receives neosian's context again.** Muse now takes output that starts
