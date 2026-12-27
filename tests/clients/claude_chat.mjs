@@ -60,11 +60,11 @@ async function harness(extra = {}) {
   register((event, matcher, handler) => {
     handlers.push({ event, matcher: handler ? matcher : {}, handler: handler ?? matcher });
   });
-  const raise = async (event, e = {}) => {
+  const raise = async (event, e = {}, core = async seen => seen) => {
     const hooks = handlers.filter(one => one.event === event &&
       (one.matcher.tool === undefined || one.matcher.tool.test(e.tool)));
     assert.ok(hooks.length <= 1);
-    const result = hooks.length ? await hooks[0].handler($, e, async seen => seen) : e;
+    const result = hooks.length ? await hooks[0].handler($, e, core) : e;
     await settle();
     return result;
   };
@@ -198,6 +198,27 @@ test('a chat read during the turn needs no notice after it', async () => {
   await host.say(told(ROOM, 'Bo'));
   await host.raise('turn.complete', { reason: 'answer' });
   assert.equal(host.prompts.length, 2);
+});
+
+test('a chat that could not be read keeps its notice', async () => {
+  const host = await started();
+  const read = { tool: 'mcp__neosian__chat', command: 'read', chat: ROOM };
+  for (const answer of [{ isError: true, result: null }, { deny: 'no' }]) {
+    await host.raise('turn.start', {});
+    await host.say(told(ROOM, 'Bo'));
+    assert.equal(await host.raise('tool.call', read, async () => answer), answer);
+    await host.raise('turn.complete', { reason: 'answer' });
+  }
+  assert.equal(host.prompts.length, 2);
+  // So does one whose next message arrives while it is read.
+  await host.raise('turn.start', {});
+  await host.say(told(ROOM, 'Bo'));
+  await host.raise('tool.call', read, async () => {
+    await host.say(told(ROOM, 'Bob'));
+    return { result: [] };
+  });
+  await host.raise('turn.complete', { reason: 'answer' });
+  assert.equal(host.prompts.length, 3);
 });
 
 test('a contact who may not wake the session leaves a note on screen alone', async () => {

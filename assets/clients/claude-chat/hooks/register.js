@@ -162,9 +162,14 @@ export function register(on) {
   // Answers come back to the session a message names, so it is always the one
   // that listens here, also when the agent knows itself by another ID.
   on('tool.call', { tool: ANY_TOOL }, async ($, e, next) => {
-    // Reading a chat's latest shows what a notice still waiting for it is about.
-    if (e.command === 'read' && !e.before) waiting.delete(e.chat);
-    return next(identity ? { ...e, session: identity } : e);
+    const told = waiting.get(e.chat);
+    const result = await next(identity ? { ...e, session: identity } : e);
+    // A read of the chat's latest showed what the notice was about, unless it
+    // failed or another message arrived meanwhile.
+    const failed = !result || result.isError || result.deny !== undefined;
+    const seen = e.command === 'read' && !e.before && !failed;
+    if (seen && waiting.get(e.chat) === told) waiting.delete(e.chat);
+    return result;
   });
 
   on('session.end', async ($, e, next) => {

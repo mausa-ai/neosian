@@ -6,8 +6,10 @@ import json
 import re
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -158,6 +160,32 @@ def banner(binary: Binary, native: str, profile: str) -> str:
     return found[1]
 
 
+def remembered(binary: Binary) -> dict[str, str]:
+    """The client's own ID of each session this machine knows by name."""
+    files = Path(binary.environment()["NEOSIAN_HOME"], "login/chat-sessions")
+    known = {path.stem: json.loads(path.read_text()) for path in files.glob("*.json")}
+    return {name: one["native"] for name, one in known.items()}
+
+
+def test_a_session_is_named_before_its_login_is_refreshed(binary: Binary) -> None:
+    payload = {"session_id": "native-1", "hook_event_name": "SessionStart"}
+    command = ("record", "--agent", "claude-code")
+    with chat_host() as host, ThreadPoolExecutor() as pool:
+        host.refresh_seconds = 1
+        signed_in(binary, host)
+        time.sleep(1.05)
+        asked, answer = host.hold = threading.Event(), threading.Event()
+        try:
+            hook = pool.submit(
+                run, binary, *command, env=TRUST, stdin=json.dumps(payload)
+            )
+            assert asked.wait(10)
+            assert list(remembered(binary).values()) == ["native-1"]
+        finally:
+            answer.set()
+        assert hook.result(timeout=30).returncode == 0
+
+
 @pytest.mark.parametrize("first", ["hook", "listener"])
 def test_a_session_listens_by_the_id_in_its_banner(
     binary: Binary, host: ChatHost, first: str
@@ -178,8 +206,12 @@ def test_a_session_listens_by_the_id_in_its_banner(
         assert wait.line()["session"] == names[0]
     assert names[0].startswith(f"w-{mine.replace('-', '')}-")
     # An agent's own loop may give the ID from the banner instead.
-    with waiting(binary, "--session", names[0], "--agent", "claude-code"):
+    with waiting(binary, "--session", names[0], *session[2:]) as wait:
         assert host.said.get(timeout=10)["session"] == names[0]
+        host.tell.put({"type": "ready"})
+        assert wait.line()["event"] == "ready"
+    # The client's own ID, which would resume the session, stays known.
+    assert remembered(binary) == {names[0]: "native-1"}
     # A session no hook named goes by its directory's workspace.
     with waiting(binary, "--session", "native-2", "--agent", "claude-code"):
         assert host.said.get(timeout=10)["session"].startswith(PREFIX)

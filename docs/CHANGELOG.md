@@ -8,6 +8,13 @@ phase close names the version.
 
 ## [Unreleased]
 
+- A message notice stays when the agent's read of its chat failed, for example
+  because the connection was lost, and is told once the turn is over.
+- The start hook gives a session its ID before it refreshes a login that is
+  due, so a slow host no longer makes the session listen under another one.
+- `neosian chat wait --attached --session`, given the ID in the context banner,
+  no longer forgets the client's own ID, which `neosian chat resume` needs.
+
 ## [3.4.3] - 2026-12-26
 
 - **A session listens by the ID in its context banner.** `neosian chat wait`

@@ -73,34 +73,41 @@ pub fn run(
             }
         }
     };
-    let selected = if payload.get("hook_event_name").and_then(Value::as_str) == Some("SessionStart")
-        && selected.login.is_some()
-        && crate::login::refresh_if_due(&selected.home)
-    {
-        match crate::profile::resolve::selected(args.profile.as_deref(), &selected.project) {
-            Ok(Some(current)) => current,
-            _ => {
-                return failed(
-                    "managed workspace assignment changed",
-                    None,
-                    args.json,
-                    out,
-                    err,
-                );
-            }
-        }
-    } else {
-        selected
-    };
+    let starts = payload.get("hook_event_name").and_then(Value::as_str) == Some("SessionStart");
     let native = payload["session_id"].as_str().unwrap_or("-").to_string();
-    let prefix = selected.profile.conversation_prefix();
-    let id = conversation_id(&prefix, &selected.installation_id, &args.agent, &native);
-    if payload.get("hook_event_name").and_then(Value::as_str) == Some("SessionStart") {
-        // Ahead of anything slow: the session's listener starts beside it.
-        let at = payload.get("cwd").and_then(Value::as_str);
-        let at = at.map_or(selected.project.as_path(), Path::new);
-        crate::chat::session::started(&selected.home, &id, &args.agent, &native, at);
-    }
+    // The session's listener starts beside it and waits only a moment for this,
+    // so it comes before anything that may ask the host.
+    let name = |selected: &Resolved| {
+        let prefix = selected.profile.conversation_prefix();
+        let id = conversation_id(&prefix, &selected.installation_id, &args.agent, &native);
+        if starts {
+            let at = payload.get("cwd").and_then(Value::as_str);
+            let at = at.map_or(selected.project.as_path(), Path::new);
+            crate::chat::session::started(&selected.home, &id, &args.agent, &native, at);
+        }
+        id
+    };
+    let mut id = name(&selected);
+    let selected =
+        if starts && selected.login.is_some() && crate::login::refresh_if_due(&selected.home) {
+            match crate::profile::resolve::selected(args.profile.as_deref(), &selected.project) {
+                Ok(Some(current)) => {
+                    id = name(&current); // The host may have assigned another workspace.
+                    current
+                }
+                _ => {
+                    return failed(
+                        "managed workspace assignment changed",
+                        None,
+                        args.json,
+                        out,
+                        err,
+                    );
+                }
+            }
+        } else {
+            selected
+        };
     let startup = super::landing::startup::profile(&payload, &selected.home);
     let unread = crate::chat::unread::line(&payload, &args.agent);
     let reserve = startup.as_ref().map_or(0, |startup| startup.reserve())

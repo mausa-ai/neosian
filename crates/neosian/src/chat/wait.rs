@@ -208,7 +208,11 @@ impl Wait<'_> {
             match serde_json::from_str::<Frame>(&text) {
                 Ok(Frame::Ready) => {
                     if let Some(known) = &self.known {
-                        closed::remember(self.home, self.session, known);
+                        // Given the banner's ID, it does not know the client's
+                        // own one, which the start hook has kept.
+                        let kept = closed::find(self.home, self.session)
+                            .filter(|_| known.native == self.session);
+                        closed::remember(self.home, self.session, kept.as_ref().unwrap_or(known));
                     }
                     line(
                         out,
