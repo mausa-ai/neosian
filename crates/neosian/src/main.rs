@@ -30,6 +30,7 @@ mod native_memory;
 mod operator;
 mod postgres;
 mod profile;
+mod program;
 mod pyfmt;
 mod record;
 mod remote;

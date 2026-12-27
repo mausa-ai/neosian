@@ -31,7 +31,7 @@ impl Context {
         Ok(Self {
             home: env::home_dir().ok_or_else(|| io::Error::other("no home directory"))?,
             cwd: env::current_dir()?,
-            executable: env::current_exe()?.display().to_string(),
+            executable: crate::program::path()?.display().to_string(),
             env: env::vars().collect(),
             directories: BTreeMap::new(),
         })

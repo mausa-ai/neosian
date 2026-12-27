@@ -4,6 +4,7 @@
 //! from the completed moves this home recorded (DESIGN §40.53 item 5).
 
 use super::{Book, NEW, digest, load_at, now};
+use crate::program;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -21,6 +22,7 @@ pub fn recognized(entry: &Value) -> bool {
     };
     let name = command
         .and_then(Value::as_str)
+        .map(|c| program::unmarked(c).unwrap_or(c))
         .and_then(|c| c.rsplit(['/', '\\']).next())
         .unwrap_or("")
         .to_ascii_lowercase();
@@ -58,10 +60,10 @@ pub fn this_installation(entry: &Value) -> bool {
         Some(command) => command.as_str(),
         None => None,
     };
-    let Some(command) = command else {
+    let Some(command) = command.map(|c| program::unmarked(c).unwrap_or(c)) else {
         return false;
     };
-    let running = std::env::current_exe().and_then(|p| p.canonicalize());
+    let running = crate::program::path().and_then(|p| p.canonicalize());
     let path = Path::new(command);
     let resolved = if path.is_absolute() {
         path.canonicalize().ok()

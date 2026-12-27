@@ -34,7 +34,7 @@ pub fn server(plan: &Checked, private: &Path) -> std::io::Result<Option<ChildSer
     if plan.agent != Agent::Vibe || !super::sandbox::local_store(&plan.selection, &plan.directory) {
         return Ok(None);
     }
-    let exe = std::env::current_exe()?;
+    let exe = crate::program::path()?;
     let exe = exe.canonicalize().unwrap_or(exe);
     let args = args(plan, plan.mode);
     let mut env = vec![(super::CHILD_ENV.to_string(), "1".to_string())];

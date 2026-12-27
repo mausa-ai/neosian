@@ -34,7 +34,7 @@ pub struct Lander<'a> {
 /// environment, a value the hook inherited removed when there is none.
 pub fn command(lander: &Lander) -> io::Result<Command> {
     let home = absolute(lander.home)?;
-    let mut command = Command::new(std::env::current_exe()?);
+    let mut command = Command::new(crate::program::path()?);
     command.arg("record-land").arg("--home").arg(&home);
     if let Some(spool) = lander.spool {
         command.arg("--spool").arg(absolute(spool)?);

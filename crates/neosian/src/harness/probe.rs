@@ -99,7 +99,7 @@ pub fn aliases(answer: &str) -> Vec<String> {
     let Ok(Value::Array(servers)) = serde_json::from_str::<Value>(answer) else {
         return Vec::new();
     };
-    let own = std::env::current_exe()
+    let own = crate::program::path()
         .ok()
         .and_then(|exe| exe.canonicalize().ok());
     let runs_neosian = |command: &str| {

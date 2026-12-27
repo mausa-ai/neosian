@@ -127,9 +127,11 @@ pub(super) fn recognized(
     let command = argv.first().map_or("", String::as_str);
     let executable = diagnostics::executable(Some(command), context);
     if executable["resolved"].is_null() {
-        return Err(format!(
-            "the registered executable does not resolve: {command}"
-        ));
+        let why = format!("the registered executable does not resolve: {command}");
+        return Err(match crate::program::unmarked(command) {
+            Some(_) => format!("{why}; run neosian setup --write to register it again"),
+            None => why,
+        });
     }
     if executable["matches_selected"] != true {
         return Err(format!(

@@ -163,6 +163,7 @@ mod tests {
             "/Users/a person/.neosian/bin/neosian",
             r"C:\Users\person\.neosian\bin\neosian.exe",
             "/usr/local/bin/neosian",
+            "/home/person/.neosian/bin/neosian (deleted)",
         ] {
             let words = [executable, "record", "--agent", "codex"];
             let command = crate::clients::context::shell_join(&words.map(String::from));

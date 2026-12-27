@@ -8,6 +8,16 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.7.1] - 2026-12-27
+
+- **Fixed, Linux:** an update that ran while another neosian was busy, such as a
+  `neosian login` that waited for you, made that one save a path ending in
+  `(deleted)` with your agents. They then could not start neosian. A running neosian
+  now finds its program again after an update, also when it starts one or shows an
+  agent a command to run.
+- If an earlier version left you such a path, `neosian setup --write` replaces it
+  and leaves no second copy of a hook. `neosian update` says so.
+
 ## [3.7.0] - 2026-12-27
 
 - **A due reminder can start a turn** in an open, idle session of Claude Code or

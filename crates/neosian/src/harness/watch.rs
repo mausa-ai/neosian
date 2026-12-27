@@ -60,7 +60,7 @@ fn read_plan(input: &mut impl BufRead) -> Result<(WirePlan, Vec<u8>), String> {
 /// executable, the server's pinned selection, every mount read-only, and
 /// the server itself read-only (X7c Y2).
 fn own_server(plan: &Checked) -> io::Result<McpServer> {
-    let exe = std::env::current_exe()?;
+    let exe = crate::program::path()?;
     let exe = exe.canonicalize().unwrap_or(exe);
     Ok(McpServer {
         command: exe.display().to_string(),

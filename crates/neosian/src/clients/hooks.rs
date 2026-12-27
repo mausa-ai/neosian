@@ -26,12 +26,14 @@ const CURSOR: [&str; 6] = [
 ];
 static VERB: LazyLock<Regex> =
     // The installer quotes a path with a space or a backslash, so a quote may close the word.
+    // A neosian before 3.7.1 could save its own path as Linux marks it (`crate::program`).
     LazyLock::new(|| {
-        Regex::new(r#"(?:^|\s)\S*neosian(?:\.exe)?['"]?\s+record(?:\s|$)"#).unwrap()
+        Regex::new(r#"(?:^|\s)\S*neosian(?:\.exe)?(?: \(deleted\))?['"]?\s+record(?:\s|$)"#)
+            .unwrap()
     });
 static PLUGIN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"\[[^\[\]]*(?:"-m", "neosian\.record"|"[^"]*neosian(?:\.exe)?", "record")[^\[\]]*\]"#,
+        r#"\[[^\[\]]*(?:"-m", "neosian\.record"|"[^"]*neosian(?:\.exe)?(?: \(deleted\))?", "record")[^\[\]]*\]"#,
     )
     .unwrap()
 });

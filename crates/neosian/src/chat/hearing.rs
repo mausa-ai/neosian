@@ -35,7 +35,7 @@ pub fn next(client: Option<&str>, session: Option<&str>) -> Option<String> {
         "vibe" => "wait_here",
         _ => "wait_background",
     };
-    let executable = std::env::current_exe().ok()?.display().to_string();
+    let executable = crate::program::path().ok()?.display().to_string();
     let mut argv = vec![executable, "chat".into(), "wait".into(), "--notices".into()];
     argv.extend(["--agent".into(), client.into()]);
     if let Some(session) = session.filter(|name| super::session::is_name(name)) {

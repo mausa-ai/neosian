@@ -85,7 +85,7 @@ impl Turn {
         announce: Option<Announce>,
         nonce: String,
     ) -> io::Result<Self> {
-        let mut command = Command::new(std::env::current_exe()?);
+        let mut command = Command::new(crate::program::path()?);
         // The server's home made absolute, whatever directory the watcher,
         // its recorder and the child run in (X4f Q1).
         if let Some(home) = super::selection::home() {

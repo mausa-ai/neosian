@@ -10,7 +10,7 @@ import re
 import select
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
@@ -209,8 +209,10 @@ def terminal(
     env: dict[str, str],
     answers: list[tuple[str, str]],
     columns: int = 80,
+    meanwhile: Callable[[], None] = lambda: None,
 ) -> tuple[int, str]:
-    """Run in a pseudo-terminal `columns` wide, answering each prompt in turn."""
+    """Run in a pseudo-terminal `columns` wide, answering each prompt in turn;
+    `meanwhile` happens while the first one waits."""
     import fcntl
     import pty
     import struct
@@ -239,6 +241,8 @@ def terminal(
                 break
             output += chunk
         if pending and re.search(pending[0][0], ANSI.sub("", output.decode())):
+            if len(pending) == len(answers):
+                meanwhile()
             os.write(master, pending.pop(0)[1].encode())
         if not ready and process.poll() is not None:
             break

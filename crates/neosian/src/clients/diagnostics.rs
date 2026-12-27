@@ -13,7 +13,7 @@ pub fn executable(command: Option<&str>, context: &Context) -> Value {
 }
 
 pub fn installation(context: &Context) -> Value {
-    let running = std::env::current_exe()
+    let running = crate::program::path()
         .ok()
         .map(|p| super::context::absolute(&context.cwd, &p));
     let paths = crate::shape::paths(&context.env, &context.cwd);

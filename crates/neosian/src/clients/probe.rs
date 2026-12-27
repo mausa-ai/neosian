@@ -145,7 +145,7 @@ fn exchange(executable: &Path, directory: &Path) -> io::Result<Value> {
 pub fn run() -> Value {
     let result = (|| {
         let temporary = Temporary::new()?;
-        let result = exchange(&std::env::current_exe()?, &temporary.0);
+        let result = exchange(&crate::program::path()?, &temporary.0);
         // A failed cleanup is visible, even if all protocol checks passed.
         fs::remove_dir_all(&temporary.0)?;
         result
@@ -153,6 +153,6 @@ pub fn run() -> Value {
     let mut report =
         result.unwrap_or_else(|e: io::Error| json!({"success":false,"error":e.to_string()}));
     report["storage"] = json!("temporary_files");
-    report["executable"] = json!(std::env::current_exe().ok());
+    report["executable"] = json!(crate::program::path().ok());
     report
 }

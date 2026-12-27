@@ -60,7 +60,7 @@ impl Failure {
 /// One event of the turn filed under `native`: the record verb's JSON
 /// envelope, or why it failed.
 pub fn call(plan: &Checked, native: &str, event: &str, fields: Value) -> Result<Value, Failure> {
-    let exe = std::env::current_exe().map_err(|error| Failure::Failed(error.to_string()))?;
+    let exe = crate::program::path().map_err(|error| Failure::Failed(error.to_string()))?;
     let mut command = Command::new(exe);
     command
         .arg(FILE_VERB)
