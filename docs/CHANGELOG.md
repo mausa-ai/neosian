@@ -8,6 +8,25 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-27
+
+- **A reminder says whom it is for.** `for=user` is for something you must know or
+  do, `for=agent` for work an agent can do without you. An agent that leaves it out
+  is told to choose; a script's `neosian messages send` still works without `--for`.
+  Yours are shown only in a turn you started, and an agent cannot acknowledge one in
+  a turn that a chat notice or a background task started.
+- One that is for you can be completed or put off without claiming it first, unless
+  another session is working on it.
+- **Reminders can repeat** daily, weekly or monthly, at the same time of day in your
+  time zone, until a date or until cancelled. Completing one sets the next date. One
+  that nobody handled moves on by itself and says how many were missed. An older
+  neosian drops the repeat when it changes such a reminder, so update every machine.
+- `complete` with `failed` says that the work could not be done, and saves a reminder
+  for you with the reason.
+- A reminder that three sessions on a machine left alone is only counted there.
+- A session that claimed work is told of it again, with its token, after its
+  conversation was compacted.
+
 ## [3.5.1] - 2026-12-27
 
 - **Due reminders are shown to sessions with a profile**, which every machine

@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "id": "45d78ebb-d289-4f34-981a-43f857ff8cf8",
+  "scope": "user:me",
+  "actor": "cli:local",
+  "body": "Water the plants",
+  "created_at": "2026-12-25T00:00:00Z",
+  "due_at": "{{due}}",
+  "delivery": "next_activity",
+  "actionable": true,
+  "for": "user"
+}

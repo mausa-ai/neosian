@@ -13,6 +13,8 @@ pub mod glance;
 pub mod history;
 pub mod mailbox;
 pub mod record_history;
+pub mod repeat;
+pub mod shown;
 pub mod transitions;
 pub mod types;
 pub mod writes;

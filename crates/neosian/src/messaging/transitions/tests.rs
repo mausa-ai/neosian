@@ -33,6 +33,8 @@ fn item(actionable: bool, delivery: Delivery) -> InboxMessage {
         wake_token: None,
         wake_until: None,
         wake_accepted: false,
+        audience: None,
+        repeat: None,
     }
 }
 

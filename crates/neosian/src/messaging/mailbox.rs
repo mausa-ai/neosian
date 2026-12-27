@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use super::repeat::current;
 use super::types::{Delivery, InboxMessage, PREFIX, decode, encode, message_path};
 use crate::conversation::Error;
 use crate::conversation::ids::parse_conversation_id;
@@ -184,7 +185,7 @@ impl<'a> Mailbox<'a> {
             return Err(Error::Value(mismatch.to_string()));
         }
         Ok(Receipt {
-            message,
+            message: current(message, self.now()),
             version: document.envelope.version,
         })
     }
@@ -265,6 +266,7 @@ impl<'a> Mailbox<'a> {
                 let Some(message) = open.map_err(Error::Value)? else {
                     continue;
                 };
+                let message = current(message, self.now());
                 if let Some(conversation) = &message.conversation {
                     if lineage.is_none() {
                         lineage = Some(self.lineage(&reach.scope)?);

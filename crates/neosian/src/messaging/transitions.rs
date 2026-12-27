@@ -5,7 +5,7 @@
 
 use uuid::Uuid;
 
-use super::types::{Action, CLAIM_SECONDS, Delivery, InboxMessage, RESERVATION_SECONDS};
+use super::types::{Action, Audience, CLAIM_SECONDS, Delivery, InboxMessage, RESERVATION_SECONDS};
 use crate::store::time::Stamp;
 
 /// What the acting session supplies beside the action.
@@ -84,9 +84,15 @@ pub fn transition(item: &InboxMessage, action: Action, m: &Move) -> Result<Inbox
         next.read_at = Some(m.now);
         return Ok(next);
     }
-    if !item.claimed(m.now)
-        || item.owner.as_deref() != Some(m.session)
-        || m.token != item.claim_token.as_deref()
+    // What a person has to do is no work an agent could claim: any session they
+    // tell may settle it, unless another one is at it.
+    let theirs = item.audience == Some(Audience::User)
+        && !item.claimed(m.now)
+        && matches!(action, Action::Complete | Action::Snooze);
+    if !theirs
+        && (!item.claimed(m.now)
+            || item.owner.as_deref() != Some(m.session)
+            || m.token != item.claim_token.as_deref())
     {
         return Err("a current claim token owned by this session is required".to_string());
     }
@@ -96,8 +102,16 @@ pub fn transition(item: &InboxMessage, action: Action, m: &Move) -> Result<Inbox
             if blank(m.outcome) {
                 return Err("completion requires an outcome".to_string());
             }
-            next.status = "done".to_string();
             next.outcome = m.outcome.map(str::to_string);
+            let repeat = item.repeat.as_ref();
+            let Some((repeat, due)) = repeat.and_then(|repeat| repeat.completed(m.now)) else {
+                next.status = "done".to_string();
+                return Ok(next);
+            };
+            next = next.unhandled();
+            next.due_at = due;
+            next.repeat = Some(repeat);
+            next.occurrence = item.occurrence + 1;
         }
         Action::Snooze => {
             if m.due_at.is_none_or(|due| due.instant() <= m.now.instant()) {
@@ -106,22 +120,22 @@ pub fn transition(item: &InboxMessage, action: Action, m: &Move) -> Result<Inbox
             if blank(m.outcome) {
                 return Err("snooze requires the latest finding".to_string());
             }
-            next.due_at = m.due_at.expect("checked above");
+            let due = m.due_at.expect("checked above");
+            let following = item.repeat.as_ref().and_then(|repeat| repeat.next());
+            if let Some(following) = following.filter(|next| next.instant() <= due.instant()) {
+                return Err(format!(
+                    "the next one is due {} already; choose a time before it, or complete this one",
+                    following.z()
+                ));
+            }
+            next.due_at = due;
             next.outcome = m.outcome.map(str::to_string);
             next.occurrence = item.occurrence + 1;
         }
         _ => {} // release
     }
     if matches!(action, Action::Snooze | Action::Release) {
-        next.owner = None;
-        next.claim_token = None;
-        next.claim_until = None;
-        next.read_by = None;
-        next.read_at = None;
-        next.wake_owner = None;
-        next.wake_token = None;
-        next.wake_until = None;
-        next.wake_accepted = false;
+        next = next.unhandled();
     }
     Ok(next)
 }

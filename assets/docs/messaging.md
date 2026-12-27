@@ -46,8 +46,12 @@ due since: each once in that session, and again in the next one, until it is
 handled. A notice says who set it and when, since when it is due, how often it was
 put off and what was found last. When several are due it names the three newest,
 long ones cut, and says how many more `messages list` shows. In Muse Code and
-Mistral Vibe you see a line too. A turn that a chat notice started shows none,
-because you may be away: it waits for your own next prompt.
+Mistral Vibe you see a line too.
+
+Being shown is not being done. After three sessions on a machine that did nothing
+with one, sessions there only count it, and `messages list` keeps it. A session that
+claimed work is told of it again, with its token, when it starts again after a
+compaction.
 
 The store may be a server, so a prompt asks it only when something is due, when
 this machine changed a message, or after five minutes, and waits at most two
@@ -65,6 +69,37 @@ yours. A project that a session only reads keeps its reminders to its own
 sessions, since they could not be marked as done elsewhere; `messages list` shows
 them. When different kinds of sessions share one memory, give each kind a profile
 with a scope of its own and save its reminders there.
+
+### Whom a reminder is for
+
+An agent that sets a due time has to say whom the reminder is for, and is refused
+otherwise. On the command line, say it with `--for`:
+
+- `user`: you must know or do something ("remind me", "don't let me forget"). It is
+  shown only in a turn you started, and never starts one. In a turn that a chat
+  notice or the end of a background task started you may be away, so there it is
+  neither shown nor can it be acknowledged.
+- `agent`: an agent can do the work without you ("check", "update"). It is shown in
+  those turns too, claimed, and completed with an outcome.
+
+If you need the result of the work, the agent saves a `user` reminder with it.
+`complete` with `failed` does that when the work could not be done: you are told why.
+A reminder that says neither, such as one saved before 3.6.0, waits for a turn you
+started.
+
+### Reminders that come back
+
+`repeat` makes a reminder `daily`, `weekly` or `monthly`, from its first due time and
+always at the same time of day in `timezone` (default: the machine's), also when the
+clocks change. `until` is its last day. The 31st is the last day of a shorter month.
+
+Completing one sets the same reminder to its next date; `cancel` ends it. One that
+nobody completed moves on by itself when the next date comes, so only one ever
+waits, and it says how many were missed. `snooze` moves that one date and not the
+ones after it, up to the next. To skip one, complete it and say so.
+
+A neosian before 3.6.0 reads such a reminder, and drops the repeat when it changes
+it.
 
 ### What wakes a session
 
@@ -93,13 +128,12 @@ boundaries without a profile, in the next session with one. Wake acceptance is s
 start an endless sequence of autonomous turns.
 
 Immediate messages are informational unless `actionable=true`. Dated
-reminders are always actionable. Claim before doing their work. A claim marks
+reminders are always actionable. Claim before doing their work; one that is for
+the user needs no claim to be completed or snoozed. A claim marks
 the item read and grants one session a 30-minute renewable lease. The returned
 token is required for `renew`, `release`, `complete` and `snooze`. Completion
 requires an outcome. Acknowledged but unfinished work remains in `list open`.
 Expired claims become unread/claimable again; stale tokens cannot finish work.
-
-
 
 Snoozing retains the same ID and all prior findings in version history. It
 releases ownership, advances the occurrence, clears acknowledgment and sets
@@ -107,12 +141,13 @@ the next due time. A late acknowledgment from the old occurrence is refused.
 There is no delivery before the new time; equality is eligible. Supply either
 an aware ISO-8601 `due_at` or positive `delay_seconds`, never both. Times are
 stored in UTC, and relative delays start at the operation's clock. There are
-no cron expressions or implicit recurring schedules.
+no cron expressions.
 
 The CLI exposes the same commands and lifecycle:
 
 ```sh
-neosian messages send --target /project --body "Check upstream issue #123" --delay-seconds 1296000 --json
+neosian messages send --target /project --body "Check upstream issue #123" --delay-seconds 1296000 --for agent --json
+neosian messages send --target /user --body "Send the invoices" --due-at 2027-01-01T09:00:00+01:00 --for user --repeat monthly --json
 neosian messages list --session SESSION --json
 neosian messages claim --target /project --session SESSION --message-id UUID --occurrence 1 --json
 neosian messages snooze --target /project --session SESSION --message-id UUID --occurrence 1 --token TOKEN --delay-seconds 1209600 --outcome "Still no fix" --json
@@ -177,7 +212,10 @@ and conversation records (`neosian docs memory`).
 The canonical format-1 body is the `Mailbox` definition in
 `assets/contracts/state-v1.schema.json` (source tree and contracts artifact).
 It includes the destination and provenance, due time, occurrence, status,
-read receipt, claim lease and wake reservation. The surrounding memory
+read receipt, claim lease and wake reservation, and, where they are used, `for`
+and `repeat`: a message without them keeps the form it had. A stored `repeat` is
+the state at the last change; a reader works out the current date from it. The
+surrounding memory
 document has its own version; an occurrence is a separate lifecycle fence.
 `make test-contract` exercises all ten CLI operations, stale occurrence
 and claim-token refusals, and idempotent completion and cancellation

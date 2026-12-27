@@ -1,7 +1,8 @@
 //! One mailbox command service shared by the CLI and MCP.
 
 use super::mailbox::{ListStatus, Mailbox, Receipt};
-use super::types::{Action, Delivery, check_target, to_value};
+use super::repeat::Repeat;
+use super::types::{Action, Audience, Delivery, check_target, due_time, to_value};
 use super::writes::{Send, Update};
 use crate::conversation::Error;
 use crate::memory::dispatch::{Memory, Outcome};
@@ -13,6 +14,7 @@ use serde_json::{Map, Value, json};
 pub const COMMANDS: [&str; 10] = [
     "send", "list", "view", "ack", "claim", "renew", "release", "complete", "snooze", "cancel",
 ];
+pub const AUDIENCES: [&str; 2] = ["user", "agent"];
 pub const DELIVERIES: [&str; 2] = ["next_activity", "wake"];
 pub const STATUSES: [&str; 5] = ["unread", "open", "scheduled", "closed", "all"];
 
@@ -113,6 +115,11 @@ fn perform(memory: &Memory, arguments: &Map<String, Value>, command: &str) -> Ou
     };
     let delay_seconds = integer(arguments, "delay_seconds");
     if command == "send" {
+        let dated = due_at.is_some() || delay_seconds.is_some();
+        let (audience, repeat) = match kind(arguments, due_at, dated) {
+            Ok(kind) => kind,
+            Err(sentence) => return Outcome::fail(sentence),
+        };
         let (conversation, turn) = (text(arguments, "conversation"), integer(arguments, "turn"));
         if let Err(sentence) = check_target(selected, conversation, turn) {
             return Outcome::fail(sentence);
@@ -135,6 +142,8 @@ fn perform(memory: &Memory, arguments: &Map<String, Value>, command: &str) -> Ou
             delay_seconds,
             about: text(arguments, "about"),
             about_turn: integer(arguments, "about_turn"),
+            audience,
+            repeat,
         };
         return match mailbox.send(text(arguments, "body").unwrap_or(""), &send) {
             Ok(receipt) => Outcome::ok(dumps(&receipt_json(&receipt))),
@@ -172,10 +181,95 @@ fn perform(memory: &Memory, arguments: &Map<String, Value>, command: &str) -> Ou
         due_at,
         delay_seconds,
     };
-    match mailbox.update(selected, message_id, action, &update) {
-        Ok(receipt) => Outcome::ok(dumps(&receipt_json(&receipt))),
-        Err(error) => refused(error),
+    if action == Action::Ack && unheard(&mailbox, selected, message_id) {
+        return Outcome::fail(say("unheard"));
     }
+    let failed = arguments.get("failed").and_then(Value::as_bool) == Some(true);
+    let receipt = match mailbox.update(selected, message_id, action, &update) {
+        Ok(receipt) => receipt,
+        Err(error) => return refused(error),
+    };
+    if action == Action::Complete && failed {
+        let item = &receipt.message;
+        let body = crate::assets::render(
+            &say("failed"),
+            &[
+                ("outcome", update.outcome.unwrap_or_default()),
+                ("body", &item.body),
+            ],
+        );
+        let send = Send {
+            scope: selected,
+            conversation: None,
+            turn: None,
+            delivery: Delivery::NextActivity,
+            actionable: true,
+            due_at: Some(mailbox.now()),
+            delay_seconds: None,
+            about: None,
+            about_turn: None,
+            context: None,
+            audience: Some(Audience::User),
+            repeat: None,
+        };
+        if let Err(error) = mailbox.send(&body, &send) {
+            return refused(error);
+        }
+    }
+    Outcome::ok(dumps(&receipt_json(&receipt)))
+}
+
+fn say(key: &str) -> String {
+    let said = crate::assets::quoted(crate::assets::MESSAGES, key);
+    said.unwrap_or_else(|| panic!("messages.yaml carries {key}"))
+}
+
+/// The sentence for an agent that sets a due time and does not say for whom: a
+/// guess would be silence where the person counts on it. A script's command that
+/// was right before 3.6.0 stays right, and its reminder waits for the person.
+pub fn unsaid(arguments: &Map<String, Value>) -> Option<String> {
+    // A time that is none is refused as such first.
+    let dated = matches!(moment(text(arguments, "due_at")), Ok(Some(_)))
+        || integer(arguments, "delay_seconds").is_some_and(|delay| delay > 0);
+    let sends = text(arguments, "command") == Some("send");
+    (sends && dated && text(arguments, "for").is_none()).then(|| say("needs_for"))
+}
+
+/// Whom a new message is for, and how it comes back.
+fn kind(
+    arguments: &Map<String, Value>,
+    due_at: Option<Stamp>,
+    dated: bool,
+) -> Result<(Option<Audience>, Option<Repeat>), String> {
+    let audience = text(arguments, "for").and_then(Audience::parse);
+    let now = Stamp::now();
+    let first = due_time(now, due_at, integer(arguments, "delay_seconds"))?;
+    if audience == Some(Audience::User) && text(arguments, "delivery") == Some("wake") {
+        return Err(say("user_wakes_none"));
+    }
+    let (until, timezone) = (text(arguments, "until"), text(arguments, "timezone"));
+    let Some(every) = text(arguments, "repeat") else {
+        return match until.or(timezone) {
+            None => Ok((audience, None)),
+            Some(_) => Err("until and timezone belong to repeat".to_string()),
+        };
+    };
+    if !dated {
+        return Err("repeat needs due_at or delay_seconds: the first date".to_string());
+    }
+    Repeat::new(every, first, until, timezone).map(|repeat| (audience, Some(repeat)))
+}
+
+/// Whether an acknowledgment would say that the person was told in a turn that
+/// they did not start.
+fn unheard(mailbox: &Mailbox, scope: &str, id: &str) -> bool {
+    let away = mailbox
+        .session()
+        .zip(super::glance::home())
+        .is_some_and(|(session, home)| super::glance::away(&home, session));
+    away && mailbox
+        .view(scope, id)
+        .is_ok_and(|receipt| receipt.message.audience == Some(Audience::User))
 }
 
 fn text<'a>(arguments: &'a Map<String, Value>, key: &str) -> Option<&'a str> {

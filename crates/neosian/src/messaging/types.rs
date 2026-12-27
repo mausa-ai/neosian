@@ -38,6 +38,29 @@ impl Delivery {
     }
 }
 
+/// Whom a reminder is for: the person, who has to be told, or an agent that
+/// can do the work. One saved before 3.6.0 does not say.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Audience {
+    User,
+    Agent,
+}
+
+impl Audience {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Agent => "agent",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::User, Self::Agent]
+            .into_iter()
+            .find(|one| one.as_str() == text)
+    }
+}
+
 /// A lifecycle action; `reserve`, `accepted` and `retry` are the wake
 /// receiver's alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,6 +140,8 @@ pub struct InboxMessage {
     pub wake_token: Option<String>,
     pub wake_until: Option<Stamp>,
     pub wake_accepted: bool,
+    pub audience: Option<Audience>,
+    pub repeat: Option<super::repeat::Repeat>,
 }
 
 impl InboxMessage {
@@ -129,6 +154,25 @@ impl InboxMessage {
             && self
                 .claim_until
                 .is_some_and(|until| until.instant() > now.instant())
+    }
+
+    /// How many dates of a repeating one passed without being completed.
+    pub fn missed(&self) -> i64 {
+        self.repeat.as_ref().map_or(0, |repeat| repeat.missed)
+    }
+
+    /// The same with nobody having read, claimed or been woken for it.
+    pub fn unhandled(mut self) -> Self {
+        self.owner = None;
+        self.claim_token = None;
+        self.claim_until = None;
+        self.read_by = None;
+        self.read_at = None;
+        self.wake_owner = None;
+        self.wake_token = None;
+        self.wake_until = None;
+        self.wake_accepted = false;
+        self
     }
 
     /// Due and open, and never read or read under a claim that lapsed.
@@ -233,6 +277,13 @@ pub fn to_value(message: &InboxMessage) -> Map<String, Value> {
     if let Some(context) = &message.context {
         value.insert("context".into(), json!(context));
     }
+    // Only where they are used: any other message keeps its exact form.
+    if let Some(audience) = message.audience {
+        value.insert("for".into(), json!(audience.as_str()));
+    }
+    if let Some(repeat) = &message.repeat {
+        value.insert("repeat".into(), json!(repeat));
+    }
     value
 }
 
@@ -309,6 +360,18 @@ pub fn decode(content: &str) -> Result<InboxMessage, String> {
         wake_token: text("wake_token")?,
         wake_until: stamp("wake_until")?,
         wake_accepted: flag("wake_accepted")?,
+        audience: text("for")?
+            .map(|name| Audience::parse(&name).ok_or("message audience is unknown"))
+            .transpose()?,
+        repeat: map
+            .get("repeat")
+            .map(|value| {
+                let repeat: super::repeat::Repeat = serde_json::from_value(value.clone())
+                    .map_err(|_| "invalid message repeat".to_string())?;
+                repeat.validate()?;
+                Ok::<_, String>(repeat)
+            })
+            .transpose()?,
     };
     message_path(&message.id)?;
     check_target(

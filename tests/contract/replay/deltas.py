@@ -12,7 +12,8 @@ store this corpus records to are the released ones, so only its description
 and schema are listed. #471: Muse Code refuses hook output that starts with
 `[`, so the released session-start text is given in Muse's JSON answer, word
 for word. #472: `messages` asks for a body that makes sense alone, and says
-who is told of a due reminder. The replay comparison first compares each listed
+who is told of a due reminder. #473: it also says whom a reminder is for and how
+it repeats, with five new fields. The replay comparison first compares each listed
 value with its literal as written, then replaces exactly these values and
 nothing else, so any other difference fails it. `test_deltas.py` allows an
 entry only on the cases and paths it names.
@@ -27,7 +28,7 @@ from typing import Any
 
 HERE = Path(__file__).parent
 DELTAS: list[dict[str, Any]] = json.loads((HERE / "deltas.json").read_text())
-DECISIONS = frozenset({"#448", "#471", "#472"})
+DECISIONS = frozenset({"#448", "#471", "#473"})
 
 
 def located(value: Any, path: list[Any]) -> tuple[Any, Any]:

@@ -43,6 +43,8 @@ fn to<'a>(scope: &'a str, conversation: Option<&'a str>) -> Send<'a> {
         about: None,
         about_turn: None,
         context: None,
+        audience: None,
+        repeat: None,
     }
 }
 

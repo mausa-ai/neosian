@@ -171,6 +171,8 @@ mod tests {
             about: Some("c"),
             about_turn: Some(1),
             context: None,
+            audience: None,
+            repeat: None,
         };
         for n in 0..40 {
             let body = format!("note {n} {}", "n".repeat(40));

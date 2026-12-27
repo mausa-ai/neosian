@@ -22,6 +22,7 @@ from tests.contract.test_profile_capture import event
 
 START, PROMPT, TOOL = "SessionStart", "UserPromptSubmit", "PostToolUse"
 TOKEN = {"REMINDER_TOKEN": "contract-admin"}
+USER = ("--for", "user")
 
 
 def local(binary: Binary, extra: str = "") -> None:
@@ -71,7 +72,7 @@ def test_due_reminders_are_shown_without_asking_for_it(
     local(binary, setting)
     send(binary, "Renew the certificate")
     later = datetime.now(UTC) + timedelta(days=2)
-    send(binary, "Not before Tuesday", "--due-at", later.isoformat())
+    send(binary, "Not before Tuesday", "--due-at", later.isoformat(), *USER)
     for name in (START, PROMPT):
         text = said(binary, name, name)
         assert "Renew the certificate" in text, name
@@ -108,7 +109,7 @@ def test_one_that_becomes_due_is_told_at_the_next_prompt_or_tool_call(
     binary: Binary,
 ) -> None:
     local(binary)
-    send(binary, "Call back", "--delay-seconds", "2")
+    send(binary, "Call back", "--delay-seconds", "2", *USER)
     for session in ("prompts", "works"):
         assert "Call back" not in said(binary, START, session)
     time.sleep(2.2)
@@ -172,7 +173,7 @@ def test_a_pile_is_the_newest_few_and_a_count(
     # Saved in an order that is not the order they became due in.
     for age in (3, 9, 1, 12, 5, 2, 7, 4):
         due = (now - timedelta(days=age)).isoformat()
-        send(binary, f"Item {age}. " + "x" * length, "--due-at", due)
+        send(binary, f"Item {age}. " + "x" * length, "--due-at", due, *USER)
     text = said(binary, name)
     places = [text.find(f"Item {age}.") for age in (1, 2, 3, 4, 5, 7, 9, 12)]
     shown = [place for place in places if place >= 0]
@@ -281,7 +282,7 @@ def test_a_server_is_asked_only_when_there_may_be_news(binary: Binary) -> None:
         done = send(binary, "Finished work", env=TOKEN)
         at = ("--target", "/project", "--message-id", done, "--occurrence", "1")
         messages(binary, "cancel", *at, env=TOKEN)
-        send(binary, "Check the backup", "--delay-seconds", "1", env=TOKEN)
+        send(binary, "Check the backup", "--delay-seconds", "1", *USER, env=TOKEN)
         said(binary, START, env=TOKEN)
         time.sleep(1.1)
         assert "Check the backup" in said(binary, PROMPT, env=TOKEN)

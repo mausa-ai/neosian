@@ -1,4 +1,4 @@
-"""The delta list stays small, reviewed and exact (owner ruling on #448; #471, #472).
+"""The delta list stays small, reviewed and exact (owner ruling on #448; #471, #473).
 
 Each entry names a frozen case and a path that `APPROVED` names, a literal
 that differs from the frozen value there, and its decision. A tool entry

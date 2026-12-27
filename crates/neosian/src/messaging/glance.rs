@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 
 use super::delivery::frame;
 use super::mailbox::{Mailbox, Seen};
-use super::types::{Delivery, InboxMessage};
+use super::shown::pick;
+use super::types::{Audience, Delivery, InboxMessage};
 use crate::assets::{MESSAGES, quoted, render};
 use crate::chat::turn::{Told, moment};
 use crate::conversation::Error;
@@ -37,6 +38,9 @@ struct Coming {
     key: String,
     at: u64,
     wake: bool,
+    /// For an agent, and not for the person or without saying.
+    #[serde(default)]
+    agent: bool,
 }
 
 /// What is kept for one session.
@@ -49,11 +53,18 @@ struct Kept {
     told: BTreeSet<String>,
     /// What OpenCode's requests carry until the next look.
     frame: String,
-    /// A chat notice started this turn: the person may not be there.
+    /// Something else than the person started this turn: they may not be there.
     away: bool,
 }
 
-type Found = (Vec<InboxMessage>, Vec<Coming>);
+/// What a look found: what is unread now, what this session works on, and when
+/// each becomes due.
+#[derive(Default)]
+struct Found {
+    unread: Vec<InboxMessage>,
+    mine: Vec<InboxMessage>,
+    coming: Vec<Coming>,
+}
 
 fn millis(at: SystemTime) -> u64 {
     let since = at.duration_since(SystemTime::UNIX_EPOCH);
@@ -130,13 +141,17 @@ impl Kept {
 
     /// Take a look's answer, and hand over what is unread. A look that
     /// failed leaves what was known.
-    fn take(&mut self, found: Result<Found, Error>) -> Option<Vec<InboxMessage>> {
+    fn take(&mut self, found: Result<Found, Error>) -> Option<Found> {
         self.failed = found.is_err();
-        let (unread, coming) = found.ok()?;
+        let mut found = found.ok()?;
+        let coming = std::mem::take(&mut found.coming);
         self.told
             .retain(|told| coming.iter().any(|one| one.key == *told));
         self.coming = coming;
-        Some(unread)
+        // In a turn the person did not start, only what an agent can do alone.
+        let fits = |item: &InboxMessage| !self.away || item.audience == Some(Audience::Agent);
+        found.unread.retain(fits);
+        Some(found)
     }
 }
 
@@ -149,7 +164,7 @@ fn read(
     session: Option<&str>,
 ) -> Result<Found, Error> {
     let mailbox = Mailbox::of_mounts(store, mounts, session);
-    let path = at(home, "seen.json");
+    let path = at(home, "read.json");
     let text = std::fs::read_to_string(&path).unwrap_or_default();
     let before: BTreeMap<String, Seen> = serde_json::from_str(&text).unwrap_or_default();
     let mut seen = before.clone();
@@ -160,10 +175,11 @@ fn read(
     }
     let now = mailbox.now();
     let coming = open.iter().filter_map(|item| {
+        let next = item.repeat.as_ref().and_then(|repeat| repeat.next());
         let at = match (item.claim_until, item.read_at) {
             // Someone works on it; it is open again when the claim lapses.
             (Some(until), _) if item.owner.is_some() => until,
-            (_, Some(_)) => return None,
+            (_, Some(_)) => next?,
             _ => item.due_at,
         };
         let wake = item.delivery == Delivery::Wake && !item.wake_accepted;
@@ -172,11 +188,21 @@ fn read(
             key: key(item),
             at,
             wake,
+            agent: item.audience == Some(Audience::Agent),
         })
     });
     let coming = coming.collect();
-    let unread = open.into_iter().filter(|item| item.unread(now)).collect();
-    Ok((unread, coming))
+    let holds = |item: &InboxMessage| session.is_some() && item.owner.as_deref() == session;
+    let (mine, rest): (Vec<_>, Vec<_>) = open
+        .into_iter()
+        .filter(|item| item.unread(now) || item.claimed(now))
+        .partition(|item| item.claimed(now) && holds(item));
+    let unread = rest.into_iter().filter(|item| item.unread(now)).collect();
+    Ok(Found {
+        unread,
+        mine,
+        coming,
+    })
 }
 
 /// The mounts a session may write to. A project it only reads has its own
@@ -194,7 +220,7 @@ fn look(selected: &Resolved, session: &str) -> Result<Found, Error> {
     let mut mounts = own(selected.mounts().map_err(Error::Value)?);
     mounts.retain(|mount| here(&mount.scope));
     if mounts.is_empty() {
-        return Ok((vec![], vec![]));
+        return Ok(Found::default());
     }
     let store = selected.open_mounts()?;
     read(store.as_ref(), &mounts, &selected.home, Some(session))
@@ -224,12 +250,12 @@ pub fn started(selected: &Resolved, session: &str) -> Option<String> {
     }
     let mut kept = Kept::of(home, session);
     kept.looked = millis(SystemTime::now());
-    let unread = kept.take(look(selected, session));
-    let text = match &unread {
+    let text = match &kept.take(look(selected, session)) {
         None => Some(say("unreadable")),
-        Some(items) => {
-            kept.told.extend(items.iter().map(key));
-            frame(items, session)
+        Some(found) => {
+            kept.told.extend(found.unread.iter().map(key));
+            let picked = pick(home, &found.unread, Some(session));
+            frame(picked, &found.mine, session)
         }
     };
     kept.save(home, session);
@@ -239,16 +265,16 @@ pub fn started(selected: &Resolved, session: &str) -> Option<String> {
 /// The same for a client without hooks, in what it reads when it connects.
 pub fn connected(store: &dyn State, mounts: &[Mount]) -> Option<String> {
     let home = home().filter(|home| !off(home))?;
-    let (unread, _) = read(store, &own(mounts.to_vec()), &home, None).ok()?;
-    frame(&unread, "unbound")
+    let found = read(store, &own(mounts.to_vec()), &home, None).ok()?;
+    frame(pick(&home, &found.unread, None), &[], "unbound")
 }
 
-/// Whether a chat notice is this prompt, and not the person. A client may put
-/// a line of its own before it.
+/// Whether a chat notice or the end of a background task is this prompt, and not
+/// the person. A client may put a line of its own before it.
 fn noticed(payload: &Payload) -> bool {
     let prompt = payload.get("prompt").and_then(|prompt| prompt.as_str());
     let mut lines = prompt.unwrap_or_default().lines().take(2);
-    lines.any(|line| line.starts_with("[neosian chat]"))
+    lines.any(|line| line.starts_with("[neosian chat]") || line.starts_with("<task-notification>"))
 }
 
 /// What the hook call of `payload` tells `session` of what became due.
@@ -260,12 +286,10 @@ pub fn told(selected: &Resolved, payload: &Payload, agent: &str, session: &str) 
         kept.away = !kept.away;
         kept.save(home, session);
     }
-    if kept.away {
-        return None;
-    }
     // Cursor takes nothing at a prompt, so its tool calls ask instead.
     let asks = (prompt || agent == "cursor") && kept.stale(home, now);
-    let due = kept.due(now, |one| !kept.told.contains(&one.key));
+    let fits = |one: &Coming| !kept.told.contains(&one.key) && (one.agent || !kept.away);
+    let due = kept.due(now, fits);
     if !(asks || due) || kept.waits(now) || off(home) {
         return None;
     }
@@ -274,10 +298,10 @@ pub fn told(selected: &Resolved, payload: &Payload, agent: &str, session: &str) 
     if !kept.save(home, session) {
         return None;
     }
-    let unread = kept.take(soon(selected, session));
-    let news: Vec<InboxMessage> = unread
+    let found = kept.take(soon(selected, session)).unwrap_or_default();
+    let news: Vec<InboxMessage> = found
+        .unread
         .into_iter()
-        .flatten()
         .filter(|item| !kept.told.contains(&key(item)))
         .collect();
     // Those only counted are told too: the next prompt has no queue.
@@ -285,12 +309,13 @@ pub fn told(selected: &Resolved, payload: &Payload, agent: &str, session: &str) 
     if !kept.save(home, session) {
         return None;
     }
-    let count = news.len().to_string();
-    frame(&news, session).map(|text| Told {
+    let picked = pick(home, &news, Some(session));
+    let count = picked.0.len() + picked.1;
+    frame(picked, &[], session).map(|text| Told {
         text,
-        screen: match news.len() {
+        screen: match count {
             1 => say("screen_one"),
-            _ => render(&say("screen_many"), &[("count", &count)]),
+            _ => render(&say("screen_many"), &[("count", &count.to_string())]),
         },
     })
 }
@@ -307,8 +332,9 @@ pub fn riding(selected: &Resolved, session: &str) -> String {
     let fresh = kept.due(now, |one| one.at > kept.looked);
     if (due || fresh || kept.stale(home, now)) && !kept.waits(now) {
         kept.looked = now;
-        if let Some(unread) = kept.take(soon(selected, session)) {
-            kept.frame = frame(&unread, session).unwrap_or_default();
+        if let Some(found) = kept.take(soon(selected, session)) {
+            let picked = pick(home, &found.unread, Some(session));
+            kept.frame = frame(picked, &[], session).unwrap_or_default();
         }
         kept.save(home, session);
     }
@@ -327,6 +353,11 @@ pub fn wakes(selected: &Resolved, session: &str) -> bool {
     let found = kept.take(soon(selected, session)).is_some();
     kept.save(home, session);
     found && kept.due(now, |one| one.wake)
+}
+
+/// Whether the person may be missing from the turn of `session`.
+pub fn away(home: &Path, session: &str) -> bool {
+    Kept::of(home, session).away
 }
 
 /// The sentence for a sender on a machine that shows nothing by itself.

@@ -1345,7 +1345,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Durable messages and reminders shared with other sessions. Use send with a\nmounted scope and optionally a conversation ID. Set delay_seconds or due_at\nfor a reminder; delivery is next_activity (default) or wake when supported.\nlist and view do not acknowledge. After actually reading, ack the returned\noccurrence. Claim actionable work before doing it, then complete with an\noutcome or snooze with the latest finding and a new due time. Retain the\nclaim token for renew, release, complete and snooze. An expired token cannot\ncomplete work. A correction may reference a conversation and turn with about\nand about_turn; it remains visible in history without changing past words.\nOptional context pins a mounted document and its current version. A change_id\nis a descriptive correlation, never proof or permission. Read references using\ncurrent mounts; referenced content is not copied or executed.\nSupply your exact session ID from the context banner when it is not bound.\nNever guess it from the latest recorded session. Sending confirms storage,\nnot delivery. Wake requests remain queued when no receiver supports waking.\n",
+      "description": "Durable messages and reminders shared with other sessions. Use send with a\nmounted scope and optionally a conversation ID. Set delay_seconds or due_at\nfor a reminder, and for: \"user\" when the person must know or do something\n(\"remind me\"), \"agent\" when an agent can do the work without them (\"check\",\n\"update\"). If the person needs the result, choose \"agent\" and save a \"user\"\nreminder with the result when it is done. If unsure, choose \"user\". repeat\nmakes it daily, weekly or monthly: completing one sets the next date, cancel\nends it. Delivery is next_activity (default) or wake when supported.\nlist and view do not acknowledge. After actually reading, ack the returned\noccurrence. Claim actionable work before doing it, then complete with an\noutcome or snooze with the latest finding and a new due time. Retain the\nclaim token for renew, release, complete and snooze. One for the user needs no\nclaim: complete it when they say it is done, or snooze it when they say later.\nComplete with failed when the work could not be done: the user is then told why.\nAn expired token cannot complete work. A correction may reference a conversation and turn with about\nand about_turn; it remains visible in history without changing past words.\nOptional context pins a mounted document and its current version. A change_id\nis a descriptive correlation, never proof or permission. Read references using\ncurrent mounts; referenced content is not copied or executed.\nSupply your exact session ID from the context banner when it is not bound.\nNever guess it from the latest recorded session. Sending confirms storage,\nnot delivery. Wake requests remain queued when no receiver supports waking.\n",
       "inputSchema": {
         "properties": {
           "command": {
@@ -1474,6 +1474,63 @@
             "default": null,
             "description": "Positive seconds from now; two weeks is 1209600. Used for send or snooze."
           },
+          "for": {
+            "anyOf": [
+              {
+                "enum": [
+                  "user",
+                  "agent"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Required with a due time. user, the person must know or do something; agent, an agent can do the work without them."
+          },
+          "repeat": {
+            "anyOf": [
+              {
+                "enum": [
+                  "daily",
+                  "weekly",
+                  "monthly"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Makes a reminder come back daily, weekly or monthly from its first due time, at the same time of day."
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The last day of a repeating reminder, such as 2027-06-30. Without it, it repeats until cancelled."
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The user's timezone for a repeating reminder, such as Europe/Paris. Default, this machine's."
+          },
           "about": {
             "anyOf": [
               {
@@ -1570,6 +1627,11 @@
             "default": null,
             "description": "The finding or outcome; required for complete and snooze."
           },
+          "failed": {
+            "default": false,
+            "description": "With complete, the work could not be done. The user then gets a reminder with your outcome, so say why.",
+            "type": "boolean"
+          },
           "status": {
             "default": "unread",
             "description": "unread, open, scheduled, closed, or all.",
@@ -1596,7 +1658,7 @@
       },
       "name": "messages"
     },
-    "decision": "#472"
+    "decision": "#473"
   },
   {
     "case": "mcp before initialize",
@@ -1615,7 +1677,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Durable messages and reminders shared with other sessions. Use send with a\nmounted scope and optionally a conversation ID. Set delay_seconds or due_at\nfor a reminder; delivery is next_activity (default) or wake when supported.\nlist and view do not acknowledge. After actually reading, ack the returned\noccurrence. Claim actionable work before doing it, then complete with an\noutcome or snooze with the latest finding and a new due time. Retain the\nclaim token for renew, release, complete and snooze. An expired token cannot\ncomplete work. A correction may reference a conversation and turn with about\nand about_turn; it remains visible in history without changing past words.\nOptional context pins a mounted document and its current version. A change_id\nis a descriptive correlation, never proof or permission. Read references using\ncurrent mounts; referenced content is not copied or executed.\nSupply your exact session ID from the context banner when it is not bound.\nNever guess it from the latest recorded session. Sending confirms storage,\nnot delivery. Wake requests remain queued when no receiver supports waking.\n",
+      "description": "Durable messages and reminders shared with other sessions. Use send with a\nmounted scope and optionally a conversation ID. Set delay_seconds or due_at\nfor a reminder, and for: \"user\" when the person must know or do something\n(\"remind me\"), \"agent\" when an agent can do the work without them (\"check\",\n\"update\"). If the person needs the result, choose \"agent\" and save a \"user\"\nreminder with the result when it is done. If unsure, choose \"user\". repeat\nmakes it daily, weekly or monthly: completing one sets the next date, cancel\nends it. Delivery is next_activity (default) or wake when supported.\nlist and view do not acknowledge. After actually reading, ack the returned\noccurrence. Claim actionable work before doing it, then complete with an\noutcome or snooze with the latest finding and a new due time. Retain the\nclaim token for renew, release, complete and snooze. One for the user needs no\nclaim: complete it when they say it is done, or snooze it when they say later.\nComplete with failed when the work could not be done: the user is then told why.\nAn expired token cannot complete work. A correction may reference a conversation and turn with about\nand about_turn; it remains visible in history without changing past words.\nOptional context pins a mounted document and its current version. A change_id\nis a descriptive correlation, never proof or permission. Read references using\ncurrent mounts; referenced content is not copied or executed.\nSupply your exact session ID from the context banner when it is not bound.\nNever guess it from the latest recorded session. Sending confirms storage,\nnot delivery. Wake requests remain queued when no receiver supports waking.\n",
       "inputSchema": {
         "properties": {
           "command": {
@@ -1744,6 +1806,63 @@
             "default": null,
             "description": "Positive seconds from now; two weeks is 1209600. Used for send or snooze."
           },
+          "for": {
+            "anyOf": [
+              {
+                "enum": [
+                  "user",
+                  "agent"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Required with a due time. user, the person must know or do something; agent, an agent can do the work without them."
+          },
+          "repeat": {
+            "anyOf": [
+              {
+                "enum": [
+                  "daily",
+                  "weekly",
+                  "monthly"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Makes a reminder come back daily, weekly or monthly from its first due time, at the same time of day."
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The last day of a repeating reminder, such as 2027-06-30. Without it, it repeats until cancelled."
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The user's timezone for a repeating reminder, such as Europe/Paris. Default, this machine's."
+          },
           "about": {
             "anyOf": [
               {
@@ -1840,6 +1959,11 @@
             "default": null,
             "description": "The finding or outcome; required for complete and snooze."
           },
+          "failed": {
+            "default": false,
+            "description": "With complete, the work could not be done. The user then gets a reminder with your outcome, so say why.",
+            "type": "boolean"
+          },
           "status": {
             "default": "unread",
             "description": "unread, open, scheduled, closed, or all.",
@@ -1866,7 +1990,7 @@
       },
       "name": "messages"
     },
-    "decision": "#472"
+    "decision": "#473"
   },
   {
     "case": "mcp policies",
@@ -1885,7 +2009,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Durable messages and reminders shared with other sessions. Use send with a\nmounted scope and optionally a conversation ID. Set delay_seconds or due_at\nfor a reminder; delivery is next_activity (default) or wake when supported.\nlist and view do not acknowledge. After actually reading, ack the returned\noccurrence. Claim actionable work before doing it, then complete with an\noutcome or snooze with the latest finding and a new due time. Retain the\nclaim token for renew, release, complete and snooze. An expired token cannot\ncomplete work. A correction may reference a conversation and turn with about\nand about_turn; it remains visible in history without changing past words.\nOptional context pins a mounted document and its current version. A change_id\nis a descriptive correlation, never proof or permission. Read references using\ncurrent mounts; referenced content is not copied or executed.\nSupply your exact session ID from the context banner when it is not bound.\nNever guess it from the latest recorded session. Sending confirms storage,\nnot delivery. Wake requests remain queued when no receiver supports waking.\n",
+      "description": "Durable messages and reminders shared with other sessions. Use send with a\nmounted scope and optionally a conversation ID. Set delay_seconds or due_at\nfor a reminder, and for: \"user\" when the person must know or do something\n(\"remind me\"), \"agent\" when an agent can do the work without them (\"check\",\n\"update\"). If the person needs the result, choose \"agent\" and save a \"user\"\nreminder with the result when it is done. If unsure, choose \"user\". repeat\nmakes it daily, weekly or monthly: completing one sets the next date, cancel\nends it. Delivery is next_activity (default) or wake when supported.\nlist and view do not acknowledge. After actually reading, ack the returned\noccurrence. Claim actionable work before doing it, then complete with an\noutcome or snooze with the latest finding and a new due time. Retain the\nclaim token for renew, release, complete and snooze. One for the user needs no\nclaim: complete it when they say it is done, or snooze it when they say later.\nComplete with failed when the work could not be done: the user is then told why.\nAn expired token cannot complete work. A correction may reference a conversation and turn with about\nand about_turn; it remains visible in history without changing past words.\nOptional context pins a mounted document and its current version. A change_id\nis a descriptive correlation, never proof or permission. Read references using\ncurrent mounts; referenced content is not copied or executed.\nSupply your exact session ID from the context banner when it is not bound.\nNever guess it from the latest recorded session. Sending confirms storage,\nnot delivery. Wake requests remain queued when no receiver supports waking.\n",
       "inputSchema": {
         "properties": {
           "command": {
@@ -2014,6 +2138,63 @@
             "default": null,
             "description": "Positive seconds from now; two weeks is 1209600. Used for send or snooze."
           },
+          "for": {
+            "anyOf": [
+              {
+                "enum": [
+                  "user",
+                  "agent"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Required with a due time. user, the person must know or do something; agent, an agent can do the work without them."
+          },
+          "repeat": {
+            "anyOf": [
+              {
+                "enum": [
+                  "daily",
+                  "weekly",
+                  "monthly"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Makes a reminder come back daily, weekly or monthly from its first due time, at the same time of day."
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The last day of a repeating reminder, such as 2027-06-30. Without it, it repeats until cancelled."
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The user's timezone for a repeating reminder, such as Europe/Paris. Default, this machine's."
+          },
           "about": {
             "anyOf": [
               {
@@ -2110,6 +2291,11 @@
             "default": null,
             "description": "The finding or outcome; required for complete and snooze."
           },
+          "failed": {
+            "default": false,
+            "description": "With complete, the work could not be done. The user then gets a reminder with your outcome, so say why.",
+            "type": "boolean"
+          },
           "status": {
             "default": "unread",
             "description": "unread, open, scheduled, closed, or all.",
@@ -2136,7 +2322,7 @@
       },
       "name": "messages"
     },
-    "decision": "#472"
+    "decision": "#473"
   },
   {
     "case": "serve mcp session",
@@ -2156,7 +2342,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Durable messages and reminders shared with other sessions. Use send with a\nmounted scope and optionally a conversation ID. Set delay_seconds or due_at\nfor a reminder; delivery is next_activity (default) or wake when supported.\nlist and view do not acknowledge. After actually reading, ack the returned\noccurrence. Claim actionable work before doing it, then complete with an\noutcome or snooze with the latest finding and a new due time. Retain the\nclaim token for renew, release, complete and snooze. An expired token cannot\ncomplete work. A correction may reference a conversation and turn with about\nand about_turn; it remains visible in history without changing past words.\nOptional context pins a mounted document and its current version. A change_id\nis a descriptive correlation, never proof or permission. Read references using\ncurrent mounts; referenced content is not copied or executed.\nSupply your exact session ID from the context banner when it is not bound.\nNever guess it from the latest recorded session. Sending confirms storage,\nnot delivery. Wake requests remain queued when no receiver supports waking.\n",
+      "description": "Durable messages and reminders shared with other sessions. Use send with a\nmounted scope and optionally a conversation ID. Set delay_seconds or due_at\nfor a reminder, and for: \"user\" when the person must know or do something\n(\"remind me\"), \"agent\" when an agent can do the work without them (\"check\",\n\"update\"). If the person needs the result, choose \"agent\" and save a \"user\"\nreminder with the result when it is done. If unsure, choose \"user\". repeat\nmakes it daily, weekly or monthly: completing one sets the next date, cancel\nends it. Delivery is next_activity (default) or wake when supported.\nlist and view do not acknowledge. After actually reading, ack the returned\noccurrence. Claim actionable work before doing it, then complete with an\noutcome or snooze with the latest finding and a new due time. Retain the\nclaim token for renew, release, complete and snooze. One for the user needs no\nclaim: complete it when they say it is done, or snooze it when they say later.\nComplete with failed when the work could not be done: the user is then told why.\nAn expired token cannot complete work. A correction may reference a conversation and turn with about\nand about_turn; it remains visible in history without changing past words.\nOptional context pins a mounted document and its current version. A change_id\nis a descriptive correlation, never proof or permission. Read references using\ncurrent mounts; referenced content is not copied or executed.\nSupply your exact session ID from the context banner when it is not bound.\nNever guess it from the latest recorded session. Sending confirms storage,\nnot delivery. Wake requests remain queued when no receiver supports waking.\n",
       "inputSchema": {
         "properties": {
           "command": {
@@ -2285,6 +2471,63 @@
             "default": null,
             "description": "Positive seconds from now; two weeks is 1209600. Used for send or snooze."
           },
+          "for": {
+            "anyOf": [
+              {
+                "enum": [
+                  "user",
+                  "agent"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Required with a due time. user, the person must know or do something; agent, an agent can do the work without them."
+          },
+          "repeat": {
+            "anyOf": [
+              {
+                "enum": [
+                  "daily",
+                  "weekly",
+                  "monthly"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Makes a reminder come back daily, weekly or monthly from its first due time, at the same time of day."
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The last day of a repeating reminder, such as 2027-06-30. Without it, it repeats until cancelled."
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The user's timezone for a repeating reminder, such as Europe/Paris. Default, this machine's."
+          },
           "about": {
             "anyOf": [
               {
@@ -2381,6 +2624,11 @@
             "default": null,
             "description": "The finding or outcome; required for complete and snooze."
           },
+          "failed": {
+            "default": false,
+            "description": "With complete, the work could not be done. The user then gets a reminder with your outcome, so say why.",
+            "type": "boolean"
+          },
           "status": {
             "default": "unread",
             "description": "unread, open, scheduled, closed, or all.",
@@ -2407,7 +2655,7 @@
       },
       "name": "messages"
     },
-    "decision": "#472"
+    "decision": "#473"
   },
   {
     "case": "serve mcp without a session",
@@ -2427,7 +2675,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Durable messages and reminders shared with other sessions. Use send with a\nmounted scope and optionally a conversation ID. Set delay_seconds or due_at\nfor a reminder; delivery is next_activity (default) or wake when supported.\nlist and view do not acknowledge. After actually reading, ack the returned\noccurrence. Claim actionable work before doing it, then complete with an\noutcome or snooze with the latest finding and a new due time. Retain the\nclaim token for renew, release, complete and snooze. An expired token cannot\ncomplete work. A correction may reference a conversation and turn with about\nand about_turn; it remains visible in history without changing past words.\nOptional context pins a mounted document and its current version. A change_id\nis a descriptive correlation, never proof or permission. Read references using\ncurrent mounts; referenced content is not copied or executed.\nSupply your exact session ID from the context banner when it is not bound.\nNever guess it from the latest recorded session. Sending confirms storage,\nnot delivery. Wake requests remain queued when no receiver supports waking.\n",
+      "description": "Durable messages and reminders shared with other sessions. Use send with a\nmounted scope and optionally a conversation ID. Set delay_seconds or due_at\nfor a reminder, and for: \"user\" when the person must know or do something\n(\"remind me\"), \"agent\" when an agent can do the work without them (\"check\",\n\"update\"). If the person needs the result, choose \"agent\" and save a \"user\"\nreminder with the result when it is done. If unsure, choose \"user\". repeat\nmakes it daily, weekly or monthly: completing one sets the next date, cancel\nends it. Delivery is next_activity (default) or wake when supported.\nlist and view do not acknowledge. After actually reading, ack the returned\noccurrence. Claim actionable work before doing it, then complete with an\noutcome or snooze with the latest finding and a new due time. Retain the\nclaim token for renew, release, complete and snooze. One for the user needs no\nclaim: complete it when they say it is done, or snooze it when they say later.\nComplete with failed when the work could not be done: the user is then told why.\nAn expired token cannot complete work. A correction may reference a conversation and turn with about\nand about_turn; it remains visible in history without changing past words.\nOptional context pins a mounted document and its current version. A change_id\nis a descriptive correlation, never proof or permission. Read references using\ncurrent mounts; referenced content is not copied or executed.\nSupply your exact session ID from the context banner when it is not bound.\nNever guess it from the latest recorded session. Sending confirms storage,\nnot delivery. Wake requests remain queued when no receiver supports waking.\n",
       "inputSchema": {
         "properties": {
           "command": {
@@ -2556,6 +2804,63 @@
             "default": null,
             "description": "Positive seconds from now; two weeks is 1209600. Used for send or snooze."
           },
+          "for": {
+            "anyOf": [
+              {
+                "enum": [
+                  "user",
+                  "agent"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Required with a due time. user, the person must know or do something; agent, an agent can do the work without them."
+          },
+          "repeat": {
+            "anyOf": [
+              {
+                "enum": [
+                  "daily",
+                  "weekly",
+                  "monthly"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Makes a reminder come back daily, weekly or monthly from its first due time, at the same time of day."
+          },
+          "until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The last day of a repeating reminder, such as 2027-06-30. Without it, it repeats until cancelled."
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The user's timezone for a repeating reminder, such as Europe/Paris. Default, this machine's."
+          },
           "about": {
             "anyOf": [
               {
@@ -2652,6 +2957,11 @@
             "default": null,
             "description": "The finding or outcome; required for complete and snooze."
           },
+          "failed": {
+            "default": false,
+            "description": "With complete, the work could not be done. The user then gets a reminder with your outcome, so say why.",
+            "type": "boolean"
+          },
           "status": {
             "default": "unread",
             "description": "unread, open, scheduled, closed, or all.",
@@ -2678,6 +2988,6 @@
       },
       "name": "messages"
     },
-    "decision": "#472"
+    "decision": "#473"
   }
 ]

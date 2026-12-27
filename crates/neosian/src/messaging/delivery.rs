@@ -4,7 +4,7 @@
 //! Rendering never marks anything read, including overflow or failure.
 
 use super::mailbox::{LIST_LIMIT, ListStatus, Mailbox};
-use super::types::{CONTEXT_CHARS, InboxMessage};
+use super::types::{Audience, CONTEXT_CHARS, InboxMessage};
 use crate::assets::{MESSAGES, block, quoted, render};
 use crate::conversation::Error;
 use crate::store::time::Stamp;
@@ -69,50 +69,76 @@ pub fn context(mailbox: &Mailbox) -> Result<String, Error> {
     Ok(head(&text, CONTEXT_CHARS).to_string())
 }
 
-/// One of a profile session's: who set it and when, since when it is due, how
-/// often it was put off, and what was found last.
+/// One of a profile session's: whom it is for, who set it and when, since when
+/// it is due, how often it comes or was put off, and what was found last.
 fn entry(item: &InboxMessage) -> String {
     let minute = |at: Stamp| at.utc().iso()[..16].replace('T', " ");
     let mut head = format!(
         "- [{} occurrence={} scope={}]",
         item.id, item.occurrence, item.scope
     );
+    head += match item.audience {
+        Some(Audience::User) => " for the user,",
+        Some(Audience::Agent) => " for an agent,",
+        None => "",
+    };
     head += &format!(" set {} UTC by {}", minute(item.created_at), item.actor);
     if item.due_at.instant() > item.created_at.instant() {
         head += &format!(", due {} UTC", minute(item.due_at));
     }
-    if item.occurrence > 1 {
-        head += &format!(", put off {} times", item.occurrence - 1);
+    match &item.repeat {
+        Some(repeat) => {
+            head += &format!(", {}", repeat.every);
+            if item.missed() > 0 {
+                head += &format!(", {} before it not completed", item.missed());
+            }
+        }
+        None if item.occurrence > 1 => {
+            head += &format!(", put off {} times", item.occurrence - 1);
+        }
+        None => {}
     }
     let found = item.outcome.as_deref().filter(|found| !found.is_empty());
     let found = found.map_or(String::new(), |found| format!("\nLast finding: {found}"));
     format!("{head}:\n{}{found}", item.body)
 }
 
-/// The most a session is told of at once. The rest is counted, so that a
-/// pile of old ones is one notice and not a queue of them.
-const FEW: usize = 3;
+/// What a session that claimed work is told when it starts again: after a
+/// compaction it may have lost the work and the token.
+fn working(items: &[InboxMessage]) -> String {
+    let words = quoted(MESSAGES, "claimed").expect("messages.yaml");
+    let line = |item: &InboxMessage| {
+        let token = item.claim_token.as_deref().unwrap_or_default();
+        let until = item.claim_until.map_or(String::new(), |at| at.utc().z());
+        format!(
+            "{} {}\n",
+            render(&words, &[("token", token), ("until", &until)]),
+            head(&entry(item), CONTEXT_CHARS / 4)
+        )
+    };
+    items.iter().map(line).collect()
+}
 
-/// What a profile session is told of `items` within `CONTEXT_CHARS`: the few
-/// that became due last, each within its share of the room, and how many more
-/// there are.
-pub fn frame(items: &[InboxMessage], session: &str) -> Option<String> {
-    if items.is_empty() {
+/// What a profile session is told within `CONTEXT_CHARS`: the work it claimed,
+/// the few that became due last, each within its share of the room, and how many
+/// more there are.
+pub fn frame(
+    (newest, more): (Vec<&InboxMessage>, usize),
+    mine: &[InboxMessage],
+    session: &str,
+) -> Option<String> {
+    if newest.is_empty() && mine.is_empty() {
         return None;
     }
-    let mut newest: Vec<&InboxMessage> = items.iter().collect();
-    newest.sort_by_key(|item| std::cmp::Reverse(item.due_at.instant()));
-    newest.truncate(FEW);
     let template = block(MESSAGES, "due").expect("messages.yaml carries the due frame");
     let made = |lines: &str| render(&template, &[("session", session), ("items", lines)]);
-    let mut more = String::new();
-    if items.len() > newest.len() {
-        let count = (items.len() - newest.len()).to_string();
+    let mut lines = working(mine);
+    let mut rest = String::new();
+    if more > 0 {
         let words = quoted(MESSAGES, "due_more").expect("messages.yaml");
-        more = render(&words, &[("count", &count)]);
+        rest = render(&words, &[("count", &more.to_string())]);
     }
-    let mut room = CONTEXT_CHARS.saturating_sub(len(&made(&more)));
-    let mut lines = String::new();
+    let mut room = CONTEXT_CHARS.saturating_sub(len(&made(&format!("{lines}{rest}"))));
     for (index, item) in newest.iter().enumerate() {
         let line = entry(item);
         // What a short one leaves goes to those after it.
@@ -124,7 +150,7 @@ pub fn frame(items: &[InboxMessage], session: &str) -> Option<String> {
         room = room.saturating_sub(len(&line) + 1);
         lines += &format!("{line}\n");
     }
-    Some(made((lines + &more).trim_end()).trim_end().to_string())
+    Some(made((lines + &rest).trim_end()).trim_end().to_string())
 }
 
 /// The one message a wake delivers, framed, the body cut to what the

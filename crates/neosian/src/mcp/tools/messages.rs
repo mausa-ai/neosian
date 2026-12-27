@@ -4,10 +4,11 @@ use super::{Outcome, Tool};
 use crate::assets::{MESSAGES, block, mapping};
 use crate::mcp::schema::{Field, Kind, Presence};
 use crate::mcp::server::Server;
-use crate::messaging::dispatch::{self, COMMANDS, DELIVERIES, STATUSES};
+use crate::messaging::dispatch::{self, AUDIENCES, COMMANDS, DELIVERIES, STATUSES};
+use crate::messaging::repeat::EVERY;
 use serde_json::{Map, Value};
 
-const FIELDS: [Field; 21] = [
+const FIELDS: [Field; 26] = [
     Field {
         name: "command",
         kind: Kind::Literal(&COMMANDS),
@@ -64,6 +65,26 @@ const FIELDS: [Field; 21] = [
         presence: Presence::Optional,
     },
     Field {
+        name: "for",
+        kind: Kind::Literal(&AUDIENCES),
+        presence: Presence::Optional,
+    },
+    Field {
+        name: "repeat",
+        kind: Kind::Literal(&EVERY),
+        presence: Presence::Optional,
+    },
+    Field {
+        name: "until",
+        kind: Kind::Str,
+        presence: Presence::Optional,
+    },
+    Field {
+        name: "timezone",
+        kind: Kind::Str,
+        presence: Presence::Optional,
+    },
+    Field {
         name: "about",
         kind: Kind::Str,
         presence: Presence::Optional,
@@ -104,6 +125,11 @@ const FIELDS: [Field; 21] = [
         presence: Presence::Optional,
     },
     Field {
+        name: "failed",
+        kind: Kind::Bool,
+        presence: Presence::Default("false"),
+    },
+    Field {
         name: "status",
         kind: Kind::Literal(&STATUSES),
         presence: Presence::Default("unread"),
@@ -128,5 +154,8 @@ pub fn tool() -> Tool {
 }
 
 fn call(server: &Server, arguments: &Map<String, Value>) -> Outcome {
+    if let Some(sentence) = dispatch::unsaid(arguments) {
+        return crate::memory::dispatch::Outcome::fail(sentence).into();
+    }
     dispatch::dispatch(&server.memory, arguments).into()
 }

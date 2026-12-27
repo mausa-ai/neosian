@@ -101,7 +101,7 @@ enum Command {
     /// Print a recorded conversation as continue_session delivers it.
     Continue(cli_continue::Continue),
     /// Durable messages and reminders across sessions.
-    Messages(messaging::cli::Messages),
+    Messages(Box<messaging::cli::Messages>),
     /// Chats with other people's agents, and between your own.
     Chat(crate::chat::cli::Chat),
     /// Record an agent's session from hooks, or manage held/queued turns.

@@ -6,7 +6,8 @@ use std::io::{self, Write};
 use clap::Args;
 use serde_json::json;
 
-use super::dispatch::{COMMANDS, DELIVERIES, STATUSES, dispatch};
+use super::dispatch::{AUDIENCES, COMMANDS, DELIVERIES, STATUSES, dispatch};
+use super::repeat::EVERY;
 use crate::cli::usage;
 use crate::conversation::Error;
 use crate::memory::cli::render;
@@ -36,6 +37,22 @@ pub struct Messages {
     conversation: Option<String>,
     #[arg(long)]
     due_at: Option<String>,
+    /// Whom a reminder is for: the user, who has to be told, or an agent that
+    /// can do the work alone. Say it with every due time.
+    #[arg(long = "for", value_parser = AUDIENCES)]
+    audience: Option<String>,
+    /// Come back daily, weekly or monthly, at the same time of day.
+    #[arg(long, value_parser = EVERY)]
+    repeat: Option<String>,
+    /// The last day of a repeating reminder, such as 2027-06-30.
+    #[arg(long)]
+    until: Option<String>,
+    /// The timezone of a repeating reminder (default: this machine's).
+    #[arg(long)]
+    timezone: Option<String>,
+    /// With `complete`: the work could not be done, so the user is told why.
+    #[arg(long)]
+    failed: bool,
     #[arg(long)]
     about: Option<String>,
     #[arg(long)]
@@ -121,6 +138,11 @@ pub fn run(args: &Messages, out: &mut impl Write, err: &mut impl Write) -> io::R
         "actionable": args.actionable,
         "due_at": args.due_at,
         "delay_seconds": args.delay_seconds,
+        "for": args.audience,
+        "repeat": args.repeat,
+        "until": args.until,
+        "timezone": args.timezone,
+        "failed": args.failed,
         "about": args.about,
         "about_turn": args.about_turn,
         "context": args.context,

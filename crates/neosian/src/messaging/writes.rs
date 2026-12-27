@@ -8,8 +8,11 @@
 use uuid::Uuid;
 
 use super::mailbox::{Mailbox, Receipt};
+use super::repeat::Repeat;
 use super::transitions::{Move, transition};
-use super::types::{Action, Delivery, InboxMessage, check_target, due_time, encode, message_path};
+use super::types::{
+    Action, Audience, Delivery, InboxMessage, check_target, due_time, encode, message_path,
+};
 use crate::conversation::Error;
 use crate::conversation::ids::parse_conversation_id;
 use crate::store::error::Error as StoreError;
@@ -27,6 +30,8 @@ pub struct Send<'a> {
     pub about: Option<&'a str>,
     pub about_turn: Option<i64>,
     pub context: Option<super::context::Reference>,
+    pub audience: Option<Audience>,
+    pub repeat: Option<Repeat>,
 }
 
 /// What a lifecycle `update` names beside the action.
@@ -94,6 +99,8 @@ impl Mailbox<'_> {
             wake_token: None,
             wake_until: None,
             wake_accepted: false,
+            audience: send.audience,
+            repeat: send.repeat.clone(),
         };
         let path = message_path(&message.id).map_err(Error::Value)?;
         let version = self
