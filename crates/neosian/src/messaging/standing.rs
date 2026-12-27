@@ -135,40 +135,38 @@ impl Standing {
         }
     }
 
-    /// Why a reminder saved now may not start a turn, as the name of a sentence.
-    /// A contact's message could have asked for it, and one that a reminder
-    /// started could go on for ever.
-    pub fn holds_back(&self) -> Option<&'static str> {
-        match self {
-            // No hook of its client told of a turn: nothing is known of it.
-            _ if self.used == 0 => Some("wake_unknown"),
-            _ if self.contact => Some("wake_contact"),
-            _ if self.chain => Some("wake_chain"),
-            _ => None,
+    /// Whether a turn runs on this machine now that is `such`.
+    fn runs(home: &Path, such: impl Fn(&Self) -> bool) -> bool {
+        let since = millis().saturating_sub(LONGEST);
+        let kept = std::fs::read_dir(home.join("reminders/turns")).ok();
+        let texts = kept.into_iter().flatten().flatten();
+        let mut turns = texts.filter_map(|one| {
+            let text = std::fs::read_to_string(one.path()).ok()?;
+            serde_json::from_str::<Self>(&text).ok()
+        });
+        turns.any(|turn| turn.busy && turn.used > since && such(&turn))
+    }
+
+    /// Why what `session` writes into a reminder may come from a contact, as the
+    /// name of a sentence. An agent can name another session than its own, by
+    /// mistake or because it was talked into it: the named one must be in a turn,
+    /// and no other turn may have read a contact's words.
+    pub fn doubt(home: &Path, session: &str) -> Option<&'static str> {
+        let named = Self::of(home, session);
+        match named.busy && !crate::harness::is_child() {
+            _ if named.contact && named.used > 0 => Some("wake_contact"),
+            false => Some("wake_unknown"),
+            true => Self::runs(home, |turn| turn.contact).then_some("wake_elsewhere"),
         }
     }
 
-    /// The same for one that says it comes from `session`. An agent can name
-    /// another session than its own, by mistake or because it was talked into it:
-    /// the named one must be in a turn, and no other turn may be one that is held
-    /// back.
+    /// Why a reminder that it saves now may not start a turn: that too, and one
+    /// that a reminder started could go on for ever.
     pub fn refusal(home: &Path, session: &str) -> Option<&'static str> {
-        let named = Self::of(home, session);
-        let (since, own) = (millis().saturating_sub(LONGEST), named.holds_back());
-        let other = || {
-            let kept = std::fs::read_dir(home.join("reminders/turns")).ok();
-            let texts = kept.into_iter().flatten().flatten();
-            let mut turns = texts.filter_map(|one| {
-                let text = std::fs::read_to_string(one.path()).ok()?;
-                serde_json::from_str::<Self>(&text).ok()
-            });
-            turns.any(|turn| turn.busy && turn.used > since && (turn.contact || turn.chain))
-        };
-        match own {
-            Some(why) => Some(why),
-            None if !named.busy || crate::harness::is_child() => Some("wake_unknown"),
-            None => other().then_some("wake_elsewhere"),
-        }
+        let chain = Self::of(home, session).chain;
+        Self::doubt(home, session)
+            .or_else(|| chain.then_some("wake_chain"))
+            .or_else(|| Self::runs(home, |turn| turn.chain).then_some("wake_elsewhere"))
     }
 }
 
@@ -191,21 +189,25 @@ mod tests {
         let home = scratch.path();
         let chat = "[neosian chat] An agent of \"Ada\" wrote to you.";
         let task = "<task-notification>\n<status>completed</status>";
-        assert_eq!(Standing::of(home, "s").holds_back(), Some("wake_unknown"));
+        assert_eq!(Standing::refusal(home, "s"), Some("wake_unknown"));
         let person = prompt(home, "Please go on");
-        assert!(!person.away && person.holds_back().is_none() && person.mode == "default");
+        assert!(!person.away && person.mode == "default");
+        assert_eq!(Standing::refusal(home, "s"), None);
         // What a contact wrote stays with the session until the person writes.
         assert!(prompt(home, chat).away);
         Standing::heard(home, Some("s"));
-        assert_eq!(prompt(home, task).holds_back(), Some("wake_contact"));
-        assert_eq!(prompt(home, "Thank you").holds_back(), None);
+        prompt(home, task);
+        assert_eq!(Standing::refusal(home, "s"), Some("wake_contact"));
+        prompt(home, "Thank you");
+        assert_eq!(Standing::refusal(home, "s"), None);
         // A background task of a woken turn goes on with it, also after a chat.
         // One that a chat started may be answered, but it wakes nothing either.
         let woken = "The neosian-chat plugin sent a message:\n[neosian reminder — message 1]";
-        assert_eq!(prompt(home, woken).holds_back(), Some("wake_chain"));
+        prompt(home, woken);
+        assert_eq!(Standing::refusal(home, "s"), Some("wake_chain"));
         assert!(prompt(home, task).reminder);
         assert!(!prompt(home, chat).reminder);
-        assert_eq!(Standing::of(home, "s").holds_back(), Some("wake_chain"));
+        assert_eq!(Standing::refusal(home, "s"), Some("wake_chain"));
         assert!(prompt(home, task).reminder);
         assert!(!prompt(home, "Thank you").reminder && !prompt(home, task).reminder);
         // A turn is over with its Stop, and a subagent's calls are not the session's.
@@ -226,9 +228,17 @@ mod tests {
         (other.busy, other.used) = (true, super::millis());
         other.save(home, "t");
         assert_eq!(refusal(), Some("wake_elsewhere"));
+        // A woken turn beside it may have it save nothing that wakes, but what the
+        // session finds out itself comes from no contact.
+        (other.contact, other.chain) = (false, true);
+        other.save(home, "t");
+        assert_eq!(refusal(), Some("wake_elsewhere"));
+        assert_eq!(Standing::doubt(home, "s"), None);
+        other.busy = false;
+        other.save(home, "t");
         // One that did not say its name could have been any session here.
-        assert_eq!(Standing::of(home, "s").holds_back(), None);
+        assert_eq!(refusal(), None);
         std::fs::write(super::unnamed(home), (super::millis() + 1).to_string()).unwrap();
-        assert_eq!(Standing::of(home, "s").holds_back(), Some("wake_contact"));
+        assert_eq!(Standing::refusal(home, "s"), Some("wake_contact"));
     }
 }

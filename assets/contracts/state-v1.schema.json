@@ -1077,6 +1077,9 @@
         "woken_at": {
           "$ref": "#/$defs/Timestamp"
         },
+        "wake_checked": {
+          "type": "boolean"
+        },
         "repeat": {
           "type": "object",
           "additionalProperties": false,

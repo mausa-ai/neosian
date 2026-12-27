@@ -102,6 +102,7 @@ impl Mailbox<'_> {
             audience: send.audience,
             repeat: send.repeat.clone(),
             woken_at: None,
+            wake_checked: self.checked && send.delivery == Delivery::Wake,
         };
         let path = message_path(&message.id).map_err(Error::Value)?;
         let version = self
@@ -156,7 +157,9 @@ impl Mailbox<'_> {
                 outcome: update.outcome,
                 due_at,
             };
-            let changed = transition(item, action, &moved).map_err(Error::Value)?;
+            let mut changed = transition(item, action, &moved).map_err(Error::Value)?;
+            // The next turn it starts would read this outcome as its own finding.
+            changed.wake_checked &= self.checked || changed.outcome == item.outcome;
             if changed == *item {
                 return Ok(receipt);
             }

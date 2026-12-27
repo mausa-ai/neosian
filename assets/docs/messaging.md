@@ -122,8 +122,11 @@ itself keeps these limits, whatever an agent remembers of them:
   reminder, put off or not.
 - No reminder that a contact may have caused. One saved after the session read a
   contact's chat message, and before you wrote again, is shown and starts nothing.
+  One that such a session puts off, with what it found, starts nothing any more.
 - No chain: a reminder saved in a turn that a reminder started, or in a later one
   before you wrote again, is only shown.
+- Only a reminder saved by neosian 3.7.0 or newer. One that an older neosian saved
+  or changed is only shown, because nothing checked where it came from.
 - No chat message from such a turn, to a contact or to your own agents. It can save
   a reminder for you.
 
@@ -133,6 +136,12 @@ a reminder, no new one that wakes can be saved. These limits hold against mistak
 and against what a contact writes. They are no wall around an agent that runs
 commands on your machine without asking: it could change the switch itself, as it
 could change your other settings.
+
+One way neosian does not see yet goes through your memory. An agent that read a
+contact's message may save a note, and that note looks like any other. A session that
+finds it days later may save a reminder for it in good faith, and that one can start
+a turn. If your agents talk to other people's, look at what they save before you turn
+waking on, or look through `neosian messages list` now and then.
 
 The notice says where the reminder is and not what it says. The agent claims it,
 checks whether it is still needed, and completes it or puts it off. If it has not
@@ -256,7 +265,7 @@ The canonical format-1 body is the `Mailbox` definition in
 `assets/contracts/state-v1.schema.json` (source tree and contracts artifact).
 It includes the destination and provenance, due time, occurrence, status,
 read receipt, claim lease and wake reservation, and, where they are used, `for`,
-`repeat` and `woken_at`: a message without them keeps the form it had. A stored
+`repeat`, `woken_at` and `wake_checked`: a message without them keeps the form it had. A stored
 `repeat` is the state at the last change; a reader works out the current date from
 it. The surrounding memory document has its own version; an occurrence is a separate lifecycle fence.
 `make test-contract` exercises all ten CLI operations, stale occurrence

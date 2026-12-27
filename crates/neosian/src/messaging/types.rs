@@ -145,6 +145,10 @@ pub struct InboxMessage {
     /// When one for an agent last started a turn: the person can see what ran
     /// while they were away.
     pub woken_at: Option<Stamp>,
+    /// A neosian that keeps the limits saved it for `wake`, and what was written
+    /// into it since came from no contact. An older one knows no such field: what
+    /// it saves or changes has none, and starts no turn.
+    pub wake_checked: bool,
 }
 
 impl InboxMessage {
@@ -176,6 +180,11 @@ impl InboxMessage {
         self.wake_until = None;
         self.wake_accepted = false;
         self
+    }
+
+    /// Whether it may still start a turn when it is due.
+    pub fn may_wake(&self) -> bool {
+        self.delivery == Delivery::Wake && self.wake_checked && !self.wake_accepted
     }
 
     /// Due and open, and never read or read under a claim that lapsed.
@@ -290,6 +299,9 @@ pub fn to_value(message: &InboxMessage) -> Map<String, Value> {
     if let Some(woken) = message.woken_at {
         value.insert("woken_at".into(), json!(woken.z()));
     }
+    if message.wake_checked {
+        value.insert("wake_checked".into(), json!(true));
+    }
     value
 }
 
@@ -379,6 +391,7 @@ pub fn decode(content: &str) -> Result<InboxMessage, String> {
             })
             .transpose()?,
         woken_at: stamp("woken_at")?,
+        wake_checked: flag("wake_checked")?,
     };
     message_path(&message.id)?;
     check_target(

@@ -15,7 +15,7 @@ use super::delivery::frame;
 use super::mailbox::{Mailbox, Seen};
 use super::shown::pick;
 use super::standing::Standing;
-use super::types::{Audience, Delivery, InboxMessage};
+use super::types::{Audience, InboxMessage};
 use crate::assets::{MESSAGES, quoted, render};
 use crate::chat::turn::{Told, moment};
 use crate::conversation::Error;
@@ -187,7 +187,7 @@ fn read(
             (_, Some(_)) => next?,
             _ => item.due_at,
         };
-        let wake = item.delivery == Delivery::Wake && !item.wake_accepted;
+        let wake = item.may_wake();
         let at = u64::try_from(at.instant() / 1000).unwrap_or(0);
         Some(Coming {
             key: key(item),

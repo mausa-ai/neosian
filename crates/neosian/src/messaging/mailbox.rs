@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::repeat::current;
-use super::types::{Delivery, InboxMessage, PREFIX, decode, encode, message_path};
+use super::types::{InboxMessage, PREFIX, decode, encode, message_path};
 use crate::conversation::Error;
 use crate::conversation::ids::parse_conversation_id;
 use crate::conversation::sessions::{continues, sessions_path};
@@ -77,6 +77,8 @@ pub struct Mailbox<'a> {
     pub(super) reach: Vec<Reach>,
     pub(super) session: Option<String>,
     pub(super) actor: Actor,
+    /// What this caller writes cannot come from a contact: it may start a turn.
+    pub(super) checked: bool,
     clock: Option<Stamp>,
 }
 
@@ -91,6 +93,7 @@ impl<'a> Mailbox<'a> {
             reach,
             session: session.map(str::to_string),
             actor: Actor::parse(DEFAULT_ACTOR).expect("the default actor is grammatical"),
+            checked: false,
             clock: None,
         }
     }
@@ -131,6 +134,11 @@ impl<'a> Mailbox<'a> {
         self
     }
 
+    pub fn checked(mut self, checked: bool) -> Self {
+        self.checked = checked;
+        self
+    }
+
     /// A fixed clock (the tests'); the wall clock otherwise, read per call.
     #[cfg(test)]
     pub fn at(mut self, now: Stamp) -> Self {
@@ -149,6 +157,7 @@ impl<'a> Mailbox<'a> {
             reach: self.reach.clone(),
             session: session.map(str::to_string),
             actor: self.actor.clone(),
+            checked: self.checked,
             clock: self.clock,
         }
     }
@@ -341,8 +350,7 @@ impl<'a> Mailbox<'a> {
         for receipt in self.all(scope)? {
             let item = &receipt.message;
             if wake_only
-                && (item.delivery != Delivery::Wake
-                    || item.wake_accepted
+                && (!item.may_wake()
                     || !item.unread(now)
                     || item.claimed(now)
                     || item

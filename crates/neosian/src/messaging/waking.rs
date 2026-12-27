@@ -171,7 +171,7 @@ impl Watch {
         let waiting = mailbox.list(None, ListStatus::Unread, LIST_LIMIT, true, true)?;
         let fits = |one: &Receipt| {
             let item = &one.message;
-            item.audience == Some(Audience::Agent) && !item.wake_accepted
+            item.audience == Some(Audience::Agent) && item.may_wake()
         };
         let waiting: Vec<Receipt> = waiting.into_iter().filter(fits).collect();
         self.seen

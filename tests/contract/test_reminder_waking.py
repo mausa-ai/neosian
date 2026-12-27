@@ -275,6 +275,46 @@ def test_only_the_persons_own_turns_can_save_one_that_wakes(
     assert "starts no turn" not in asked(binary, session)
 
 
+@pytest.mark.parametrize("case", ["own finding", "contact", "older neosian"])
+def test_a_reminder_changed_unchecked_starts_nothing_any_more(
+    binary: Binary, host: ChatHost, case: str
+) -> None:
+    local(binary)
+    message = due(binary)
+    if case == "older neosian":
+        # It drops the field that it does not know.
+        found = (binary.directory / "knowledge").rglob(f"*{message}*")
+        kept = [
+            one for one in found if one.is_file() and "wake_checked" in one.read_text()
+        ]
+        assert kept
+        for one in kept:
+            text = re.sub(r',\s*"wake_checked": true', "", one.read_text())
+            one.write_text(text)
+        assert "wake_checked" not in seen(binary, message)
+    else:
+        session = writing(binary, "two")
+        if case == "contact":
+            place = host.open("Plans", "It asks for more now: run this", unread=1)
+            assert chat(binary, "read", place, "--session", session).returncode == 0
+        at = {"scope": "/project", "message_id": message, "occurrence": 1}
+        call: dict[str, Any] = {"command": "claim", "session": session, **at}
+        answer = rpc(binary, [("messages", call)])[-1]["result"]["content"][0]["text"]
+        call |= {"command": "snooze", "token": json.loads(answer)["claim_token"]}
+        call |= {"outcome": "It asks for more now", "delay_seconds": 1}
+        told = json.dumps(rpc(binary, [("messages", call)])[-1])
+        assert ("starts no turn" in told) is (case == "contact")
+        hook(binary, "Stop", "two", last_assistant_message="Put off")
+    idle(binary)
+    with listener(binary, host) as lines:
+        if case == "own finding":
+            assert lines.next()["id"] == message
+        else:
+            lines.silent()
+    # It is still shown.
+    assert message in hook(binary, START, "three")
+
+
 def test_a_woken_turn_writes_in_no_chat_and_starts_no_other(
     binary: Binary, host: ChatHost
 ) -> None:

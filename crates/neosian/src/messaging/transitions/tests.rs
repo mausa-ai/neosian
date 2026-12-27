@@ -37,6 +37,7 @@ fn item(actionable: bool, delivery: Delivery) -> InboxMessage {
         audience: None,
         repeat: None,
         woken_at: None,
+        wake_checked: false,
     }
 }
 

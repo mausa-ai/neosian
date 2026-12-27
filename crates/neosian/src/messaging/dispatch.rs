@@ -80,8 +80,13 @@ fn perform(memory: &Memory, arguments: &Map<String, Value>, command: &str) -> Ou
         memory.store.as_ref(),
         &memory.mounts,
         text(arguments, "session"),
-    )
-    .with_actor(memory.actor.clone());
+    );
+    let doubt = match command {
+        "send" | "snooze" | "complete" => doubt(memory, mailbox.session()),
+        _ => None,
+    };
+    let checked = doubt.is_none() && memory.store.profile().is_some();
+    let mailbox = mailbox.with_actor(memory.actor.clone()).checked(checked);
     let scope = text(arguments, "scope");
     let selected = scope.map(|scope| {
         memory
@@ -200,8 +205,8 @@ fn perform(memory: &Memory, arguments: &Map<String, Value>, command: &str) -> Ou
         Ok(receipt) => receipt,
         Err(error) => return refused(error),
     };
+    let item = &receipt.message;
     if action == Action::Complete && failed {
-        let item = &receipt.message;
         let body = crate::assets::render(
             &say("failed"),
             &[
@@ -227,7 +232,11 @@ fn perform(memory: &Memory, arguments: &Map<String, Value>, command: &str) -> Ou
             return refused(error);
         }
     }
-    Outcome::ok(dumps(&receipt_json(&receipt)))
+    let mut outcome = Outcome::ok(dumps(&receipt_json(&receipt)));
+    if item.delivery == Delivery::Wake && item.status == "open" {
+        outcome.reminder = doubt;
+    }
+    outcome
 }
 
 fn say(key: &str) -> String {
@@ -278,6 +287,13 @@ fn held_back(memory: &Memory, session: Option<&str>, delivery: Delivery) -> Opti
     }
     let home = super::glance::home()?;
     Standing::refusal(&home, session.unwrap_or_default()).map(say)
+}
+
+/// Why what this session writes may come from a contact: a reminder that takes it
+/// in starts no turn any more.
+fn doubt(memory: &Memory, session: Option<&str>) -> Option<String> {
+    let home = super::glance::home().filter(|_| memory.store.profile().is_some())?;
+    Standing::doubt(&home, session.unwrap_or_default()).map(say)
 }
 
 /// The sentence for a sender on a machine where nothing starts a turn.
