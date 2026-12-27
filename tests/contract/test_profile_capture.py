@@ -269,11 +269,15 @@ def test_explicit_shared_capture_filters_the_http_payload(binary: Binary) -> Non
         assert "SCRUBME" not in json.dumps(turn)
         assert turn["messages"][0]["content"] == "shared removed"
         assert "native-session" in turn["actor"]
-        document = server.post(
-            "memory/read",
-            scope="workspace:portable",
-            path="sessions/" + done["conversation_id"],
-        )["document"]
+        # The lander writes the sessions document after the turn.
+        document = until(
+            lambda: server.post(
+                "memory/read",
+                scope="workspace:portable",
+                path="sessions/" + done["conversation_id"],
+            )["document"],
+            "the sessions document",
+        )
         assert "SCRUBME" not in json.dumps(document)
         policy_id = hashlib.sha256(
             json.dumps(definition, ensure_ascii=False, separators=(",", ":")).encode()
