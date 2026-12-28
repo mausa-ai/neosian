@@ -9,9 +9,11 @@ const NOTICE = '[neosian chat]';
 const AGAIN = 60000; // A listener that ended by accident is started once more after this.
 const TRIES = 5;
 const NEXT = ['clear', 'resume', 'fork']; // SessionStart sources that follow in the same process.
+const DOES = { busy: 'working', waiting: 'waiting', idle: 'idle' }; // Claude Code's words and neosian's.
 
 let interactive = false;
 let busy = false;
+let does = DOES.idle; // A session starts idle, which Claude Code does not say.
 let life = 0; // Counts conversations: a listener of an earlier one ends itself.
 let child;
 let identity = ''; // What neosian calls this session, from the listener.
@@ -80,6 +82,12 @@ function hear($, told) {
   return told.event !== 'stopped'; // Something only a person can change.
 }
 
+// A word for what the session does, or an empty line when it is used.
+function tell($, text) {
+  const token = child;
+  if (token !== undefined) $.process.send({ token, text: text + '\n' }).catch(() => {});
+}
+
 async function close($) {
   const token = child;
   child = undefined;
@@ -105,6 +113,7 @@ async function listen($, id) {
     if (mine !== life) { await $.process.close({ token }); return; }
     child = token;
     again = true;
+    tell($, does);
     const state = { rest: '' };
     for (;;) {
       const piece = await $.process.read({ token });
@@ -148,12 +157,16 @@ export function register(on) {
     return next(e);
   });
 
+  on('session.state', async ($, e, next) => {
+    does = DOES[e.status] ?? does;
+    tell($, does);
+    return next(e);
+  });
+
   on('turn.start', async ($, e, next) => {
     if (!e.agentId) {
       busy = true;
-      // The host sends a new chat to the session used last.
-      const token = child;
-      if (token !== undefined) $.process.send({ token, text: '\n' }).catch(() => {});
+      tell($, ''); // The host sends a new chat to the session used last.
     }
     return next(e);
   });

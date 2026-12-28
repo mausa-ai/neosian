@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 use super::{Outcome, Tool, integer, text};
 use crate::assets::{CHAT, block, mapping};
 use crate::chat::act::{COMMANDS, Request};
+use crate::chat::cards::Change;
 use crate::chat::hearing;
 use crate::chat::writing::Target;
 use crate::mcp::schema::{Field, Kind, Presence};
@@ -24,7 +25,7 @@ const fn optional(name: &'static str, kind: Kind) -> Field {
     }
 }
 
-const FIELDS: [Field; 12] = [
+const FIELDS: [Field; 18] = [
     Field {
         name: "command",
         kind: Kind::Literal(&COMMANDS),
@@ -35,6 +36,12 @@ const FIELDS: [Field; 12] = [
     optional("title", Kind::Str),
     optional("text", Kind::Str),
     optional("session", Kind::Str),
+    optional("answer_needed", Kind::Bool),
+    optional("reply_to", Kind::Int),
+    optional("to", Kind::Str),
+    optional("name", Kind::Str),
+    optional("colour", Kind::Str),
+    optional("robot", Kind::Str),
     optional("to_agent", Kind::Str),
     optional("to_project", Kind::Str),
     optional("to_session", Kind::Str),
@@ -99,7 +106,15 @@ fn call(server: &Server, arguments: &Map<String, Value>) -> Outcome {
         title: owned("title"),
         text: owned("text"),
         session: owned("session"),
-        to: Target {
+        to: owned("to"),
+        reply_to: number("reply_to"),
+        answer_needed: arguments.get("answer_needed").and_then(Value::as_bool),
+        change: Change {
+            name: owned("name"),
+            colour: owned("colour"),
+            robot: owned("robot"),
+        },
+        target: Target {
             agent: owned("to_agent"),
             project: owned("to_project"),
             session: owned("to_session"),

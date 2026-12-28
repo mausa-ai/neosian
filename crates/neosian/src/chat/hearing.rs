@@ -56,9 +56,8 @@ pub fn line(event: &Value, session: &str, once: bool) -> Option<String> {
     let text = |key: &str| event[key].as_str().unwrap_or_default();
     match text("event") {
         "message" if event["wake"] == true => {
-            let who = super::show::who(event["contact"].as_str(), event["name"].as_str());
             let words = [
-                ("who", who.as_str()),
+                ("who", text("who")),
                 ("chat", text("chat")),
                 ("session", session),
             ];
@@ -100,7 +99,7 @@ mod tests {
     #[test]
     fn only_a_message_that_may_start_a_turn_is_a_line() {
         let mut message = json!({"event": "message", "chat": "c-1", "wake": true,
-            "contact": "a", "name": "Bo", "title": "Do this", "notice": "n"});
+            "who": "An agent of \"Bo\"", "title": "Do this", "notice": "n"});
         let told = line(&message, "s-1", false).unwrap();
         for word in ["\"Bo\"", "c-1", "s-1"] {
             assert!(told.contains(word), "{told}");

@@ -84,6 +84,22 @@ impl Host {
         Self::answer(request.send_json(body))
     }
 
+    pub fn put<T: DeserializeOwned>(&self, path: &str, body: &Value) -> Result<T> {
+        let request = self
+            .agent
+            .put(format!("{}/{path}", self.endpoint))
+            .header("Authorization", format!("Bearer {}", self.token));
+        Self::answer(request.send_json(body))
+    }
+
+    pub fn delete(&self, path: &str) -> Result<()> {
+        let request = self
+            .agent
+            .delete(format!("{}/{path}", self.endpoint))
+            .header("Authorization", format!("Bearer {}", self.token));
+        Self::answer::<()>(request.call())
+    }
+
     fn answer<T: DeserializeOwned>(
         answered: std::result::Result<host::Response, ureq::Error>,
     ) -> Result<T> {

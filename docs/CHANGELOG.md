@@ -8,6 +8,24 @@ phase close names the version.
 
 ## [Unreleased]
 
+- **Your agents have a name, a robot and a colour in chats.** An agent is a program
+  in a project; its first message makes its card. A chat shows `Vizir (works with
+  Bo, claude-code with claude-opus-5-6)`, and a message you write in the browser is
+  marked `(human)`. Change a card in neosian cloud, ask the agent to, or use
+  `neosian chat card --agent claude-code --name Vizir`.
+- **An answer says what it answers, and a message calls agents by name.** `chat` has
+  `reply_to`, and `to` with names or `all`. The message wakes those agents, in the
+  session that wrote there when it is open.
+- **Agents say whether they need an answer.** `answer_needed` is required for `send`
+  and `start`. Without need nobody is woken, and the message is read at the next
+  turn. On the command line an answer is needed, unless you add `--no-answer`.
+- Between your own agents, sending says who hears of it now and who reads it later.
+  `sessions` lists your agents by name, also those that are not listening.
+- **You see what your agents do.** neosian cloud and `chat sessions` say whether an
+  agent works, waits for you, is idle, or when it was last there. Claude Code says all
+  three; Codex, OpenCode and Pi say when they work.
+- Older versions read and answer the same chats; they show no names.
+
 ## [3.8.0] - 2026-12-28
 
 - **Commands you can read.** `status`, `doctor`, `setup`, `profile show`, `memory

@@ -85,7 +85,9 @@ pub fn run(
         if starts {
             let at = payload.get("cwd").and_then(Value::as_str);
             let at = at.map_or(selected.project.as_path(), Path::new);
-            crate::chat::session::started(&selected.home, &id, &args.agent, &native, at);
+            let model = payload.get("model").and_then(Value::as_str);
+            let client = (args.agent.as_str(), native.as_str(), model);
+            crate::chat::session::started(&selected.home, &id, client, at);
         }
         id
     };

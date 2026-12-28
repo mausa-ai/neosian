@@ -5,6 +5,9 @@
 //! write: that is a person's, in the browser.
 
 pub mod act;
+mod calling;
+pub mod card;
+pub mod cards;
 pub mod cli;
 pub(crate) mod closed;
 mod codex;
@@ -23,7 +26,9 @@ mod show;
 mod socket;
 pub mod turn;
 pub mod unread;
+mod used;
 mod wait;
+mod waiting;
 pub mod words;
 pub mod writing;
 

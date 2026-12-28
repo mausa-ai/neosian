@@ -4,6 +4,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use super::cards::Place;
 use super::closed::{self, Known};
 
 /// How long a listener waits for its session's start hook to name it. Both
@@ -19,6 +20,9 @@ pub struct Me {
     pub project: Option<String>,
     /// The session answers should come back to.
     pub session: Option<String>,
+    /// The ID of its card, and the model its client reported.
+    pub card: Option<String>,
+    pub model: Option<String>,
 }
 
 /// A session, agent or project name as the host stores one. What does not
@@ -43,7 +47,23 @@ impl Me {
             agent: agent.map(str::to_owned),
             project: directory.as_deref().and_then(project),
             session: session.filter(|name| !name.is_empty()).map(str::to_owned),
+            ..Self::default()
         }
+    }
+
+    /// Where this agent works; none for a person, who names no agent.
+    pub fn place(&self) -> Option<Place> {
+        let named = |wanted: &str| self.known().find(|(key, _)| *key == wanted);
+        Some(Place {
+            program: named("agent")?.1.into(),
+            project: named("project").map(|(_, name)| name.into()),
+        })
+    }
+
+    /// The same reader with its card as this machine last saw it.
+    pub fn noted(mut self, home: &Path) -> Self {
+        self.card = super::cards::noted(home, self.place().as_ref());
+        self
     }
 
     /// The names the host can use, by the names it gives them.
@@ -56,6 +76,7 @@ impl Me {
                 "session",
                 self.session.as_deref().filter(|name| is_name(name)),
             ),
+            ("card", self.card.as_deref()),
         ]
         .into_iter()
         .filter_map(|(key, name)| Some((key, name?)))
@@ -74,7 +95,12 @@ impl Me {
 
 /// A session started, and its context banner calls it `id`. Kept where this
 /// machine may read chats, so that its listener goes by the same name.
-pub fn started(home: &Path, id: &str, agent: &str, native: &str, directory: &Path) {
+pub fn started(
+    home: &Path,
+    id: &str,
+    (agent, native, model): (&str, &str, Option<&str>),
+    directory: &Path,
+) {
     if native.is_empty() || crate::harness::is_child() || !super::machine::opened(home) {
         return;
     }
@@ -82,6 +108,7 @@ pub fn started(home: &Path, id: &str, agent: &str, native: &str, directory: &Pat
         agent: agent.into(),
         native: native.into(),
         directory: directory.into(),
+        model: model.and_then(super::card::model),
     };
     closed::remember(home, id, &known);
 }
@@ -158,8 +185,8 @@ mod tests {
     fn only_names_the_host_can_store_are_sent_to_it() {
         let me = |agent: &str, session: &str| Me {
             agent: Some(agent.into()),
-            project: None,
             session: Some(session.into()),
+            ..Me::default()
         };
         assert_eq!(
             me("codex", "w-1_a.b:c").asking("chats?limit=2"),

@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::envelope::Tags;
 use super::host::Result;
 use super::service::{Chat, Chats, Message, StoredMessage};
 use crate::store::time::Stamp;
@@ -34,6 +35,9 @@ pub struct Reading {
     pub next_after: Option<u64>,
     /// Read again before this message for what came earlier.
     pub earlier_before: Option<u64>,
+    /// The reader's own card.
+    #[serde(skip)]
+    pub me: Option<String>,
 }
 
 pub struct Window {
@@ -65,12 +69,14 @@ fn refuse_repeats(messages: &mut [Message]) {
 impl Message {
     fn refuse(&mut self) {
         (self.id, self.from, self.text, self.agent) = (None, None, None, None);
-        (self.verified, self.title) = (false, false);
+        (self.card, self.project, self.reply_to) = (None, None, None);
+        (self.verified, self.title, self.human) = (false, false, false);
+        self.tags = Tags::default();
     }
 }
 
 impl Chats {
-    fn page(&self, chat: &Chat, window: &Window) -> Result<(Vec<Message>, bool)> {
+    pub(super) fn page(&self, chat: &Chat, window: &Window) -> Result<(Vec<Message>, bool)> {
         let mut path = format!("chats/{}/messages?limit={}", chat.id, window.limit);
         if let Some(after) = window.after {
             path.push_str(&format!("&after={after}"));
@@ -83,6 +89,14 @@ impl Chats {
         let open = |one| self.opened(&chat.id, contact, one).0;
         let mut messages: Vec<Message> = page.messages.iter().map(open).collect();
         refuse_repeats(&mut messages);
+        let numbers: BTreeMap<String, u64> = messages
+            .iter()
+            .filter_map(|one| Some((one.id.clone()?, one.seq)))
+            .collect();
+        for message in &mut messages {
+            let answered = message.reply_to.as_ref();
+            message.answers = answered.and_then(|id| numbers.get(id)).copied();
+        }
         Ok((messages, page.more))
     }
 
@@ -124,6 +138,7 @@ impl Chats {
             chat,
             messages,
             next_after: next,
+            me: self.me.card.clone(),
         })
     }
 
@@ -151,7 +166,7 @@ impl Chats {
 
 #[cfg(test)]
 mod tests {
-    use super::{Message, refuse_repeats};
+    use super::{Message, Tags, refuse_repeats};
 
     fn message(id: &str, from: &str, at: &str) -> Message {
         Message {
@@ -164,6 +179,12 @@ mod tests {
             title: false,
             text: Some("words".into()),
             agent: None,
+            card: None,
+            project: None,
+            human: false,
+            reply_to: None,
+            answers: None,
+            tags: Tags::default(),
         }
     }
 

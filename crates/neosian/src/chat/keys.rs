@@ -120,6 +120,28 @@ impl Keyring {
         hpke_open(&derive(self.seed(generation)?, "encrypt"), info, sealed)
     }
 
+    /// Encrypt something for this person alone, for [`Keyring::open_own`].
+    pub fn seal_own(&self, label: &str, ids: &[&str], value: &Value) -> String {
+        let mut parts = vec![self.account.as_bytes()];
+        parts.extend(ids.iter().map(|id| id.as_bytes()));
+        let seed = self.seeds.last().expect("a keyring holds a seed");
+        let plain = value.to_string();
+        crypto::seal_blob(
+            &derive(seed, "self"),
+            &labelled(label, &parts),
+            plain.as_bytes(),
+        )
+    }
+
+    /// Bytes that every machine of this person gets for the same names, and
+    /// that say nothing to anyone else.
+    pub fn own_seed(&self, label: &str, names: &[&str]) -> Key {
+        let mut parts = vec![derive(&self.seeds[0], "self").to_vec()];
+        parts.extend(names.iter().map(|name| name.as_bytes().to_vec()));
+        let parts: Vec<&[u8]> = parts.iter().map(Vec::as_slice).collect();
+        crypto::sha256(&labelled(label, &parts))
+    }
+
     /// Something the person's own browser encrypted for them alone. An older
     /// seed may be the one that opens it.
     pub fn open_own(&self, label: &str, ids: &[&str], blob: &str) -> Result<Value> {

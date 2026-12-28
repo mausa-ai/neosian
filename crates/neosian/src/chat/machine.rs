@@ -81,6 +81,7 @@ fn stored(home: &Path, state: &State) -> Result<Option<(Stored, Holder)>> {
 
 /// Forget the key: at logout, or when another account signs in.
 pub fn forget(home: &Path) -> crate::login::Done {
+    super::cards::forget(home);
     local::remove(home, FILE)
 }
 

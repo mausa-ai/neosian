@@ -10,12 +10,12 @@ use clap::{Args, Subcommand};
 use serde_json::json;
 
 use super::act::Request;
-use super::closed::Known;
+use super::cards::Change;
 use super::host::Fail;
 use super::machine::{self, Standing};
 use super::service::with;
 use super::session::Me;
-use super::wait::{Wait, here, lines};
+use super::waiting::{Waiting, resume, wait};
 use super::words::{fill, say};
 use super::writing::Target;
 
@@ -45,6 +45,12 @@ struct Writing {
     /// The session answers should come back to.
     #[arg(long)]
     session: Option<String>,
+    /// Whom it is for: names of agents separated by commas, or all.
+    #[arg(long)]
+    to: Option<String>,
+    /// Wake nobody: it is read at their next turn.
+    #[arg(long)]
+    no_answer: bool,
     /// Among your own agents: the agent to reach.
     #[arg(long)]
     to_agent: Option<String>,
@@ -103,6 +109,9 @@ enum Command {
         chat: String,
         #[arg(allow_hyphen_values = true)]
         text: Option<String>,
+        /// The number of the message it answers.
+        #[arg(long)]
+        reply_to: Option<u64>,
         #[command(flatten)]
         writing: Writing,
         #[command(flatten)]
@@ -130,8 +139,24 @@ enum Command {
         #[command(flatten)]
         shared: Shared,
     },
-    /// List your sessions that are listening for messages now.
+    /// List your agents and which of their sessions are listening now.
     Sessions(Shared),
+    /// Show the name and robot an agent has in chats, or change them.
+    Card {
+        /// The agent, such as claude-code, in this directory's project.
+        #[arg(long)]
+        agent: String,
+        #[arg(long)]
+        name: Option<String>,
+        /// The HEX colour of its name.
+        #[arg(long)]
+        colour: Option<String>,
+        /// What changes on its robot, such as "hat=fez, eyes=eva".
+        #[arg(long)]
+        robot: Option<String>,
+        #[command(flatten)]
+        shared: Shared,
+    },
     /// Listen for messages and print one JSON line for each.
     Wait(Waiting),
     /// What setup adds to an agent's own hooks: listen for the session whose
@@ -147,37 +172,6 @@ enum Command {
     /// directory, for the sessions you start with claude --plugin-dir. Run it
     /// again after an update.
     Plugin { directory: std::path::PathBuf },
-}
-
-#[derive(Args)]
-struct Waiting {
-    /// The client's own ID of the session that listens (default: a new one).
-    #[arg(long)]
-    session: Option<String>,
-    /// The agent that listens, such as claude-code.
-    #[arg(long, default_value = "terminal")]
-    agent: String,
-    /// The project it works on (default: this directory's name).
-    #[arg(long)]
-    project: Option<String>,
-    /// Print each message's text too, and mark it read.
-    #[arg(long)]
-    text: bool,
-    /// End after the first message.
-    #[arg(long)]
-    once: bool,
-    /// For an agent that runs this as a background command whose output starts a
-    /// turn: print one line of words for each message that may start one, and
-    /// nothing else; end with the agent.
-    #[arg(long, conflicts_with_all = ["text", "attached"])]
-    notices: bool,
-    /// End after this many seconds.
-    #[arg(long, value_name = "SECONDS")]
-    timeout: Option<u64>,
-    /// Follow standard input: a line says the session was used, and its end
-    /// ends the wait.
-    #[arg(long)]
-    attached: bool,
 }
 
 /// The text to send: the argument, or what is piped in.
@@ -207,7 +201,9 @@ pub fn run(args: &Chat, out: &mut impl Write, err: &mut impl Write) -> io::Resul
     };
     let writing = |request: &mut Request, writing: &Writing| {
         request.session = writing.session.clone();
-        request.to = Target {
+        request.to = writing.to.clone();
+        request.answer_needed = Some(!writing.no_answer);
+        request.target = Target {
             agent: writing.to_agent.clone(),
             project: writing.to_project.clone(),
             session: writing.to_session.clone(),
@@ -267,10 +263,12 @@ pub fn run(args: &Chat, out: &mut impl Write, err: &mut impl Write) -> io::Resul
         Command::Send {
             chat,
             text: said,
+            reply_to,
             writing: by,
             shared,
         } => {
             request.command = "send".into();
+            request.reply_to = *reply_to;
             (request.chat, request.text) = (Some(chat.clone()), text(said)?);
             agent = writing(&mut request, by);
             shared
@@ -286,6 +284,22 @@ pub fn run(args: &Chat, out: &mut impl Write, err: &mut impl Write) -> io::Resul
             (request.title, request.contact) = (Some(title.clone()), contact.clone());
             request.text = text(said)?;
             agent = writing(&mut request, by);
+            shared
+        }
+        Command::Card {
+            agent: by,
+            name,
+            colour,
+            robot,
+            shared,
+        } => {
+            request.command = "card".into();
+            agent = Some(by.clone());
+            request.change = Change {
+                name: name.clone(),
+                colour: colour.clone(),
+                robot: robot.clone(),
+            };
             shared
         }
         Command::Rename {
@@ -403,54 +417,4 @@ fn status(home: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -
         writeln!(out, "{}", fill(key, &[("count", &count.to_string())]))?;
     }
     Ok(0)
-}
-
-fn wait(home: &Path, args: &Waiting, out: &mut impl Write) -> io::Result<u8> {
-    let directory = std::env::current_dir()?;
-    let native = args
-        .session
-        .clone()
-        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let (session, project) = here(home, (&args.agent, &native), &directory, args.attached);
-    Wait {
-        home,
-        session: &session,
-        agent: &args.agent,
-        project: args.project.clone().or(project),
-        text: args.text,
-        once: args.once,
-        notices: args.notices,
-        used: args.attached.then(lines),
-        known: args.attached.then(|| Known {
-            agent: args.agent.clone(),
-            native: native.clone(),
-            directory: directory.clone(),
-        }),
-        closed: false,
-        timeout: args.timeout.map(Duration::from_secs),
-        hand: None,
-    }
-    .run(out)
-}
-
-/// One listener for a machine, by a name a second one would take from it.
-fn resume(home: &Path, out: &mut impl Write) -> io::Result<u8> {
-    let device = crate::login::local::state(home).ok().flatten();
-    let device = device.and_then(|state| state.device).map(|one| one.id);
-    let session = format!("closed-{}", device.as_deref().unwrap_or("sessions"));
-    Wait {
-        home,
-        session: &session,
-        agent: "claude-code",
-        project: None,
-        text: false,
-        once: false,
-        notices: false,
-        used: None,
-        known: None,
-        closed: true,
-        timeout: None,
-        hand: None,
-    }
-    .run(out)
 }

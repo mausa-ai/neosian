@@ -122,10 +122,20 @@ class Person:
             "name": other.name,
             "bundles": [other.bundle(generation)],
         }
+        return self.seal_own("card", other.account, plain)
+
+    def seal_own(self, label: str, name: str, plain: dict[str, Any]) -> str:
         nonce = os.urandom(12)
         key = AESGCM(derive(self.seeds[-1], "self"))
-        aad = labelled("card", self.account, other.account)
+        aad = labelled(label, self.account, name)
         return b64(nonce + key.encrypt(nonce, compact(plain), aad))
+
+    def open_own(self, label: str, name: str, blob: str) -> dict[str, Any]:
+        sealed = unb64(blob)
+        key = AESGCM(derive(self.seeds[-1], "self"))
+        aad = labelled(label, self.account, name)
+        found: dict[str, Any] = json.loads(key.decrypt(sealed[:12], sealed[12:], aad))
+        return found
 
     def write(
         self,
@@ -135,6 +145,7 @@ class Person:
         kind: str = "message",
         agent: str | None = None,
         sent_at: str = "2026-12-25T18:04:05.123Z",
+        **about: Any,
     ) -> dict[str, Any]:
         content = os.urandom(32)
         envelope: dict[str, Any] = {
@@ -158,7 +169,7 @@ class Person:
                     "key": seal(bundle["encrypt"], info, content),
                 }
             )
-        plain = {"v": 1, "text": text, "reply_to": None, "agent": agent}
+        plain = {"v": 1, "text": text, "reply_to": None, "agent": agent, **about}
         body = AESGCM(content).encrypt(bytes(12), compact(plain), head)
         envelope["body"] = b64(body)
         signature = self.signer(self.generation).sign(signed(envelope))

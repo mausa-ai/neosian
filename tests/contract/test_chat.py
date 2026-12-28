@@ -302,7 +302,7 @@ def test_what_is_sent_opens_for_the_other_person_alone(
     opened = host.bo.read(host.ada, first)
     assert (opened["text"], opened["agent"]) == (secret, "codex")
     sent = answered(binary, "send", place, stdin="From a pipe\n")
-    assert sent == {"chat": place, "seq": 3}
+    assert sent == {"chat": place, "seq": 3, "heard": []}
     assert host.bo.read(host.ada, kept["messages"][2])["text"] == "From a pipe"
     assert answered(binary, "rename", place, "New\nname")["seq"] == 4
     assert host.bo.read(host.ada, kept["messages"][3])["text"] == "New name"
@@ -380,11 +380,28 @@ def test_the_tool_reads_and_writes_for_its_agent(
     tools, said = tool(
         binary,
         {"command": "read", "chat": place, "session": "s-1"},
-        {"command": "send", "chat": place, "text": "Yes", "session": "s-1"},
+        {
+            "command": "send",
+            "chat": place,
+            "text": "Yes",
+            "session": "s-1",
+            "answer_needed": True,
+        },
         {"command": "contacts"},
-        {"command": "send", "chat": "../machine", "text": "Yes"},
+        {
+            "command": "send",
+            "chat": "../machine",
+            "text": "Yes",
+            "answer_needed": True,
+        },
         {"command": "send", "chat": place},
-        {"command": "start", "contact": "Eve", "title": "x", "text": "y"},
+        {
+            "command": "start",
+            "contact": "Eve",
+            "title": "x",
+            "text": "y",
+            "answer_needed": False,
+        },
         {"command": "list", "limit": 0},
         {"command": "block"},
     )

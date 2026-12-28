@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use super::host::Result;
 use super::machine;
-use super::service::{Chat, Chats, within};
+use super::service::{Chat, Chats, Message, within};
 use super::session::{Me, project};
 use super::show;
 use crate::record::payload::{PROMPT_EVENT, Payload, TOOL_EVENT};
@@ -63,6 +63,9 @@ pub(super) struct Row {
     last_at: String,
     pub(super) unread: u64,
     first_unread: Option<u64>,
+    /// One of them calls this agent by its card.
+    #[serde(default)]
+    called: bool,
 }
 
 impl Row {
@@ -204,30 +207,32 @@ fn old(row: &Row, now: u64, seconds: u64) -> bool {
     })
 }
 
-/// The rows this session should hear of. A message is for one session: one in
-/// a chat this session is not in goes to a listening one first, and between
+/// The rows this session should hear of: what calls its agent by name, and
+/// what is new in its own chats. Of the rest a message is for one session: one
+/// in a chat this session is not in goes to a listening one first, and between
 /// the person's own agents only what is addressed here is news here.
 fn news(home: &Path, me: &Me, kept: &Kept, rows: Vec<Row>, now: u64) -> Result<Vec<Row>> {
     let seen = |row: &Row| kept.chats.get(&row.id).cloned().unwrap_or_default();
+    let here = |row: &Row| row.called || seen(row).mine;
     let mut rows: Vec<Row> = rows
         .into_iter()
         .filter(|row| row.unread > 0 && row.mark() > seen(row).told)
-        .filter(|row| seen(row).mine || row.contact_id.is_none() || old(row, now, OTHERS))
+        .filter(|row| here(row) || row.contact_id.is_none() || old(row, now, OTHERS))
         .collect();
-    let theirs = |row: &Row| row.contact_id.is_some() && !seen(row).mine;
+    let theirs = |row: &Row| row.contact_id.is_some() && !here(row);
     if rows.iter().any(theirs) && listening(home, me)? {
         rows.retain(|row| !theirs(row) || old(row, now, LISTENED));
     }
     if rows
         .iter()
-        .any(|row| row.contact_id.is_none() && !seen(row).mine)
+        .any(|row| row.contact_id.is_none() && !here(row))
     {
         // Without a name, only what is addressed to nobody counts as unread.
         let open = listed(home, &Me::default())?;
         rows.retain(|row| {
             let others = open.iter().find(|one| one.id == row.id);
             row.contact_id.is_some()
-                || seen(row).mine
+                || here(row)
                 || others.is_none_or(|one| one.unread < row.unread)
         });
     }
@@ -236,7 +241,7 @@ fn news(home: &Path, me: &Me, kept: &Kept, rows: Vec<Row>, now: u64) -> Result<V
 
 /// What can be told of a row: nothing of one whose title or message does not
 /// hold, or that a contact wrote whom the person has paused.
-fn checked(chats: &Chats, row: &Row) -> Result<Option<Chat>> {
+fn checked(chats: &Chats, row: &Row) -> Result<Option<(Chat, Message)>> {
     let chat = chats.chat(&row.id)?;
     let contact = chat.contact.as_deref();
     let active = contact.is_none_or(|id| chats.person(id).is_some_and(|one| one.state == "active"));
@@ -244,8 +249,9 @@ fn checked(chats: &Chats, row: &Row) -> Result<Option<Chat>> {
         return Ok(None);
     };
     let message = chats.message(&chat, first)?;
-    let holds = message.is_some_and(|one| one.verified && one.from.is_some() == contact.is_some());
-    Ok(holds.then_some(chat))
+    let theirs = contact.is_some();
+    let message = message.filter(|one| one.verified && one.from.is_some() == theirs);
+    Ok(message.map(|message| (chat, message)))
 }
 
 fn look(home: &Path, me: &Me, session: &str, kept: &mut Kept, now: u64) -> Result<Option<Told>> {
@@ -257,7 +263,7 @@ fn look(home: &Path, me: &Me, session: &str, kept: &mut Kept, now: u64) -> Resul
         let shown = rows.iter().take(SHOWN).map(|row| checked(chats, row));
         shown.collect::<Result<Vec<_>>>()
     })?;
-    let found: Vec<Chat> = found.into_iter().flatten().collect();
+    let found: Vec<(Chat, Message)> = found.into_iter().flatten().collect();
     rows.iter().for_each(|row| kept.tell(row));
     let more = rows.len().saturating_sub(SHOWN);
     Ok((!found.is_empty()).then(|| Told {
@@ -289,7 +295,9 @@ pub fn told(payload: &Payload, agent: &str, session: &str) -> Option<Told> {
         agent: Some(agent.into()),
         project: directory.and_then(|at| project(Path::new(at))),
         session: Some(session.into()),
+        ..Me::default()
     };
+    let me = me.noted(&home);
     let told = match look(&home, &me, session, &mut kept, now) {
         Ok(told) => told,
         Err(_) => {
@@ -357,6 +365,7 @@ mod tests {
             last_at: String::new(),
             unread,
             first_unread: first,
+            called: false,
         };
         let told = row(Some(5), 3).mark();
         assert_eq!(row(Some(6), 2).mark(), told);
@@ -371,8 +380,8 @@ mod tests {
         let home = scratch.path();
         let me = |agent: &str| Me {
             agent: Some(agent.into()),
-            project: None,
             session: Some("s:1".into()),
+            ..Me::default()
         };
         took(home, &me("codex"), "c");
         assert!(Kept::of(home, "s:1").chats.is_empty());
@@ -383,6 +392,7 @@ mod tests {
             last_at: String::new(),
             unread: 2,
             first_unread: Some(4),
+            called: false,
         };
         counted(home, "vibe", "s:1", &[row]);
         let kept = Kept::of(home, "s:1");

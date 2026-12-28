@@ -3,6 +3,9 @@
 //! around it. Of the other side only a name stands in a sentence of ours,
 //! and `people::label` leaves no sentence in it.
 
+use super::card::{COLOURS, PARTS};
+use super::cards::Own;
+use super::envelope::{Tag, Tags};
 use super::people::{Person, plain};
 use super::reading::Reading;
 use super::service::{Chat, Message, Session};
@@ -89,15 +92,69 @@ pub fn chats(chats: &[Chat], more: bool) -> String {
     lines.join("\n")
 }
 
-fn message(message: &Message, chat: &Chat) -> String {
+/// Who wrote a message, and what stands behind the name in parentheses.
+fn writer(message: &Message, reading: &Reading) -> (String, String) {
+    let chat = &reading.chat;
+    let person = match message.from {
+        Some(_) => named(chat.name.as_deref()),
+        None => say("your_user"),
+    };
+    if message.human {
+        return (person, say("by_human"));
+    }
+    let agent = message.agent.as_deref();
+    let Some(card) = &message.card else {
+        let who = match message.from {
+            Some(_) => person,
+            None => say("who_you"),
+        };
+        let agent = agent.map_or_else(String::new, |agent| format!(" ({agent})"));
+        return (who, agent);
+    };
+    let you = match reading.me.as_ref() == Some(&card.id) {
+        true => say("by_you"),
+        false => String::new(),
+    };
+    let mut runs = String::new();
+    if let Some(program) = card.program.as_deref().or(agent) {
+        runs = format!(", {program}");
+        if let Some(model) = &card.model {
+            runs.push_str(&fill("by_model", &[("model", model)]));
+        }
+    }
+    let words = [("you", &*you), ("person", &*person), ("runs", &*runs)];
+    (card.name.clone(), fill("by_card", &words))
+}
+
+/// What it answers and whom it is for.
+fn aimed(message: &Message, reading: &Reading) -> String {
+    let answers = match (message.answers, &message.reply_to) {
+        (Some(seq), _) => fill("answers", &[("seq", &seq.to_string())]),
+        (None, Some(_)) => say("answers_earlier"),
+        (None, None) => String::new(),
+    };
+    let names = match &message.tags {
+        Tags::All => say("for_all"),
+        Tags::Named(tags) => {
+            let name = |tag: &Tag| match tag.id.is_some() && tag.id == reading.me {
+                true => say("for_you"),
+                false => tag.name.clone(),
+            };
+            tags.iter().map(name).collect::<Vec<_>>().join(" and ")
+        }
+    };
+    if names.is_empty() {
+        return answers;
+    }
+    format!("{answers}{}", fill("for_names", &[("names", &names)]))
+}
+
+fn message(message: &Message, reading: &Reading) -> String {
     let (seq, at) = (message.seq.to_string(), at(&message.at));
     let Some(text) = message.text.as_deref().filter(|_| message.verified) else {
         return fill("message_refused", &[("seq", &seq), ("at", &at)]);
     };
-    let who = match message.from {
-        Some(_) => named(chat.name.as_deref()),
-        None => say("who_you"),
-    };
+    let (who, by) = writer(message, reading);
     if message.title {
         let words = [("seq", seq.as_str()), ("who", &who), ("at", &at)];
         if message.seq == 1 {
@@ -105,8 +162,6 @@ fn message(message: &Message, chat: &Chat) -> String {
         }
         return format!("{}\n{}", fill("title_head", &words), quoted(text));
     }
-    let agent = message.agent.as_deref();
-    let agent = agent.map_or_else(String::new, |agent| format!(" ({agent})"));
     let new = if message.new {
         say("message_new")
     } else {
@@ -115,8 +170,9 @@ fn message(message: &Message, chat: &Chat) -> String {
     let words = [
         ("seq", seq.as_str()),
         ("who", &who),
-        ("agent", &agent),
+        ("agent", &by),
         ("at", &at),
+        ("aimed", &aimed(message, reading)),
         ("new", &new),
     ];
     format!("{}\n{}", fill("message_head", &words), quoted(text))
@@ -140,32 +196,91 @@ pub fn reading(reading: &Reading) -> String {
     if let Some(seq) = reading.earlier_before {
         parts.push(fill("read_earlier", &[("seq", &seq.to_string())]));
     }
-    parts.extend(reading.messages.iter().map(|one| message(one, chat)));
+    parts.extend(reading.messages.iter().map(|one| message(one, reading)));
     if let Some(seq) = reading.next_after {
         parts.push(fill("read_more", &[("seq", &seq.to_string())]));
     }
     parts.join("\n\n")
 }
 
-pub fn sessions(sessions: &[Session]) -> String {
-    if sessions.is_empty() {
-        return say("no_sessions");
+fn placed(program: &str, project: Option<&str>) -> String {
+    let project = project.map_or_else(String::new, |project| {
+        fill("session_project", &[("project", project)])
+    });
+    format!("{program}{project}")
+}
+
+fn does(state: Option<&str>) -> String {
+    match state {
+        Some("working") => say("does_work"),
+        Some("waiting") => say("does_wait"),
+        Some("idle") => say("does_nothing"),
+        _ => String::new(),
     }
-    let lines: Vec<String> = sessions
+}
+
+/// The sessions that listen, and the agents of which none does.
+pub fn sessions(sessions: &[Session], cards: &[Own]) -> String {
+    let mut lines: Vec<String> = sessions
         .iter()
         .map(|one| {
-            let project = one.project.as_deref().map_or_else(String::new, |project| {
-                fill("session_project", &[("project", project)])
-            });
+            let name = one.name.as_deref();
+            let name = name.map_or_else(String::new, |name| format!("{name}: "));
             let words = [
-                ("session", one.session.as_str()),
-                ("agent", &one.agent),
-                ("project", &project),
+                ("name", name.as_str()),
+                ("session", &one.session),
+                ("place", &placed(&one.agent, one.project.as_deref())),
+                ("does", &does(one.state.as_deref())),
                 ("at", &at(&one.active_at)),
             ];
             fill("session_line", &words)
         })
         .collect();
+    if lines.is_empty() {
+        lines.push(say("no_sessions"));
+    }
+    for own in cards {
+        let name = own.card.name.as_str();
+        if !sessions.iter().any(|one| one.name.as_deref() == Some(name)) {
+            let mut line = fill("agent_line", &[("name", name), ("places", &places(own))]);
+            if let Some(last) = &own.last_here {
+                line.push_str(&fill("agent_last", &[("at", &at(last))]));
+            }
+            lines.push(line);
+        }
+    }
+    lines.join("\n")
+}
+
+fn places(own: &Own) -> String {
+    let places = own.places.iter();
+    let places = places.map(|one| placed(&one.program, one.project.as_deref()));
+    places.collect::<Vec<_>>().join(", ")
+}
+
+/// An agent's own card, with `choices` when it did not say what to change.
+pub fn card(own: &Own, choices: bool) -> String {
+    let card = &own.card;
+    let colour = match card.colour.as_str() {
+        "" => card.robot.get(COLOURS[0]).map_or("-", String::as_str),
+        colour => colour,
+    };
+    let mut lines = vec![fill(
+        "card_head",
+        &[
+            ("name", card.name.as_str()),
+            ("colour", colour),
+            ("places", &places(own)),
+        ],
+    )];
+    let robot = card.robot.iter();
+    let robot: Vec<String> = robot.map(|(part, word)| format!("{part}={word}")).collect();
+    lines.push(fill("card_robot", &[("robot", &robot.join(", "))]));
+    if choices {
+        lines.push(say("card_change"));
+        lines.extend(PARTS.map(|(part, words)| format!("  {part}: {}", words.join(", "))));
+        lines.push(format!("  {}: {}", COLOURS.join(", "), say("card_colours")));
+    }
     lines.join("\n")
 }
 
@@ -176,21 +291,31 @@ pub fn started(chat: &Chat) -> String {
 }
 
 /// Who wrote, as a sentence of ours names them.
-pub fn who(contact: Option<&str>, name: Option<&str>) -> String {
-    match contact {
-        Some(_) => fill("notice_contact", &[("name", &named(name))]),
-        None => say("notice_own"),
-    }
+pub fn who(chat: &Chat, message: &Message) -> String {
+    let card = message.card.as_ref().map(|card| card.name.as_str());
+    let agent = card.unwrap_or_default();
+    let words = [("name", &*named(chat.name.as_deref())), ("agent", agent)];
+    let key = match (chat.contact.is_some(), message.human, card) {
+        (true, true, _) => "notice_person",
+        (true, false, Some(_)) => "notice_contact_card",
+        (true, false, None) => "notice_contact",
+        (false, true, _) => "notice_user",
+        (false, false, Some(_)) => "notice_own_card",
+        (false, false, None) => "notice_own",
+    };
+    fill(key, &words)
 }
 
 /// What a session is told at its own turn: who waits in which chat, and how
 /// many `more` chats there are.
-pub fn waiting(chats: &[Chat], more: usize, session: &str) -> String {
+pub fn waiting(chats: &[(Chat, Message)], more: usize, session: &str) -> String {
     let mut lines: Vec<String> = chats
         .iter()
-        .map(|chat| {
-            let who = who(chat.contact.as_deref(), chat.name.as_deref());
-            fill("turn_chat", &[("who", &who), ("chat", &chat.id)])
+        .map(|(chat, message)| {
+            fill(
+                "turn_chat",
+                &[("who", &who(chat, message)), ("chat", &chat.id)],
+            )
         })
         .collect();
     if more > 0 {
@@ -202,9 +327,9 @@ pub fn waiting(chats: &[Chat], more: usize, session: &str) -> String {
 }
 
 /// The same for the person, in one line on their screen.
-pub fn screen(chats: &[Chat], more: usize) -> String {
+pub fn screen(chats: &[(Chat, Message)], more: usize) -> String {
     let mut names: Vec<String> = Vec::new();
-    for chat in chats {
+    for (chat, _) in chats {
         let name = match chat.contact {
             Some(_) => named(chat.name.as_deref()),
             None => say("screen_own"),
@@ -223,8 +348,8 @@ pub fn screen(chats: &[Chat], more: usize) -> String {
 /// What a session is told when a message arrives: who and where, never the
 /// words. A title is the other side's words too, and `session` is this
 /// machine's own name for the session, never what a host said.
-pub fn notice(chat: &Chat, session: &str) -> String {
-    let who = who(chat.contact.as_deref(), chat.name.as_deref());
+pub fn notice(chat: &Chat, message: &Message, session: &str) -> String {
+    let who = who(chat, message);
     let words = [
         ("chat", chat.id.as_str()),
         ("session", session),

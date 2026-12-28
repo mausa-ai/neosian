@@ -2,12 +2,14 @@
 //! and checked here before anyone sees it; `reading.rs` pages through a chat
 //! and `writing.rs` seals what is sent.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::envelope::{Envelope, Kind};
+use super::card::Card;
+use super::cards::{self, Own};
+use super::envelope::{Envelope, Kind, Tags};
 use super::host::{Fail, Host, Result};
 use super::keys::Keyring;
 use super::machine;
@@ -24,6 +26,9 @@ pub(super) struct StoredMessage {
     /// For this reader: not when it is addressed to another agent.
     #[serde(default)]
     pub(super) unread: bool,
+    /// Whether it came from a browser its person is signed in to.
+    #[serde(default)]
+    by_person: Option<bool>,
     envelope: Value,
 }
 
@@ -58,8 +63,18 @@ pub struct Message {
     pub verified: bool,
     pub title: bool,
     pub text: Option<String>,
-    /// The agent that wrote it, by its own account.
+    /// The program of the agent that wrote it, by its own account.
     pub agent: Option<String>,
+    /// Its card, by its own account too.
+    pub card: Option<Card>,
+    pub project: Option<String>,
+    /// A person wrote it in the browser: the text says so, and the host does.
+    pub human: bool,
+    /// The message it answers: its ID, and its number where it is shown too.
+    pub reply_to: Option<String>,
+    pub answers: Option<u64>,
+    /// Whom it is for.
+    pub tags: Tags,
 }
 
 #[derive(Serialize)]
@@ -82,13 +97,24 @@ pub struct Session {
     pub agent: String,
     pub project: Option<String>,
     pub active_at: String,
+    #[serde(default, skip_serializing)]
+    card_id: Option<String>,
+    /// What its card calls it.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// `working`, `waiting` for its person or `idle`; none when it does not say.
+    #[serde(default)]
+    pub state: Option<String>,
 }
 
 pub struct Chats {
+    pub(super) home: PathBuf,
     pub(super) host: Host,
     pub(super) own: Keyring,
     pub(super) me: Me,
     pub people: Vec<Person>,
+    /// The cards of the person's own agents.
+    pub cards: Vec<Own>,
 }
 
 /// Open the chats and do one thing. Keys that changed meanwhile are read
@@ -131,14 +157,27 @@ impl Chats {
         struct Contacts {
             contacts: Vec<Listed>,
         }
-        let listed: Contacts = host.get("contacts")?;
+        let (listed, cards) = std::thread::scope(|scope| {
+            let cards = scope.spawn(|| cards::load(&host, &own));
+            let listed: Result<Contacts> = host.get("contacts");
+            (listed, cards.join().unwrap_or(Err(Fail::Unreachable)))
+        });
+        let (listed, cards) = (listed?, cards?);
+        cards::note(home, &cards);
         let people = listed.contacts.into_iter();
         let people = people.map(|one| Person::read(&own, one)).collect();
+        let mut me = me.clone();
+        me.card = cards::at(&cards, &me).map(|one| one.card.id.clone());
+        let known = me.session.as_deref();
+        let known = known.and_then(|session| super::closed::find(home, session));
+        me.model = known.and_then(|known| known.model);
         Ok(Self {
+            home: home.into(),
             host,
             own,
-            me: me.clone(),
+            me,
             people,
+            cards,
         })
     }
 
@@ -183,6 +222,12 @@ impl Chats {
             title: false,
             text: None,
             agent: None,
+            card: None,
+            project: None,
+            human: false,
+            reply_to: None,
+            answers: None,
+            tags: Tags::default(),
         };
         let Ok(envelope) = serde_json::from_value::<Envelope>(stored.envelope.clone()) else {
             return (message, Vec::new());
@@ -211,7 +256,14 @@ impl Chats {
         } else {
             content.text
         });
-        message.agent = content.agent.filter(|agent| is_name(agent));
+        let about = content.about;
+        message.human = content.human && stored.by_person == Some(true);
+        if !message.human {
+            message.agent = about.agent.filter(|agent| is_name(agent));
+            message.card = about.card;
+            message.project = about.project.filter(|name| is_name(name));
+        }
+        (message.reply_to, message.tags) = (about.reply_to, about.tags);
         (message, envelope.members())
     }
 
@@ -273,6 +325,15 @@ impl Chats {
             let mut names = [&one.session, &one.agent].into_iter().chain(&one.project);
             names.all(|name| is_name(name))
         };
-        Ok(found.sessions.into_iter().filter(named).collect())
+        let mut sessions: Vec<Session> = found.sessions.into_iter().filter(named).collect();
+        for one in &mut sessions {
+            let card = self
+                .cards
+                .iter()
+                .find(|own| Some(&own.card.id) == one.card_id.as_ref());
+            one.name = card.map(|own| own.card.name.clone());
+            one.state = one.state.take().filter(|state| is_name(state));
+        }
+        Ok(sessions)
     }
 }

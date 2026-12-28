@@ -251,7 +251,21 @@ test('use is told to the listener, a subagent is not use', async () => {
   const host = await started();
   await host.raise('turn.start', { agentId: 'sub' });
   await host.raise('turn.start', {});
-  assert.deepEqual(host.children[0].sent, ['\n']);
+  assert.deepEqual(host.children[0].sent, ['idle\n', '\n']);
+});
+
+test('the listener hears whether the session works, waits for its person or is idle', async () => {
+  const host = await started();
+  const { sent } = host.children[0];
+  for (const status of ['busy', 'waiting', 'busy', 'idle', 'something later']) {
+    await host.raise('session.state', { status });
+  }
+  assert.deepEqual(sent, ['idle\n', 'working\n', 'waiting\n', 'working\n', 'idle\n', 'idle\n']);
+  // One that starts again says at once what the session does now.
+  await host.raise('session.state', { status: 'busy' });
+  await host.raise('classic.SessionStart', { source: 'clear', session_id: 'native-2' });
+  await settle();
+  assert.deepEqual(host.children[1].sent, ['working\n']);
 });
 
 test('a chat call names the session that listens, whatever the agent said', async () => {

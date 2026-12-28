@@ -42,9 +42,9 @@ class Waiting:
         value: dict[str, Any] = json.loads(text)
         return value
 
-    def used(self) -> None:
+    def used(self, words: str = "") -> None:
         assert self.process.stdin is not None
-        self.process.stdin.write("\n")
+        self.process.stdin.write(words + "\n")
         self.process.stdin.flush()
 
     def end(self) -> int:
@@ -119,6 +119,7 @@ def test_a_notice_names_who_and_where_and_not_what(
             "type": "hello",
             "agent": "claude-code",
             "project": "api",
+            "card": None,
             "closed": False,
         }
         assert host.calls[-1][:2] == ("/chat/listen", f"Bearer {SECRET}")
@@ -126,6 +127,12 @@ def test_a_notice_names_who_and_where_and_not_what(
         ready = wait.line()
         assert ready["event"] == "ready"
         wait.used()
+        assert host.said.get(timeout=10) == {"type": "active"}
+        wait.used("waiting")
+        now = {"type": "state", "state": "waiting"}
+        assert host.said.get(timeout=10) == now
+        # Nothing new, and a word of a later client is only a use.
+        wait.used("waiting\nasleep")
         assert host.said.get(timeout=10) == {"type": "active"}
         host.tell.put({"type": "beat"})
         host.tell.put({"type": "something a later host says"})
@@ -272,14 +279,19 @@ def test_a_loop_gets_the_text_and_ends_after_one(
 
 
 def test_a_lost_connection_is_opened_again(binary: Binary, host: ChatHost) -> None:
-    with waiting(binary, "--session", "s") as wait:
+    with waiting(binary, "--session", "s", "--attached") as wait:
         first = host.said.get(timeout=10)
         host.tell.put({"type": "ready"})
         assert wait.line()["event"] == "ready"
+        wait.used("working")
+        state = {"type": "state", "state": "working"}
+        assert host.said.get(timeout=10) == state
         host.tell.put((1012, "restarting"))
         assert host.said.get(timeout=10) == first
         host.tell.put({"type": "ready"})
         assert wait.line()["event"] == "ready"
+        # The host forgot what the session does, and is told again.
+        assert host.said.get(timeout=10) == state
 
 
 @pytest.mark.parametrize(

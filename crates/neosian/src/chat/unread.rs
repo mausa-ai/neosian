@@ -24,8 +24,9 @@ pub fn line(payload: &Payload, agent: &str, session: &str) -> Option<String> {
     let me = Me {
         agent: Some(agent.into()),
         project: directory.and_then(|at| project(Path::new(at))),
-        session: None,
+        ..Me::default()
     };
+    let me = me.noted(&home);
     let rows = turn::listed(&home, &me).ok()?;
     turn::counted(&home, agent, session, &rows);
     let count = match rows.iter().filter(|row| row.unread > 0).count() {

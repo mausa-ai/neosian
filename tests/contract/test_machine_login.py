@@ -187,6 +187,11 @@ def host_server(given: Host | None = None) -> Iterator[Host]:
             raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
             self.respond(json.loads(raw) if raw else {})
 
+        do_PUT = do_POST
+
+        def do_DELETE(self) -> None:
+            self.respond({})
+
         def respond(self, body: dict[str, Any]) -> None:
             stated = self.headers.get("Neosian-Capabilities")
             tag = self.headers.get("If-None-Match")

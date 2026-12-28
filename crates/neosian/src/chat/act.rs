@@ -5,6 +5,8 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+use super::calling::Aim;
+use super::cards::Change;
 use super::envelope::Kind;
 use super::host::{Fail, Result};
 use super::reading::Window;
@@ -12,12 +14,12 @@ use super::service::{Chats, with};
 use super::session::Me;
 use super::show;
 use super::turn;
-use super::words::fill;
+use super::words::{fill, say};
 use super::writing::Target;
 use crate::messaging::standing::Standing;
 
-pub const COMMANDS: [&str; 7] = [
-    "contacts", "list", "read", "send", "start", "rename", "sessions",
+pub const COMMANDS: [&str; 8] = [
+    "contacts", "list", "read", "send", "start", "rename", "sessions", "card",
 ];
 const LIMIT: usize = 20;
 
@@ -29,7 +31,13 @@ pub struct Request {
     pub title: Option<String>,
     pub text: Option<String>,
     pub session: Option<String>,
-    pub to: Target,
+    /// The one session, or kind of session, of the person's own to reach.
+    pub target: Target,
+    pub to: Option<String>,
+    pub reply_to: Option<u64>,
+    /// An agent has to say it with each message; a person's asks for one.
+    pub answer_needed: Option<bool>,
+    pub change: Change,
     pub after: Option<u64>,
     pub before: Option<u64>,
     pub limit: Option<i64>,
@@ -61,6 +69,16 @@ impl Request {
             Some(limit @ 1..=100) => Ok(limit as usize),
             Some(_) => Err(Fail::said("bad_limit")),
         }
+    }
+
+    fn aim(&self) -> Result<Aim> {
+        Ok(Aim {
+            to: self.to.clone().filter(|to| !to.trim().is_empty()),
+            reply_to: self.reply_to,
+            answer_needed: self
+                .answer_needed
+                .ok_or_else(|| Fail::said("needs_answer_needed"))?,
+        })
     }
 
     /// The session saw a contact's words: what it saves now starts no turn.
@@ -126,34 +144,58 @@ impl Request {
                 } else {
                     (Kind::Message, self.need("text", self.text.as_ref())?)
                 };
+                let aim = if naming { Aim::default() } else { self.aim()? };
                 with(&|chats| {
                     let found = chats.chat(chat)?;
                     self.may_write(home)?;
-                    let seq = chats.send(&found, (kind, text), &self.to)?;
+                    let sent = chats.send(&found, (kind, text), &self.target, &aim)?;
                     turn::took(home, &me, &found.id);
-                    let said = if naming {
-                        fill("renamed", &[("title", text)])
+                    let mut said = if naming {
+                        vec![fill("renamed", &[("title", text)])]
                     } else {
-                        let number = seq.to_string();
-                        fill("sent", &[("seq", &number), ("chat", &found.id)])
+                        let number = sent.seq.to_string();
+                        vec![fill("sent", &[("seq", &number), ("chat", &found.id)])]
                     };
-                    answer(said, json!({"chat": found.id, "seq": seq}))
+                    said.extend(chats.told(&sent.heard));
+                    if !naming && !aim.answer_needed {
+                        said.push(say("heard_none"));
+                    }
+                    let json = json!({"chat": found.id, "seq": sent.seq, "heard": sent.heard});
+                    answer(said.join("\n"), json)
                 })
             }
             "start" => {
                 let title = self.need("title", self.title.as_ref())?;
                 let text = self.need("text", self.text.as_ref())?;
+                let aim = self.aim()?;
                 with(&|chats| {
                     let contact = self.contact.as_deref().filter(|name| !name.is_empty());
                     self.may_write(home)?;
-                    let chat = chats.start(contact, (title, text), &self.to)?;
+                    let chat = chats.start(contact, (title, text), &self.target, &aim)?;
                     turn::took(home, &me, &chat.id);
                     answer(show::started(&chat), json!({"chat": chat.id}))
                 })
             }
+            "card" => with(&|chats| {
+                let changed;
+                let own = match chats.card() {
+                    Some(own) if self.change.is_empty() => own,
+                    None if self.change.is_empty() && me.place().is_none() => {
+                        return Err(Fail::said("no_agent"));
+                    }
+                    _ => {
+                        self.may_write(home)?;
+                        changed = chats.change_card(&self.change)?;
+                        &changed
+                    }
+                };
+                let text = show::card(own, self.change.is_empty());
+                answer(text, json!({"card": own.card, "places": own.places}))
+            }),
             "sessions" => with(&|chats| {
                 let found = chats.sessions()?;
-                answer(show::sessions(&found), json!({"sessions": found}))
+                let text = show::sessions(&found, &chats.cards);
+                answer(text, json!({"sessions": found}))
             }),
             other => Err(Fail::Said(fill("bad_command", &[("command", other)]))),
         }

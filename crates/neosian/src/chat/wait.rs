@@ -2,9 +2,10 @@
 //! JSON line on stdout, for a plugin or for an agent's own loop. The host
 //! picks one session per message and hears back that it has it.
 
-use std::io::{self, BufRead, Write};
+use std::cell::Cell;
+use std::io::{self, Write};
 use std::path::Path;
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -16,8 +17,9 @@ use super::machine::{self, Machine};
 use super::service::{Chats, with};
 use super::session::Me;
 use super::socket::{Heard, Refusal, Socket};
+use super::used::{Outside, Said};
 use super::words::say;
-use super::{session, show};
+use super::{cards, session, show};
 use crate::messaging::waking::{self, Watch};
 
 /// The host beats every 25 seconds; a quiet connection is a dead one.
@@ -41,8 +43,8 @@ pub struct Wait<'a> {
     /// Print only what an agent should start a turn for, in words, and end
     /// with the program that started this.
     pub notices: bool,
-    /// Each word on it says the session was used, its end ends the wait.
-    pub used: Option<Receiver<()>>,
+    /// Says that the session was used and what it does; its end ends the wait.
+    pub used: Option<Receiver<Said>>,
     /// The session as its client knows it, so it can be found when closed.
     pub known: Option<Known>,
     /// Listen for this machine's closed sessions, and resume them.
@@ -89,9 +91,6 @@ fn yes() -> bool {
     true
 }
 
-/// What ends the wait from outside: the input, and the program that started it.
-type Starter<'a> = (Option<&'a Receiver<()>>, Option<u32>);
-
 /// How one connection ended.
 enum End {
     /// Finished, with this exit code.
@@ -104,20 +103,31 @@ enum End {
     Elsewhere,
 }
 
-/// Standard input as the sign of use: one line each time, and its end.
-pub fn lines() -> Receiver<()> {
-    let (tell, told) = channel();
-    std::thread::spawn(move || {
-        for line in io::stdin().lock().lines() {
-            if line.is_err() || tell.send(()).is_err() {
-                return;
-            }
-        }
-    });
-    told
-}
-
 impl Wait<'_> {
+    fn me(&self) -> Me {
+        Me {
+            agent: Some(self.agent.into()),
+            project: self.project.clone(),
+            session: Some(self.session.into()),
+            ..Me::default()
+        }
+    }
+
+    /// The card of the agent that listens. A session of a project this machine
+    /// has not seen a card for asks for it once, when it connects.
+    fn card(&self, machine: &Machine) -> Option<String> {
+        let me = self.me();
+        if self.closed || me.place().is_none() {
+            return None;
+        }
+        me.noted(self.home).card.or_else(|| {
+            let own = machine.keyring(self.home).ok()?;
+            let cards = cards::load(&machine.host, &own).ok()?;
+            cards::note(self.home, &cards);
+            cards::at(&cards, &self.me()).map(|one| one.card.id.clone())
+        })
+    }
+
     fn line(&self, out: &mut impl Write, value: &Value) -> io::Result<()> {
         if !self.notices {
             writeln!(out, "{value}")?;
@@ -137,8 +147,11 @@ impl Wait<'_> {
             )?;
             return Ok(1);
         }
-        let input = self.used.as_ref();
-        let starter = self.notices.then(session::parent);
+        let from = Outside {
+            input: self.used.as_ref(),
+            starter: self.notices.then(session::parent),
+            does: Cell::default(),
+        };
         let deadline = self.timeout.map(|limit| Instant::now() + limit);
         let mut pause = SHORTEST;
         let mut taken: Option<Instant> = None;
@@ -148,7 +161,7 @@ impl Wait<'_> {
             .and_then(|known| Watch::new(self.home, self.session, self.agent, &known.directory));
         loop {
             let began = Instant::now();
-            match self.listen((input, starter), deadline, &mut watch, out)? {
+            match self.listen(&from, deadline, &mut watch, out)? {
                 End::Done(code) => return Ok(code),
                 End::Stopped(reason) => {
                     self.line(out, &json!({"event": "stopped", "reason": reason}))?;
@@ -172,7 +185,7 @@ impl Wait<'_> {
             let spread = u32::from(super::crypto::random::<1>()[0]) + 256;
             let until = Instant::now() + pause * spread / 512;
             while Instant::now() < until {
-                if let Some(code) = self.over((input, starter), deadline, None, out)? {
+                if let Some(code) = self.over(&from, deadline, None, out)? {
                     return Ok(code);
                 }
                 std::thread::sleep(Duration::from_millis(100));
@@ -184,31 +197,29 @@ impl Wait<'_> {
     /// Whether the wait is over; tells the host of use on the way.
     fn over(
         &self,
-        (input, starter): Starter<'_>,
+        from: &Outside<'_>,
         deadline: Option<Instant>,
-        socket: Option<&mut Socket>,
+        // With whether the host is ready: before that it is told once, then.
+        socket: Option<(&mut Socket, bool)>,
         out: &mut impl Write,
     ) -> io::Result<Option<u8>> {
         if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             self.line(out, &json!({"event": "timeout"}))?;
             return Ok(Some(0));
         }
-        if starter.is_some_and(|starter| session::parent() != starter) {
+        let news = from.news();
+        if news.over {
             return Ok(Some(0));
         }
-        let mut active = false;
-        if let Some(input) = input {
-            loop {
-                match input.try_recv() {
-                    Ok(()) => active = true,
-                    Err(TryRecvError::Empty) => break,
-                    Err(TryRecvError::Disconnected) => return Ok(Some(0)),
-                }
-            }
-        }
-        if let Some(socket) = socket.filter(|_| active) {
-            // A connection that cannot take it is found dead at the next look.
+        let Some((socket, ready)) = socket else {
+            return Ok(None);
+        };
+        // A connection that cannot take it is found dead at the next look.
+        if news.used {
             let _ = socket.say(&json!({"type": "active"}));
+        }
+        if news.changed && ready {
+            let _ = socket.say(&json!({"type": "state", "state": from.does.get()}));
         }
         Ok(None)
     }
@@ -244,22 +255,23 @@ impl Wait<'_> {
 
     fn listen(
         &self,
-        from: Starter<'_>,
+        from: &Outside<'_>,
         deadline: Option<Instant>,
         watch: &mut Option<Watch>,
         out: &mut impl Write,
     ) -> io::Result<End> {
-        let Machine { state: _, host } = match machine::signed_in(self.home, 15) {
+        let machine = match machine::signed_in(self.home, 15) {
             Ok(machine) => machine,
             Err(fail) => return Ok(End::Stopped(fail.text())),
         };
-        let mut socket = match Socket::open(&host.endpoint, &host.token) {
+        let card = self.card(&machine);
+        let mut socket = match Socket::open(&machine.host.endpoint, &machine.host.token) {
             Ok(socket) => socket,
             Err(Refusal::Status(401 | 403)) => return Ok(End::Stopped(say("needs_login"))),
             Err(_) => return Ok(End::Again),
         };
         let hello = json!({"type": "hello", "session": self.session, "agent": self.agent,
-            "project": self.project, "closed": self.closed});
+            "project": self.project, "card": card, "closed": self.closed});
         if socket.say(&hello).is_err() {
             return Ok(End::Again);
         }
@@ -268,7 +280,7 @@ impl Wait<'_> {
         let mut allowed = false;
         loop {
             self.remind(watch, allowed, out)?;
-            if let Some(code) = self.over(from, deadline, Some(&mut socket), out)? {
+            if let Some(code) = self.over(from, deadline, Some((&mut socket, allowed)), out)? {
                 socket.close();
                 return Ok(End::Done(code));
             }
@@ -283,6 +295,9 @@ impl Wait<'_> {
                 Ok(Frame::Ready { waking: may }) => {
                     waking::account(self.home, may);
                     allowed = true;
+                    if let Some(state) = from.does.get() {
+                        let _ = socket.say(&json!({"type": "state", "state": state}));
+                    }
                     if let Some(known) = &self.known {
                         // Given the banner's ID, it does not know the client's
                         // own one, which the start hook has kept.
@@ -353,11 +368,7 @@ impl Wait<'_> {
         session: &str,
         heard: Instant,
     ) -> Result<Option<Value>> {
-        let me = Me {
-            agent: Some(self.agent.into()),
-            project: self.project.clone(),
-            session: Some(self.session.into()),
-        };
+        let me = self.me();
         let told = with(self.home, &me, |chats: &Chats| {
             let found = chats.chat(chat)?;
             let message = chats.message(&found, seq)?.filter(|one| {
@@ -370,7 +381,8 @@ impl Wait<'_> {
             let mut told = json!({
                 "event": "message", "chat": found.id, "seq": seq, "id": id, "wake": wake,
                 "at": message.at, "contact": found.contact, "name": found.name,
-                "title": found.title, "notice": show::notice(&found, session),
+                "title": found.title, "who": show::who(&found, &message),
+                "human": message.human, "notice": show::notice(&found, &message, session),
             });
             if heard.elapsed() > PROMPT {
                 return Err(Fail::Unreachable);

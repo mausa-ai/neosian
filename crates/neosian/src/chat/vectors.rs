@@ -4,8 +4,9 @@
 
 use serde_json::Value;
 
+use super::card::Card;
 use super::crypto::{Refused, b64, derive, joined, key, labelled, random};
-use super::envelope::{Envelope, Kind, TEXT_BYTES};
+use super::envelope::{About, Envelope, Kind, TEXT_BYTES, Tag, Tags};
 use super::keys::{Bundle, Holder, Keyring, follow};
 use super::people::{Listed, Person, one_line};
 
@@ -71,6 +72,12 @@ fn a_person_opens_what_their_browser_encrypted_for_them() {
         assert!(ada.open_own("other", &ids, sealed).is_err());
         assert!(keyring(&all["bo"]).open_own(label, &ids, sealed).is_err());
     }
+    let card = serde_json::json!({"name": "Vizir"});
+    let sealed = ada.seal_own("agent card", &["1"], &card);
+    assert_eq!(ada.open_own("agent card", &["1"], &sealed), Ok(card));
+    assert!(ada.open_own("agent card", &["2"], &sealed).is_err());
+    assert_eq!(ada.own_seed("a", &["b"]), ada.own_seed("a", &["b"]));
+    assert_ne!(ada.own_seed("a", &["b", ""]), ada.own_seed("a", &["", "b"]));
     let invitation = &all["invitation"];
     let secret = key(text(&invitation["secret"])).unwrap();
     assert_eq!(
@@ -91,7 +98,7 @@ fn members_open_messages_and_every_change_is_refused() {
         for reader in [&ada, &bo].into_iter().take(readers) {
             let content = envelope.read(reader, &sign).unwrap();
             assert_eq!(content.text, text(&message["text"]));
-            assert_eq!(content.agent.as_deref(), message["agent"].as_str());
+            assert_eq!(content.about.agent.as_deref(), message["agent"].as_str());
         }
         assert!(envelope.read(&ada, &bo.current().sign).is_err());
     }
@@ -111,24 +118,34 @@ fn what_this_binary_writes_opens_for_its_members_alone() {
     let (ada, bo) = (keyring(&all["ada"]), keyring(&all["bo"]));
     let chat = "018f0000-0000-7000-8000-0000000000c1";
     let members = [ada.current(), bo.current()];
-    let sent = Envelope::write(&ada, &members, (chat, Kind::Title), "Plan 🗺", Some("codex"));
+    let card = Card::made("018f0000-0000-4000-8000-0000000000d1", &[3; 32], &[]);
+    let about = About {
+        agent: Some("codex".into()),
+        card: Some(card),
+        project: Some("plans".into()),
+        reply_to: Some("018f0000-0000-4000-8000-0000000000e1".into()),
+        tags: Tags::Named(vec![Tag {
+            id: None,
+            name: "Vizir".into(),
+        }]),
+    };
+    let sent = Envelope::write(&ada, &members, (chat, Kind::Title), "Plan 🗺", &about);
     let mut sent = sent.unwrap();
     let time = &sent.sent_at;
     assert_eq!((time.len(), &time[19..20], &time[23..]), (24, ".", "Z"));
     assert_eq!(serde_json::to_value(&sent).unwrap()["kind"], "title");
     for reader in [&ada, &bo] {
         let content = sent.read(reader, &ada.current().sign).unwrap();
-        assert_eq!(
-            (content.text.as_str(), content.agent.as_deref()),
-            ("Plan 🗺", Some("codex"))
-        );
+        assert_eq!((content.text.as_str(), content.human), ("Plan 🗺", false));
+        assert_eq!(content.about, about);
     }
     let stranger = Keyring::of("else", 1, &[b64(&random::<32>())]).unwrap();
     assert!(sent.read(&stranger, &ada.current().sign).is_err());
     sent.chat = "018f0000-0000-7000-8000-0000000000c2".into();
     assert!(sent.read(&bo, &ada.current().sign).is_err());
     let long = "x".repeat(TEXT_BYTES + 1);
-    assert!(Envelope::write(&ada, &members, (chat, Kind::Message), &long, None).is_err());
+    let about = About::default();
+    assert!(Envelope::write(&ada, &members, (chat, Kind::Message), &long, &about).is_err());
 }
 
 #[test]

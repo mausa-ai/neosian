@@ -44,7 +44,9 @@ pub fn run(args: &Record, out: &mut impl Write, err: &mut impl Write) -> io::Res
         screen: None,
     };
     if envelope.event == SESSION_START_EVENT {
-        start(&home, &mut envelope, (&args.agent, native), &directory);
+        let model = payload.get("model").and_then(Value::as_str);
+        let client = (args.agent.as_str(), native, model);
+        start(&home, &mut envelope, client, &directory);
         unread::join(
             &mut envelope.context,
             unread::line(&payload, &args.agent, &id),
@@ -55,9 +57,14 @@ pub fn run(args: &Record, out: &mut impl Write, err: &mut impl Write) -> io::Res
     respond(&envelope, &args.agent, args.json, out).map(|()| 0)
 }
 
-fn start(home: &Path, envelope: &mut Envelope, (agent, native): (&str, &str), directory: &Path) {
+fn start(
+    home: &Path,
+    envelope: &mut Envelope,
+    client: (&str, &str, Option<&str>),
+    directory: &Path,
+) {
     if machine::opened(home) && !crate::harness::is_child() {
-        session::started(home, &envelope.session_id, agent, native, directory);
+        session::started(home, &envelope.session_id, client, directory);
         let named = words::passage("session", &[("session", &envelope.session_id)]);
         envelope.context = Some(named);
     }

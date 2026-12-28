@@ -100,6 +100,13 @@ pub fn open_blob(key: &Key, blob: &str, aad: &[u8]) -> Result<Vec<u8>> {
     decrypt(key, nonce, aad, sealed)
 }
 
+pub fn seal_blob(key: &Key, aad: &[u8], plain: &[u8]) -> String {
+    let nonce: [u8; NONCE] = random();
+    let mut out = nonce.to_vec();
+    out.extend(encrypt(key, nonce, aad, plain));
+    b64(&out)
+}
+
 /// The encapsulated key and the ciphertext in one, the additional data empty.
 pub fn hpke_seal(public: &str, info: &[u8], plain: &[u8]) -> Result<String> {
     let to = <Wrap as Kem>::PublicKey::from_bytes(&key(public)?).map_err(|_| Refused)?;

@@ -9,6 +9,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 use super::words::{fill, say};
 
@@ -22,6 +23,9 @@ pub struct Known {
     pub agent: String,
     pub native: String,
     pub directory: PathBuf,
+    /// The model it started with, as the client said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 /// The file of one session. The name comes from the host when a session is
@@ -42,7 +46,15 @@ pub fn remember(home: &Path, session: &str, known: &Known) {
     let Some(path) = file(home, session) else {
         return;
     };
-    keep(&path, &serde_json::to_string(known).expect("plain data"));
+    let mut text = json!(known);
+    if known.model.is_none() {
+        // A listener does not know the model, which the start hook has kept.
+        let before = find(home, session).filter(|one| one.native == known.native);
+        if let Some(model) = before.and_then(|one| one.model) {
+            text["model"] = json!(model);
+        }
+    }
+    keep(&path, &text.to_string());
 }
 
 /// Write one session's file, forget those beside it that nobody wrote for a
@@ -131,9 +143,19 @@ mod tests {
             agent: "claude-code".into(),
             native: "native-1".into(),
             directory: "/work".into(),
+            model: None,
         };
         remember(home, "w-1_a", &known);
         assert_eq!(find(home, "w-1_a").unwrap().native, "native-1");
+        let model = |model: Option<&str>| Known {
+            agent: known.agent.clone(),
+            native: known.native.clone(),
+            directory: known.directory.clone(),
+            model: model.map(str::to_owned),
+        };
+        remember(home, "w-1_a", &model(Some("m-1")));
+        remember(home, "w-1_a", &model(None));
+        assert_eq!(find(home, "w-1_a").unwrap().model.as_deref(), Some("m-1"));
         assert_eq!(named(home, "claude-code", "native-1").unwrap(), "w-1_a");
         remember(home, "native-1", &known);
         assert_eq!(named(home, "claude-code", "native-1").unwrap(), "w-1_a");

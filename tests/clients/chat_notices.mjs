@@ -51,6 +51,8 @@ const until = async (check, what) => {
 const quiet = () => new Promise(resolve => setTimeout(resolve, 60));
 const message = (chat, name, wake = true) => ({ event: 'message', chat, seq: 2, wake, name,
   notice: `[neosian chat] An agent of ${name} wrote to you in chat ${chat}.` });
+// What the listener was told of its session, a word or an empty line each.
+const does = async session => (await log(session)).map(one => one.used ?? '').join('').split('\n').slice(0, -1);
 const started = async session => (await log(session)).filter(one => one.argv).length;
 const ended = async session => (await log(session)).some(one => one.ended);
 
@@ -112,7 +114,8 @@ test('an open OpenCode session starts a turn, once for each chat', async () => {
   // Busy: one notice for each chat when the turn is over, kept when refused.
   state.status.set('oc-1', 'running');
   event('session.execution.started', 'oc-1');
-  await until(async () => (await log('oc-1')).some(one => one.used === '\n'), 'use is reported');
+  await until(async () => (await does('oc-1')).length === 3, 'use is reported');
+  assert.deepEqual(await does('oc-1'), ['idle', '', 'working']);
   await say('oc-1', message(ROOM, 'Bo'));
   await say('oc-1', message(ROOM, 'Bo again'));
   await say('oc-1', message(OTHER, 'Cy'));
@@ -121,6 +124,7 @@ test('an open OpenCode session starts a turn, once for each chat', async () => {
   state.status.set('oc-1', 'idle');
   state.refuse = true;
   event('session.execution.succeeded', 'oc-1');
+  await until(async () => (await does('oc-1')).at(-1) === 'idle', 'the end of a turn is reported');
   await quiet();
   state.refuse = false;
   event('session.execution.succeeded', 'oc-1');

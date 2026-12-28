@@ -2,8 +2,9 @@
 //! and opened only after its writer's signature holds.
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 
+use super::card::{Card, name};
 use super::crypto::{
     self, Key, Refused, Result, b64, decrypt, encrypt, hpke_seal, joined, labelled, random, sha256,
     unb64,
@@ -13,6 +14,8 @@ use crate::store::time::Stamp;
 
 /// The longest text a message holds, in bytes.
 pub const TEXT_BYTES: usize = 64 * 1024;
+/// The most agents one message names.
+pub const TAGS: usize = 16;
 /// A content key encrypts one body, so its nonce never repeats.
 const ZERO: [u8; 12] = [0; 12];
 
@@ -54,12 +57,92 @@ pub struct Envelope {
     signature: String,
 }
 
-#[derive(Debug, Deserialize, PartialEq, Eq)]
-pub struct Content {
-    v: u32,
-    pub text: String,
-    /// The agent that wrote it, by its own account.
+/// Someone a message is for. An agent of an older version has no ID.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Tag {
+    pub id: Option<String>,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Tags {
+    Named(Vec<Tag>),
+    All,
+}
+
+impl Default for Tags {
+    fn default() -> Self {
+        Self::Named(Vec::new())
+    }
+}
+
+impl Serialize for Tags {
+    fn serialize<S: serde::Serializer>(&self, to: S) -> std::result::Result<S::Ok, S::Error> {
+        match self {
+            Self::Named(tags) => tags.serialize(to),
+            Self::All => to.serialize_str("all"),
+        }
+    }
+}
+
+impl Tags {
+    fn read(value: &Value) -> Self {
+        if value == "all" {
+            return Self::All;
+        }
+        let tags = value.as_array().into_iter().flatten().take(TAGS);
+        let one = |tag: &Value| {
+            Some(Tag {
+                id: tag.get("id").and_then(Value::as_str).map(str::to_owned),
+                name: name(tag.get("name")?.as_str()?)?,
+            })
+        };
+        Self::Named(tags.filter_map(one).collect())
+    }
+}
+
+/// What a message holds beside its text, as its writer says it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct About {
+    /// The program of the agent that wrote it.
     pub agent: Option<String>,
+    pub card: Option<Card>,
+    /// Only between one's own agents.
+    pub project: Option<String>,
+    /// The ID of the message it answers.
+    pub reply_to: Option<String>,
+    pub tags: Tags,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Content {
+    pub text: String,
+    pub about: About,
+    /// Says that a person wrote it. Only with the host's word is it so.
+    pub human: bool,
+}
+
+impl Content {
+    /// A field that is not what it should be is as good as absent; without a
+    /// text, or in another version, it is nothing that can be shown.
+    fn read(plain: &[u8]) -> Option<Self> {
+        let found: Value = serde_json::from_slice(plain).ok()?;
+        let text = |key: &str| found.get(key).and_then(Value::as_str).map(str::to_owned);
+        if found.get("v").and_then(Value::as_u64) != Some(1) {
+            return None;
+        }
+        Some(Self {
+            text: text("text")?,
+            human: found.get("human") == Some(&Value::Bool(true)),
+            about: About {
+                agent: text("agent"),
+                card: found.get("card").and_then(Card::read),
+                project: text("project"),
+                reply_to: text("reply_to"),
+                tags: found.get("tags").map(Tags::read).unwrap_or_default(),
+            },
+        })
+    }
 }
 
 /// `2026-12-25T18:04:05.123Z`: the one form the host accepts and signs over.
@@ -120,7 +203,7 @@ impl Envelope {
         members: &[Bundle],
         (chat, kind): (&str, Kind),
         text: &str,
-        agent: Option<&str>,
+        about: &About,
     ) -> Result<Self> {
         if text.len() > TEXT_BYTES {
             return Err(Refused);
@@ -150,7 +233,9 @@ impl Envelope {
                 )?,
             });
         }
-        let plain = json!({"v": 1, "text": text, "reply_to": null, "agent": agent});
+        let plain = json!({"v": 1, "text": text, "reply_to": about.reply_to,
+            "agent": about.agent, "card": about.card, "project": about.project,
+            "tags": about.tags});
         let plain = serde_json::to_vec(&plain).map_err(|_| Refused)?;
         envelope.body = b64(&encrypt(&content, ZERO, &head, &plain));
         envelope.signature = sender.sign(envelope.generation, &envelope.signed()?)?;
@@ -174,11 +259,8 @@ impl Envelope {
             .try_into()
             .map_err(|_| Refused)?;
         let plain = decrypt(&content, &ZERO, &head, &unb64(&self.body)?)?;
-        let found: Content = serde_json::from_slice(&plain).map_err(|_| Refused)?;
-        if self.v != 1 || found.v != 1 {
-            return Err(Refused);
-        }
-        Ok(found)
+        let known = self.v == 1;
+        Content::read(&plain).filter(|_| known).ok_or(Refused)
     }
 }
 

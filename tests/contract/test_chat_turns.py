@@ -336,7 +336,8 @@ def test_the_tool_says_how_an_answer_is_heard(
     (binary.directory / ".pi/agent").mkdir(parents=True)
     setup(binary, "--write", "--client", "pi")
     place = host.open("Plan", "Hello")
-    words = {"command": "send", "chat": place, "text": "Hi", "session": "native-1"}
+    words: dict[str, Any] = {"command": "send", "chat": place, "text": "Hi"}
+    words |= {"session": "native-1", "answer_needed": True}
     call = {"name": "chat", "arguments": words}
     lines = [
         {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}},

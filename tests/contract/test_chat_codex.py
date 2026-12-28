@@ -136,6 +136,7 @@ def test_a_message_codex_did_not_take_is_not_confirmed(
     with listening(binary, record(binary, "codex-tui", "cli")):
         heard(host, "hello")
         host.tell.put({"type": "ready"})
+        assert heard(host, "state")["state"] == "idle"
         notice(host, place, 2)
         with pytest.raises(Empty):
             host.said.get(timeout=2)
@@ -158,6 +159,32 @@ def test_a_message_that_may_not_wake_stays_out_of_the_queue(
         notice(host, place, 2, wake=False)
         assert heard(host, "got")["seq"] == 2
         assert not queued.exists()
+
+
+def test_the_record_says_when_the_session_works(binary: Binary, host: ChatHost) -> None:
+    codex(binary)
+    path = record(binary, "codex-tui", "cli")
+
+    def event(kind: str, **more: str) -> None:
+        line = {"type": "event_msg", "payload": {"type": kind, **more}}
+        with path.open("a") as out:
+            out.write(json.dumps(line) + "\n")
+
+    event("task_complete")
+    event("task_started")
+    with listening(binary, path):
+        heard(host, "hello")
+        host.tell.put({"type": "ready"})
+        assert heard(host, "state")["state"] == "working"
+        # What a turn says is not what it does, nor is half a line.
+        event("agent_message", message='"type":"task_complete"')
+        event("turn_aborted")
+        with path.open("a") as out:
+            out.write('{"type": "event_msg", "payload": {"type": "task_')
+        assert heard(host, "state")["state"] == "idle"
+        with path.open("a") as out:
+            out.write('started"}}\n')
+        assert heard(host, "state")["state"] == "working"
 
 
 def test_the_host_hears_of_the_session_after_codex_wrote_its_record(

@@ -50,12 +50,16 @@ export function listen({ neosian, agent, session, directory, idle, submit, note 
     return told.event !== "stopped"; // Something only a person can change.
   };
 
+  // A word for what the session does, or an empty line when it is used.
+  const tell = (text) => { child?.stdin.write(text + "\n"); };
+
   const start = () => {
     let rest = "", again = true;
     const mine = spawn(neosian, ["chat", "wait", "--attached", "--agent", agent, "--session", session],
       { cwd: directory, stdio: ["pipe", "pipe", "ignore"] });
     child = mine;
     mine.stdin.on("error", () => {});
+    tell(idle() ? "idle" : "working");
     mine.stdout.setEncoding("utf8");
     mine.stdout.on("data", (text) => {
       const lines = (rest + text).split("\n");
@@ -79,10 +83,10 @@ export function listen({ neosian, agent, session, directory, idle, submit, note 
 
   const one = {
     identity: "", // What neosian calls this session, from the listener.
-    // The host sends a new chat to the session used last.
-    used() { child?.stdin.write("\n"); },
+    // A turn begins. The host sends a new chat to the session used last.
+    used() { tell(""); tell("working"); },
     // A turn is over.
-    settled() { void deliver(); },
+    settled() { tell("idle"); void deliver(); },
     // What a chat's notice is now; `read` drops it only when it is still that.
     notice(chat) { return waiting.get(chat); },
     read(chat, told) { if (waiting.get(chat) === told) waiting.delete(chat); },

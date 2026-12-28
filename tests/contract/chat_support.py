@@ -47,6 +47,12 @@ class ChatHost(Host):
     last_at: str = AT
     published: list[dict[str, Any]] | None = None
     sessions: list[dict[str, Any]] = field(default_factory=list)
+    # The person's agent cards: ID, sealed card and version.
+    cards: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Numbers of messages that came from a browser, by chat.
+    by_person: dict[str, set[int]] = field(default_factory=dict)
+    # What the answer to a message says of the person's own agents.
+    heard: list[dict[str, Any]] = field(default_factory=list)
     # The listening connection: what it said, and what to tell it.
     said: queue.Queue[dict[str, Any]] = field(default_factory=queue.Queue)
     tell: queue.Queue[dict[str, Any] | tuple[int, str]] = field(
@@ -94,6 +100,7 @@ class ChatHost(Host):
             "account_id": envelope["from"],
             "envelope": envelope,
             "unread": seq in self.unread(chat),
+            "by_person": seq in self.by_person.get(chat, set()),
         }
 
     def unread(self, chat: str) -> range:
@@ -119,6 +126,7 @@ class ChatHost(Host):
             "last_seq": len(kept["messages"]),
             "unread": kept["unread"] if mine else 0,
             "first_unread": min(self.unread(chat), default=None) if mine else None,
+            "called": bool(kept.get("called")),
             "title": self.stored(chat, titles[-1]),
         }
 
@@ -176,6 +184,19 @@ class ChatHost(Host):
                 "since": AT,
             }
             return 200, {"contacts": [contact]}
+        if parts == ["cards"]:
+            return 200, {"cards": list(self.cards.values())}
+        if parts[0] == "cards" and data:
+            held = self.cards.get(parts[1], {"version": 0})
+            if held["version"] != data["replaces"]:
+                return 409, {"code": "chat_card_changed", "message": "no"}
+            saved = {"id": parts[1], "card": data["card"], "created_at": AT}
+            saved |= {"version": held["version"] + 1, "updated_at": AT}
+            self.cards[parts[1]] = saved
+            return 200, saved
+        if parts[0] == "cards":
+            self.cards.pop(parts[1], None)
+            return 204, {}
         if parts == ["sessions"]:
             return 200, {"sessions": self.sessions}
         if parts == ["chats"] and data:
@@ -184,8 +205,7 @@ class ChatHost(Host):
                 "contact": data["contact_id"],
                 "messages": messages,
                 "unread": 0,
-                "to": data["to"],
-                "session": data["session"],
+                **{key: data.get(key) for key in ("to", "wake", "session", "card")},
             }
             return 201, self.row(data["id"])
         if parts == ["chats"]:
@@ -205,8 +225,9 @@ class ChatHost(Host):
             envelope = data["envelope"]
             if envelope["id"] in ids:
                 return 201, self.stored(parts[1], ids.index(envelope["id"]) + 1)
-            kept |= {"to": data["to"], "session": data["session"]}
-            return 201, self.stored(parts[1], self.add(parts[1], envelope))
+            kept |= {key: data.get(key) for key in ("to", "wake", "session", "card")}
+            stored = self.stored(parts[1], self.add(parts[1], envelope))
+            return 201, stored | {"heard": self.heard}
         if parts[2:] == ["messages"]:
             after, before = int(query.get("after", 0)), int(query.get("before", 10**9))
             numbers = [
