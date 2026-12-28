@@ -19,7 +19,7 @@ const fn optional(name: &'static str, kind: Kind) -> Field {
     }
 }
 
-const FIELDS: [Field; 11] = [
+const FIELDS: [Field; 13] = [
     Field {
         name: "command",
         kind: Kind::Literal(&COMMANDS),
@@ -29,6 +29,8 @@ const FIELDS: [Field; 11] = [
     optional("title", Kind::Str),
     optional("text", Kind::Str),
     optional("link", Kind::Str),
+    optional("finishes", Kind::Bool),
+    optional("after", Kind::Str),
     optional("take", Kind::Bool),
     optional("take_over", Kind::Bool),
     optional("by_user", Kind::Bool),
@@ -62,6 +64,8 @@ fn call(server: &Server, arguments: &Map<String, Value>) -> Outcome {
         title: owned("title"),
         text: owned("text"),
         link: owned("link"),
+        finishes: yes("finishes"),
+        after: owned("after"),
         contact: owned("contact"),
         take: yes("take"),
         take_over: yes("take_over"),

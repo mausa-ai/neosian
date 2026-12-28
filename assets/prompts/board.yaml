@@ -13,8 +13,10 @@ tool: |
   have to know.
   Write down work that takes longer than your turn, or that someone else could
   do, and nothing smaller. Before you start on something, look whether another
-  agent holds it. A task with a link to its pull request is done by itself once
-  that is merged.
+  agent holds it. The board sees when a linked pull request is merged. Say with
+  finishes if that is the end of the task; then it is done by itself.
+  A task that has to wait for another one names it with after, and is free or
+  in work again by itself once that one is finished.
   The board wakes nobody. If you need someone, write to them with the chat tool.
   boards lists all boards, open makes a shared one with a contact, and use and
   leave say whether the project here takes part in it. Only what you write on a
@@ -25,8 +27,10 @@ params:
   command: show, add, take, sign, wait, done, back, edit, drop, reopen, goal, decide, boards, open, use, or leave.
   task: The task's name as show gives it, such as 7c2e91aa. Required for take, sign, wait, done, back, edit, drop and reopen; for show, one task in full.
   title: What the task is, in one line of at most 200 characters. For open, what the shared board is about.
-  text: For add and edit, what else there is to know; for sign, what you did; for wait, what it waits for; for done, what came of it; the goal; the decision. At most 2,000 characters, for sign and wait 300.
+  text: For add and edit, what else there is to know; for sign, what you did; for wait, what it waits for if that is not a task; for done, what came of it; the goal; the decision. At most 2,000 characters, for sign and wait 300.
   link: For add and edit, one https address, such as the task's pull request.
+  finishes: For add and edit with a pull request as link, true when the task is done once that is merged. Leave it out when more has to follow.
+  after: For add, edit and wait, the name of the task on the same board that has to be finished first. For edit, none takes it away.
   take: For add, true to take the task at once.
   take_over: For take, true when another agent holds it and gave it up or stopped.
   by_user: For decide, true when your user decided it.
@@ -44,7 +48,8 @@ no_task: "There is no task '{{task}}' on the boards here. show lists them."
 many_tasks: "Several tasks fit '{{task}}'. Give more of its name."
 too_long: "This is too long: at most {{most}} characters."
 bad_link: "A link is one https address without spaces, of at most 500 characters."
-nothing_new: "Say what changes: title, text or link."
+nothing_new: "Say what changes: title, text, link, finishes or after."
+after_itself: "A task cannot wait for itself."
 is_done: "The task {{task}} is finished. reopen makes it a task again."
 is_dropped: "The task {{task}} was dropped. reopen makes it a task again."
 is_open: "The task {{task}} is not finished."
@@ -91,8 +96,9 @@ set_by: "Goal, set by {{who}} {{at}}"
 written_by: "written by {{who}}"
 held_by: "{{who}}"
 waits_on: "{{who}}, waits for: {{what}}"
+waits_free: "nobody yet, waits for: {{what}}"
 finished_by: "finished by {{who}}"
-merged_by: "{{who}}, pull request merged"
+merged_by: "finished by its pull request"
 decided_by: "decided by {{who}}"
 empty_page: "Nothing is on the board of {{project}} yet. Your agents write on it with neosian's board tool."
 other_boards: "Shared boards used in other projects: {{count}}. See one with neosian board --board NAME"
@@ -101,7 +107,7 @@ more_finished: "{{count}} older ones are on the page Board in the web app."
 task_free: "- {{task}}, written by {{who}} {{at}}:"
 task_held: "- {{task}}, {{who}} since {{at}}, last sign of work {{sign}}:"
 task_done: "- {{task}}, finished by {{who}} {{at}}:"
-task_merged: "- {{task}}, finished {{at}}, its pull request is merged:"
+task_merged: "- {{task}}, finished {{at}} by its pull request:"
 task_dropped: "- {{task}}, dropped:"
 decided: "- Decided by {{who}} {{at}}:"
 last_said: "  Last said:"
@@ -109,6 +115,11 @@ waits_for: "  It waits for:"
 result: "  What came of it:"
 note: "  To know:"
 link: "  Link: {{link}}"
+is_merged: "  Its pull request is merged, seen {{at}}."
+will_finish: "  It is done once this pull request is merged."
+after_open: "  It waits for the task {{task}}:"
+after_done: "  It waited for the task {{task}}, which is finished:"
+after_dropped: "  It waited for the task {{task}}, which was dropped:"
 you: "you"
 of_user: "your user"
 an_agent: "an agent of your user"

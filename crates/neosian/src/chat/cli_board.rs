@@ -89,7 +89,9 @@ impl<W: Write> Page<'_, W> {
         let holder = task.holder.as_ref().map(|one| self.who(one));
         let holder = holder.unwrap_or_default();
         let sign = task.sign.as_ref().map(|sign| sign.at.as_str());
-        let (at, about) = match (&task.state, &task.ended, &task.waits) {
+        let before = self.held.board.before(task);
+        let waits = before.map(|one| &one.title).or(task.waits.as_ref());
+        let (at, about) = match (&task.state, &task.ended, waits) {
             (State::Done, Some(end), _) => {
                 let key = if end.merged {
                     "merged_by"
@@ -102,6 +104,7 @@ impl<W: Write> Page<'_, W> {
                 let words = [("who", &*holder), ("what", what)];
                 (sign.unwrap_or(&task.at), fill("waits_on", &words))
             }
+            (State::Free, _, Some(what)) => (&*task.at, fill("waits_free", &[("what", what)])),
             (State::Held, ..) => (
                 sign.unwrap_or(&task.at),
                 fill("held_by", &[("who", &holder)]),
@@ -139,10 +142,10 @@ impl<W: Write> Page<'_, W> {
         let some = |wanted: &dyn Fn(&Task) -> bool| -> Vec<&Task> {
             board.tasks.iter().filter(|task| wanted(task)).collect()
         };
-        let held = |task: &Task| task.state == State::Held;
-        let free = some(&|task| task.state == State::Free);
-        let work = some(&|task| held(task) && task.waits.is_none());
-        let waits = some(&|task| held(task) && task.waits.is_some());
+        let ready = |task: &Task, state| task.state == state && !board.waits(task);
+        let free = some(&|task| ready(task, State::Free));
+        let work = some(&|task| ready(task, State::Held));
+        let waits = some(&|task| board.waits(task));
         if free.is_empty() && work.is_empty() && waits.is_empty() {
             self.view.quiet(0, &say("none_open"))?;
         }
@@ -183,8 +186,15 @@ impl<W: Write> Page<'_, W> {
                 self.view.whole(text)?;
             }
         }
-        match &task.link {
-            Some(link) => self.view.command(2, link),
+        let Some(link) = &task.link else {
+            return Ok(());
+        };
+        self.view.command(2, &link.address)?;
+        match link.merged.as_ref().filter(|_| task.is_open()) {
+            Some(at) => {
+                let words = fill("is_merged", &[("at", &self.when(at))]);
+                self.view.quiet(2, words.trim())
+            }
             None => Ok(()),
         }
     }

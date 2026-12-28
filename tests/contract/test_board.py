@@ -217,8 +217,8 @@ def test_a_shared_board_is_used_where_the_person_says(
 
 
 @pytest.mark.usefixtures("project")
-def test_a_merged_pull_request_finishes_the_task_of_its_agent(
-    binary: Binary, tmp_path: Path
+def test_a_merged_pull_request_finishes_a_task_where_somebody_said_so(
+    binary: Binary, host: BoardHost, tmp_path: Path
 ) -> None:
     if os.name == "nt":
         pytest.skip("the stand-in for gh is a shell script")
@@ -231,17 +231,68 @@ def test_a_merged_pull_request_finishes_the_task_of_its_agent(
     gh.chmod(0o755)
     env = {"PATH": f"{tmp_path}{os.pathsep}/usr/bin:/bin"}
     pull = "https://github.com/mausa-ai/neosian/pull"
-    for number in (1, 2, 3):
-        works(binary, "add", title=f"T{number}", link=f"{pull}/{number}", take=True)
-    works(binary, "add", title="Other", link=f"{pull}/1", take=True, by="codex")
-    works(binary, "add", title="No pull", link=f"{pull}/1/files", take=True)
+    ends: dict[str, Any] = {"finishes": True, "take": True}
+    for number in (1, 2):
+        works(binary, "add", title=f"T{number}", link=f"{pull}/{number}", **ends)
+    # Another agent of the same person holds it; its machine need not be on.
+    works(binary, "add", title="Other", link=f"{pull}/1", by="codex", **ends)
+    part = named(works(binary, "add", title="Part", link=f"{pull}/1", take=True))
+    works(binary, "add", title="No pull", link=f"{pull}/1/files", **ends)
     shown = works(binary, "show", env=env)
-    assert "its pull request is merged:\n  | T1" in shown
+    assert re.search(r"finished .* by its pull request:\n  \| T1", shown)
+    assert re.search(r"  \| Part\n  Its pull request is merged, seen", shown)
     links = [line.split()[2] for line in asked.read_text().splitlines()]
-    assert sorted(links) == [f"{pull}/{number}" for number in (1, 2, 3)]
+    assert set(links) == {f"{pull}/{number}" for number in (1, 2)}
+    # What is written down is not looked up again.
+    asked.unlink()
+    works(binary, "show", env=env)
+    assert [line.split()[2] for line in asked.read_text().splitlines()] == [f"{pull}/2"]
     (found,) = board(binary)["boards"]
     states = {one["title"]: one["state"] for one in found["tasks"]}
-    assert states.pop("T1") == "done" and set(states.values()) == {"held"}
+    assert [title for title, state in states.items() if state == "done"] == [
+        "T1",
+        "Other",
+    ]
+    # It finishes the task as soon as somebody says that it does.
+    works(binary, "edit", task=part, finishes=True)
+    assert "finished" not in works(binary, "show", task=part)
+    works(binary, "show", env=env)
+    assert "by its pull request" in works(binary, "show", task=part)
+
+    # The other side does not learn what this one may see.
+    place = host.board("Together")
+    host.entry(place, card("Vizir"), do="task", title="Theirs", link=f"{pull}/1")
+    asked.unlink()
+    works(binary, "show", board=place, env=env)
+    assert not asked.exists()
+
+
+@pytest.mark.usefixtures("project")
+def test_a_task_waits_for_another_one_and_no_longer(binary: Binary) -> None:
+    first = named(works(binary, "add", title="The record", take=True))
+    second = named(works(binary, "add", title="The rules", after=first))
+    shown = works(binary, "show")
+    assert "Free to take" not in shown
+    waits = (
+        rf"Waiting:\n- {second}, .*\n  \| The rules\n  It waits for the task {first}"
+    )
+    assert re.search(waits, shown)
+    assert "free to take" not in start(binary)
+    page = run(binary, "board", env=TRUST)
+    assert "waits for: The record" in page.stdout
+    assert "wait for itself" in refused(binary, "edit", task=second, after=second)
+
+    works(binary, "done", task=first)
+    shown = works(binary, "show")
+    assert re.search(rf"Free to take:\n- {second}, ", shown)
+    assert "which is finished" in shown
+
+    third = named(works(binary, "add", title="The run", take=True))
+    works(binary, "take", task=second)
+    works(binary, "wait", task=second, after=third)
+    assert f"It waits for the task {third}" in works(binary, "show")
+    works(binary, "edit", task=second, after="none")
+    assert "Waiting:" not in works(binary, "show")
 
 
 @pytest.mark.usefixtures("project")

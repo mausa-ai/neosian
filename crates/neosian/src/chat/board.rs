@@ -60,10 +60,20 @@ pub struct Sign {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Ended {
     pub text: Option<String>,
-    /// Its pull request was merged, as the writer's machine saw it.
+    /// By its pull request, as the writer's machine saw it.
     pub merged: bool,
     pub at: String,
     pub by: Who,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Link {
+    pub address: String,
+    /// It is a pull request, and the task is done once that is merged.
+    pub finishes: bool,
+    pub by: Who,
+    /// When somebody saw that it is merged.
+    pub merged: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -72,7 +82,7 @@ pub struct Task {
     pub id: String,
     pub title: String,
     pub note: Option<String>,
-    pub link: Option<String>,
+    pub link: Option<Link>,
     pub at: String,
     pub by: Who,
     pub state: State,
@@ -81,7 +91,10 @@ pub struct Task {
     pub claim: Option<String>,
     /// When that was.
     pub since: Option<String>,
+    /// What it waits for, in words.
     pub waits: Option<String>,
+    /// The task it comes after; while that one is open, this one waits.
+    pub after: Option<String>,
     pub sign: Option<Sign>,
     pub ended: Option<Ended>,
 }
@@ -131,8 +144,13 @@ pub fn link(text: &str) -> Option<String> {
     (sound && rest.bytes().all(|byte| byte.is_ascii_graphic())).then(|| text.to_owned())
 }
 
-fn link_in(said: &Map<String, Value>) -> Option<String> {
-    link(said.get("link")?.as_str()?)
+fn link_in(entry: &Entry) -> Option<Link> {
+    Some(Link {
+        address: link(entry.said.get("link")?.as_str()?)?,
+        finishes: yes(&entry.said, "finishes"),
+        by: entry.who.clone(),
+        merged: None,
+    })
 }
 
 fn id_in(said: &Map<String, Value>, key: &str) -> Option<String> {
@@ -169,6 +187,38 @@ impl Task {
         self.ended = None;
     }
 
+    fn end(&mut self, entry: &Entry, text: Option<String>, merged: bool) {
+        self.state = State::Done;
+        self.waits = None;
+        self.ended = Some(Ended {
+            text,
+            merged,
+            at: entry.at.clone(),
+            by: entry.who.clone(),
+        });
+    }
+
+    /// Somebody saw that the pull request is merged. One subject can take
+    /// several, so that alone does not finish the task.
+    fn merge(&mut self, entry: &Entry) {
+        let address = entry.said.get("link").and_then(Value::as_str);
+        let open = self.is_open();
+        let link = self.link.as_mut();
+        let Some(link) = link.filter(|link| Some(link.address.as_str()) == address) else {
+            return;
+        };
+        if link.merged.is_none() {
+            link.merged = Some(entry.at.clone());
+            if link.finishes && open {
+                self.end(entry, None, true);
+            }
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        matches!(self.state, State::Free | State::Held)
+    }
+
     fn take(&mut self, entry: &Entry) {
         let over = id_in(&entry.said, "over");
         let holds = |holder: &Who| holder.same(&entry.who);
@@ -179,6 +229,10 @@ impl Task {
             State::Held if over.is_some() && over == self.claim => self.give(entry),
             _ => {}
         }
+    }
+
+    fn after_in(&self, said: &Map<String, Value>) -> Option<String> {
+        id_in(said, "after").filter(|id| *id != self.id)
     }
 
     fn change(&mut self, entry: &Entry) {
@@ -195,22 +249,16 @@ impl Task {
             Some("back") if held => self.free(),
             Some("sign") if own => self.works(entry, line(said, "text", LINE_CHARS)),
             Some("wait") if own => {
-                if let Some(waits) = line(said, "text", LINE_CHARS) {
+                let (words, after) = (line(said, "text", LINE_CHARS), self.after_in(said));
+                if words.is_some() || after.is_some() {
                     self.works(entry, None);
-                    self.waits = Some(waits);
+                    self.waits = words;
+                    self.after = after.or(self.after.take());
                 }
             }
-            Some("done") if held || self.state == State::Free => {
-                self.state = State::Done;
-                self.waits = None;
-                self.ended = Some(Ended {
-                    text: text(said, "text"),
-                    merged: yes(said, "merged"),
-                    at: entry.at.clone(),
-                    by: entry.who.clone(),
-                });
-            }
-            Some("open") if matches!(self.state, State::Done | State::Dropped) => self.free(),
+            Some("done") if self.is_open() => self.end(entry, text(said, "text"), false),
+            Some("merged") => self.merge(entry),
+            Some("open") if !self.is_open() => self.free(),
             Some("drop") => self.state = State::Dropped,
             Some("edit") => {
                 self.title = line(said, "title", TITLE_CHARS).unwrap_or(self.title.clone());
@@ -218,7 +266,10 @@ impl Task {
                     self.note = text(said, "note");
                 }
                 if said.contains_key("link") {
-                    self.link = link_in(said);
+                    self.link = link_in(entry);
+                }
+                if said.contains_key("after") {
+                    self.after = self.after_in(said);
                 }
             }
             _ => {}
@@ -227,6 +278,18 @@ impl Task {
 }
 
 impl Board {
+    /// The open task that `task` waits for.
+    pub fn before(&self, task: &Task) -> Option<&Task> {
+        let after = task.after.as_ref()?;
+        self.tasks
+            .iter()
+            .find(|one| one.id == *after && one.is_open())
+    }
+
+    pub fn waits(&self, task: &Task) -> bool {
+        task.is_open() && (task.waits.is_some() || self.before(task).is_some())
+    }
+
     fn add(&mut self, entry: &Entry) {
         let (said, by) = (&entry.said, entry.who.clone());
         let (id, at) = (entry.id.clone(), entry.at.clone());
@@ -244,7 +307,7 @@ impl Board {
                     id,
                     title,
                     note: text(said, "note"),
-                    link: link_in(said),
+                    link: link_in(entry),
                     at,
                     by,
                     state: State::Free,
@@ -252,6 +315,7 @@ impl Board {
                     claim: None,
                     since: None,
                     waits: None,
+                    after: id_in(said, "after"),
                     sign: None,
                     ended: None,
                 };

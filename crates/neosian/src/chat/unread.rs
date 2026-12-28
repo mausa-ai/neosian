@@ -66,9 +66,10 @@ fn board(home: &Path, me: &Me) -> Option<String> {
         let mine = chats.writer();
         let (mut held, mut free, mut last) = (0, 0, String::new());
         for one in chats.boards_here()? {
-            for task in &chats.hold(one.chat)?.board.tasks {
+            let board = chats.hold(one.chat)?.board;
+            for task in &board.tasks {
                 let own = task.holder.as_ref().is_some_and(|one| one.same(&mine));
-                free += usize::from(task.state == State::Free);
+                free += usize::from(task.state == State::Free && !board.waits(task));
                 if own && task.state == State::Held && mine.card.is_some() {
                     held += 1;
                     let sign = task.sign.as_ref().map(|sign| sign.at.clone());

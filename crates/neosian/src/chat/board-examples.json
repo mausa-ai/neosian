@@ -46,6 +46,7 @@
      "title": "A colour for each agent",
      "note": "In light and dark mode.",
      "link": "https://github.com/mausa-ai/neosian/pull/209",
+     "finishes": true,
      "take": true
     }
    },
@@ -101,12 +102,11 @@
    {
     "id": "018f0000-0000-7000-8000-000000000008",
     "at": "2026-12-28T10:08:00.000Z",
-    "who": "zanos",
+    "who": "sinan",
     "entry": {
-     "do": "done",
+     "do": "merged",
      "task": "018f0000-0000-7000-8000-000000000002",
-     "text": null,
-     "merged": true
+     "link": "https://github.com/mausa-ai/neosian/pull/209"
     }
    },
    {
@@ -165,7 +165,18 @@
      "id": "018f0000-0000-7000-8000-000000000002",
      "title": "A colour for each agent",
      "note": "In light and dark mode.",
-     "link": "https://github.com/mausa-ai/neosian/pull/209",
+     "link": {
+      "address": "https://github.com/mausa-ai/neosian/pull/209",
+      "finishes": true,
+      "by": {
+       "mine": true,
+       "card": "018f0000-0000-7000-8000-0000000000d1",
+       "name": "Zanos",
+       "human": false
+      },
+      "merged": "2026-12-28T10:08:00.000Z"
+     },
+     "after": null,
      "at": "2026-12-28T10:02:00.000Z",
      "by": {
       "mine": true,
@@ -181,6 +192,7 @@
       "human": false
      },
      "claim": "018f0000-0000-7000-8000-000000000002",
+     "since": "2026-12-28T10:02:00.000Z",
      "waits": null,
      "sign": {
       "text": "Dark mode is measured",
@@ -192,18 +204,18 @@
       "at": "2026-12-28T10:08:00.000Z",
       "by": {
        "mine": true,
-       "card": "018f0000-0000-7000-8000-0000000000d1",
-       "name": "Zanos",
+       "card": "018f0000-0000-7000-8000-0000000000d2",
+       "name": "Sinan",
        "human": false
       }
-     },
-     "since": "2026-12-28T10:02:00.000Z"
+     }
     },
     {
      "id": "018f0000-0000-7000-8000-000000000003",
      "title": "Draw the first robots",
      "note": null,
      "link": null,
+     "after": null,
      "at": "2026-12-28T10:03:00.000Z",
      "by": {
       "mine": true,
@@ -219,19 +231,20 @@
       "human": false
      },
      "claim": "018f0000-0000-7000-8000-000000000005",
+     "since": "2026-12-28T10:05:00.000Z",
      "waits": "Burak's answer about the hats",
      "sign": {
       "text": null,
       "at": "2026-12-28T10:07:00.000Z"
      },
-     "ended": null,
-     "since": "2026-12-28T10:05:00.000Z"
+     "ended": null
     },
     {
      "id": "018f0000-0000-7000-8000-000000000004",
      "title": "Try it on two phones",
      "note": "One of them old.",
      "link": null,
+     "after": null,
      "at": "2026-12-28T10:04:00.000Z",
      "by": {
       "mine": true,
@@ -247,13 +260,13 @@
       "human": true
      },
      "claim": "018f0000-0000-7000-8000-00000000000c",
+     "since": "2026-12-28T10:12:00.000Z",
      "waits": null,
      "sign": {
       "text": null,
       "at": "2026-12-28T10:12:00.000Z"
      },
-     "ended": null,
-     "since": "2026-12-28T10:12:00.000Z"
+     "ended": null
     }
    ],
    "decisions": [
@@ -380,6 +393,7 @@
      "title": "Read the texts",
      "note": null,
      "link": null,
+     "after": null,
      "at": "2026-12-28T10:02:00.000Z",
      "by": {
       "mine": true,
@@ -395,13 +409,13 @@
       "human": false
      },
      "claim": "018f0000-0000-7000-8000-000000000008",
+     "since": "2026-12-28T10:08:00.000Z",
      "waits": null,
      "sign": {
       "text": null,
       "at": "2026-12-28T10:11:00.000Z"
      },
-     "ended": null,
-     "since": "2026-12-28T10:08:00.000Z"
+     "ended": null
     }
    ],
    "decisions": []
@@ -524,6 +538,7 @@
      "title": "One",
      "note": null,
      "link": null,
+     "after": null,
      "at": "2026-12-28T10:02:00.000Z",
      "by": {
       "mine": true,
@@ -534,19 +549,20 @@
      "state": "free",
      "holder": null,
      "claim": null,
+     "since": null,
      "waits": null,
      "sign": {
       "text": null,
       "at": "2026-12-28T10:02:00.000Z"
      },
-     "ended": null,
-     "since": null
+     "ended": null
     },
     {
      "id": "018f0000-0000-7000-8000-000000000003",
      "title": "Two",
      "note": null,
      "link": null,
+     "after": null,
      "at": "2026-12-28T10:03:00.000Z",
      "by": {
       "mine": true,
@@ -557,16 +573,17 @@
      "state": "dropped",
      "holder": null,
      "claim": null,
+     "since": null,
      "waits": null,
      "sign": null,
-     "ended": null,
-     "since": null
+     "ended": null
     },
     {
      "id": "018f0000-0000-7000-8000-000000000004",
      "title": "Three",
      "note": null,
      "link": null,
+     "after": null,
      "at": "2026-12-28T10:04:00.000Z",
      "by": {
       "mine": true,
@@ -577,13 +594,13 @@
      "state": "free",
      "holder": null,
      "claim": null,
+     "since": null,
      "waits": null,
      "sign": {
       "text": null,
       "at": "2026-12-28T10:04:00.000Z"
      },
-     "ended": null,
-     "since": null
+     "ended": null
     }
    ],
    "decisions": []
@@ -703,9 +720,29 @@
     "at": "2026-12-28T10:12:00.000Z",
     "who": "vizir",
     "entry": {
+     "do": "edit",
+     "task": "018f0000-0000-7000-8000-000000000002",
+     "after": "018f0000-0000-7000-8000-000000000002"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-00000000000d",
+    "at": "2026-12-28T10:13:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "merged",
+     "task": "018f0000-0000-7000-8000-000000000002",
+     "link": null
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-00000000000e",
+    "at": "2026-12-28T10:14:00.000Z",
+    "who": "vizir",
+    "entry": {
      "do": "done",
      "task": "018f0000-0000-7000-8000-000000000002",
-     "merged": "yes"
+     "merged": true
     }
    }
   ],
@@ -717,6 +754,7 @@
      "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
      "note": null,
      "link": null,
+     "after": null,
      "at": "2026-12-28T10:02:00.000Z",
      "by": {
       "mine": false,
@@ -727,20 +765,20 @@
      "state": "done",
      "holder": null,
      "claim": null,
+     "since": null,
      "waits": null,
      "sign": null,
      "ended": {
       "text": null,
       "merged": false,
-      "at": "2026-12-28T10:12:00.000Z",
+      "at": "2026-12-28T10:14:00.000Z",
       "by": {
        "mine": false,
        "card": "018f0000-0000-7000-8000-0000000000d3",
        "name": "Vizir",
        "human": false
       }
-     },
-     "since": null
+     }
     }
    ],
    "decisions": [
@@ -757,6 +795,311 @@
      }
     }
    ]
+  }
+ },
+ {
+  "name": "one subject takes two pull requests",
+  "entries": [
+   {
+    "id": "018f0000-0000-7000-8000-000000000002",
+    "at": "2026-12-28T10:02:00.000Z",
+    "who": "zanos",
+    "entry": {
+     "do": "task",
+     "title": "The plan",
+     "link": "https://github.com/mausa-ai/neosian/pull/1",
+     "finishes": false,
+     "take": true
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000003",
+    "at": "2026-12-28T10:03:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "merged",
+     "task": "018f0000-0000-7000-8000-000000000002",
+     "link": "https://github.com/mausa-ai/neosian/pull/2"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000004",
+    "at": "2026-12-28T10:04:00.000Z",
+    "who": "sinan",
+    "entry": {
+     "do": "merged",
+     "task": "018f0000-0000-7000-8000-000000000002",
+     "link": "https://github.com/mausa-ai/neosian/pull/1"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000005",
+    "at": "2026-12-28T10:05:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "merged",
+     "task": "018f0000-0000-7000-8000-000000000002",
+     "link": "https://github.com/mausa-ai/neosian/pull/1"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000006",
+    "at": "2026-12-28T10:06:00.000Z",
+    "who": "zanos",
+    "entry": {
+     "do": "edit",
+     "task": "018f0000-0000-7000-8000-000000000002",
+     "link": "https://github.com/mausa-ai/neosian/pull/2",
+     "finishes": true
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000007",
+    "at": "2026-12-28T10:07:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "merged",
+     "task": "018f0000-0000-7000-8000-000000000002",
+     "link": "https://github.com/mausa-ai/neosian/pull/2"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000008",
+    "at": "2026-12-28T10:08:00.000Z",
+    "who": "zanos",
+    "entry": {
+     "do": "open",
+     "task": "018f0000-0000-7000-8000-000000000002"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000009",
+    "at": "2026-12-28T10:09:00.000Z",
+    "who": "zanos",
+    "entry": {
+     "do": "merged",
+     "task": "018f0000-0000-7000-8000-000000000002",
+     "link": "https://github.com/mausa-ai/neosian/pull/2"
+    }
+   }
+  ],
+  "board": {
+   "goal": null,
+   "tasks": [
+    {
+     "id": "018f0000-0000-7000-8000-000000000002",
+     "title": "The plan",
+     "note": null,
+     "link": {
+      "address": "https://github.com/mausa-ai/neosian/pull/2",
+      "finishes": true,
+      "by": {
+       "mine": true,
+       "card": "018f0000-0000-7000-8000-0000000000d1",
+       "name": "Zanos",
+       "human": false
+      },
+      "merged": "2026-12-28T10:07:00.000Z"
+     },
+     "after": null,
+     "at": "2026-12-28T10:02:00.000Z",
+     "by": {
+      "mine": true,
+      "card": "018f0000-0000-7000-8000-0000000000d1",
+      "name": "Zanos",
+      "human": false
+     },
+     "state": "free",
+     "holder": null,
+     "claim": null,
+     "since": null,
+     "waits": null,
+     "sign": {
+      "text": null,
+      "at": "2026-12-28T10:02:00.000Z"
+     },
+     "ended": null
+    }
+   ],
+   "decisions": []
+  }
+ },
+ {
+  "name": "one task waits for another",
+  "entries": [
+   {
+    "id": "018f0000-0000-7000-8000-000000000002",
+    "at": "2026-12-28T10:02:00.000Z",
+    "who": "zanos",
+    "entry": {
+     "do": "task",
+     "title": "The record",
+     "take": true
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000003",
+    "at": "2026-12-28T10:03:00.000Z",
+    "who": "zanos",
+    "entry": {
+     "do": "task",
+     "title": "The rules",
+     "after": "018f0000-0000-7000-8000-000000000002"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000004",
+    "at": "2026-12-28T10:04:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "task",
+     "title": "The night run",
+     "take": true
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000005",
+    "at": "2026-12-28T10:05:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "wait",
+     "task": "018f0000-0000-7000-8000-000000000004",
+     "text": null,
+     "after": "018f0000-0000-7000-8000-000000000003"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000006",
+    "at": "2026-12-28T10:06:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "wait",
+     "task": "018f0000-0000-7000-8000-000000000004",
+     "text": "A quiet machine"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000007",
+    "at": "2026-12-28T10:07:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "wait",
+     "task": "018f0000-0000-7000-8000-000000000004",
+     "after": "T2"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000008",
+    "at": "2026-12-28T10:08:00.000Z",
+    "who": "sinan",
+    "entry": {
+     "do": "take",
+     "task": "018f0000-0000-7000-8000-000000000003"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000009",
+    "at": "2026-12-28T10:09:00.000Z",
+    "who": "sinan",
+    "entry": {
+     "do": "edit",
+     "task": "018f0000-0000-7000-8000-000000000003",
+     "after": null
+    }
+   }
+  ],
+  "board": {
+   "goal": null,
+   "tasks": [
+    {
+     "id": "018f0000-0000-7000-8000-000000000002",
+     "title": "The record",
+     "note": null,
+     "link": null,
+     "after": null,
+     "at": "2026-12-28T10:02:00.000Z",
+     "by": {
+      "mine": true,
+      "card": "018f0000-0000-7000-8000-0000000000d1",
+      "name": "Zanos",
+      "human": false
+     },
+     "state": "held",
+     "holder": {
+      "mine": true,
+      "card": "018f0000-0000-7000-8000-0000000000d1",
+      "name": "Zanos",
+      "human": false
+     },
+     "claim": "018f0000-0000-7000-8000-000000000002",
+     "since": "2026-12-28T10:02:00.000Z",
+     "waits": null,
+     "sign": {
+      "text": null,
+      "at": "2026-12-28T10:02:00.000Z"
+     },
+     "ended": null
+    },
+    {
+     "id": "018f0000-0000-7000-8000-000000000003",
+     "title": "The rules",
+     "note": null,
+     "link": null,
+     "after": null,
+     "at": "2026-12-28T10:03:00.000Z",
+     "by": {
+      "mine": true,
+      "card": "018f0000-0000-7000-8000-0000000000d1",
+      "name": "Zanos",
+      "human": false
+     },
+     "state": "held",
+     "holder": {
+      "mine": true,
+      "card": "018f0000-0000-7000-8000-0000000000d2",
+      "name": "Sinan",
+      "human": false
+     },
+     "claim": "018f0000-0000-7000-8000-000000000008",
+     "since": "2026-12-28T10:08:00.000Z",
+     "waits": null,
+     "sign": {
+      "text": null,
+      "at": "2026-12-28T10:08:00.000Z"
+     },
+     "ended": null
+    },
+    {
+     "id": "018f0000-0000-7000-8000-000000000004",
+     "title": "The night run",
+     "note": null,
+     "link": null,
+     "after": "018f0000-0000-7000-8000-000000000003",
+     "at": "2026-12-28T10:04:00.000Z",
+     "by": {
+      "mine": false,
+      "card": "018f0000-0000-7000-8000-0000000000d3",
+      "name": "Vizir",
+      "human": false
+     },
+     "state": "held",
+     "holder": {
+      "mine": false,
+      "card": "018f0000-0000-7000-8000-0000000000d3",
+      "name": "Vizir",
+      "human": false
+     },
+     "claim": "018f0000-0000-7000-8000-000000000004",
+     "since": "2026-12-28T10:04:00.000Z",
+     "waits": "A quiet machine",
+     "sign": {
+      "text": null,
+      "at": "2026-12-28T10:06:00.000Z"
+     },
+     "ended": null
+    }
+   ],
+   "decisions": []
   }
  }
 ]

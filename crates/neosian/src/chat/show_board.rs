@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 
-use super::board::{Decision, Ended, State, Task, Who};
+use super::board::{Board, Decision, Ended, State, Task, Who};
 use super::boards::{Held, Listed, short};
 use super::service::Chat;
 use super::show::{at, called, named, quoted};
@@ -71,6 +71,7 @@ pub fn boards(found: &[Listed]) -> String {
 }
 
 struct Page<'a> {
+    board: &'a Board,
     me: &'a Who,
     chat: &'a Chat,
 }
@@ -109,6 +110,23 @@ impl Page<'_> {
         let mut lines = vec![self.head(task), quoted(&task.title)];
         let ended = task.ended.as_ref().and_then(|ended| ended.text.as_ref());
         let sign = task.sign.as_ref().and_then(|sign| sign.text.as_ref());
+        if let Some(before) = self
+            .board
+            .tasks
+            .iter()
+            .find(|one| task.after.as_ref() == Some(&one.id))
+            && (task.state == State::Free || task.is_open() && (whole || before.is_open()))
+        {
+            let key = match before.state {
+                State::Done => "after_done",
+                State::Dropped => "after_dropped",
+                _ => "after_open",
+            };
+            lines.extend([
+                fill(key, &[("task", short(&before.id))]),
+                quoted(&before.title),
+            ]);
+        }
         for (key, text) in [
             ("note", task.note.as_ref().filter(|_| whole)),
             ("last_said", sign.filter(|_| task.state == State::Held)),
@@ -119,8 +137,15 @@ impl Page<'_> {
                 lines.extend([say(key), quoted(text)]);
             }
         }
-        if let Some(link) = task.link.as_ref().filter(|_| whole) {
-            lines.push(fill("link", &[("link", link)]));
+        if let Some(one) = &task.link {
+            if whole {
+                lines.push(fill("link", &[("link", &one.address)]));
+            }
+            if let Some(when) = one.merged.as_ref().filter(|_| task.is_open()) {
+                lines.push(fill("is_merged", &[("at", &at(when))]));
+            } else if one.finishes && whole && task.is_open() {
+                lines.push(say("will_finish"));
+            }
         }
         lines
     }
@@ -135,13 +160,14 @@ impl Page<'_> {
     }
 }
 
-pub fn task(task: &Task, me: &Who, chat: &Chat) -> String {
-    Page { me, chat }.task(task, true).join("\n")
+pub fn task(held: &Held, task: &Task, me: &Who) -> String {
+    let (board, chat) = (&held.board, &held.chat);
+    Page { board, me, chat }.task(task, true).join("\n")
 }
 
 pub fn board(held: &Held, me: &Who) -> String {
     let (chat, board) = (&held.chat, &held.board);
-    let page = Page { me, chat };
+    let page = Page { board, me, chat };
     let mut parts = vec![match chat.contact {
         None => fill(
             "board_own",
@@ -161,17 +187,10 @@ pub fn board(held: &Held, me: &Who) -> String {
             quoted(&goal.text)
         ));
     }
-    let open = |wanted: fn(&Task) -> bool| -> Vec<&Task> {
-        board.tasks.iter().filter(|task| wanted(task)).collect()
-    };
-    let sections = [
-        ("free", open(|one| one.state == State::Free)),
-        (
-            "work",
-            open(|one| one.state == State::Held && one.waits.is_none()),
-        ),
-        ("waits", open(|one| one.waits.is_some())),
-    ];
+    let open = board.tasks.iter().filter(|task| task.is_open());
+    let (waiting, rest): (Vec<&Task>, Vec<&Task>) = open.partition(|task| board.waits(task));
+    let (free, work) = rest.into_iter().partition(|task| task.state == State::Free);
+    let sections: [(&str, Vec<&Task>); 3] = [("free", free), ("work", work), ("waits", waiting)];
     if sections.iter().all(|(_, tasks)| tasks.is_empty()) {
         parts.push(say("none_open"));
     }

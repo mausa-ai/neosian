@@ -30,6 +30,9 @@ pub struct Request {
     pub title: Option<String>,
     pub text: Option<String>,
     pub link: Option<String>,
+    pub finishes: bool,
+    /// The beginning of the ID of the task it comes after.
+    pub after: Option<String>,
     pub contact: Option<String>,
     pub take: bool,
     pub take_over: bool,
@@ -122,14 +125,14 @@ impl Request {
         if let Some(wanted) = given(self.task.as_ref()) {
             let (held, task) = one(&mut boards, wanted)?;
             return Ok(Answer {
-                text: shown::task(&held.board.tasks[task], &me, &held.chat),
+                text: shown::task(held, &held.board.tasks[task], &me),
                 json: json!({"board": held.chat.id, "task": held.board.tasks[task]}),
             });
         }
         for held in &mut boards {
             // Nothing is lost when this does not work: the next look does it.
             if me.card.is_some() && self.may_write(home, held).is_ok() {
-                let _ = settle(chats, held, &me);
+                let _ = settle(chats, held);
             }
         }
         let parts: Vec<String> = boards.iter().map(|one| shown::board(one, &me)).collect();
@@ -166,11 +169,11 @@ impl Request {
 
     /// Something new on the board that is named, or on the project's own.
     fn write(&self, home: &Path, chats: &Chats) -> Result<Answer> {
-        let said = match self.command.as_str() {
+        let mut said = match self.command.as_str() {
             "add" => {
                 let title = within(self.need("title", self.title.as_ref())?, TITLE_CHARS)?;
                 json!({"do": "task", "title": title, "note": self.long()?,
-                    "link": self.address()?, "take": self.take})
+                    "link": self.address()?, "finishes": self.finishes, "take": self.take})
             }
             _ => {
                 let text = within(self.need("text", self.text.as_ref())?, TEXT_CHARS)?;
@@ -189,6 +192,11 @@ impl Request {
         };
         let mut held = chats.hold(chat)?;
         self.may_write(home, &held)?;
+        if self.command == "add"
+            && let Some(after) = self.after(&held)?
+        {
+            said["after"] = after;
+        }
         let (id, _) = chats.write_entry(&mut held, &said)?;
         let key = match (self.command.as_str(), self.take) {
             ("add", true) => "did_add_take",
@@ -213,8 +221,25 @@ impl Request {
         one.transpose()
     }
 
+    /// The task on the same board that this one comes after; `none` for none.
+    fn after(&self, held: &Held) -> Result<Option<Value>> {
+        let Some(wanted) = given(self.after.as_ref()) else {
+            return Ok(None);
+        };
+        if wanted.eq_ignore_ascii_case("none") {
+            return Ok(Some(Value::Null));
+        }
+        let found = held.find(wanted)?.ok_or_else(|| no_task(wanted))?;
+        Ok(Some(json!(found.id)))
+    }
+
     /// What to write for this command, if it fits the task as it stands.
-    fn said(&self, task: &Task, me: &Who, chat: &super::service::Chat) -> Result<Value> {
+    fn said(&self, held_here: &Held, task: &Task, me: &Who) -> Result<Value> {
+        let chat = &held_here.chat;
+        let after = self.after(held_here)?;
+        if after.as_ref() == Some(&json!(task.id)) {
+            return Err(Fail::Said(say("after_itself")));
+        }
         let name = [("task", short(&task.id))];
         let not = |key: &str| Err(Fail::Said(fill(key, &name)));
         let command = self.command.as_str();
@@ -241,20 +266,31 @@ impl Request {
                 if let Some(holder) = task.holder.as_ref().filter(|holder| !holder.mine) {
                     return Err(held(task, holder, "is_theirs", chat));
                 }
-                let text = self.need("text", self.text.as_ref())?;
-                said["text"] = json!(within(text, LINE_CHARS)?);
+                let after = after.filter(|after| command == "wait" && !after.is_null());
+                let text = match (given(self.text.as_ref()), &after) {
+                    (None, Some(_)) => None,
+                    _ => Some(self.need("text", self.text.as_ref())?),
+                };
+                said["text"] = json!(text.map(|text| within(text, LINE_CHARS)).transpose()?);
+                said["after"] = json!(after);
             }
             "done" => said["text"] = json!(self.long()?),
             "reopen" => said["do"] = json!("open"),
             "edit" => {
                 let title = given(self.title.as_ref());
                 let title = title.map(|one| within(one, TITLE_CHARS)).transpose()?;
+                let kept = task.link.as_ref().filter(|_| self.finishes);
+                let kept = kept.map(|link| link.address.clone());
+                let address = self.address()?.or(kept);
+                let finishes = address.as_ref().map(|_| self.finishes);
                 let news = [
                     ("title", json!(title)),
                     ("note", json!(self.long()?)),
-                    ("link", json!(self.address()?)),
+                    ("link", json!(address)),
+                    ("finishes", json!(finishes)),
                 ];
-                let news: Vec<_> = news.into_iter().filter(|(_, new)| !new.is_null()).collect();
+                let news = news.into_iter().filter(|(_, new)| !new.is_null());
+                let news: Vec<_> = news.chain(after.map(|new| ("after", new))).collect();
                 if news.is_empty() {
                     return Err(Fail::Said(say("nothing_new")));
                 }
@@ -273,14 +309,14 @@ impl Request {
         let mut boards = self.boards(home, chats)?;
         let (held, at) = one(&mut boards, wanted)?;
         self.may_write(home, held)?;
-        let said = self.said(&held.board.tasks[at], &chats.writer(), &held.chat)?;
+        let said = self.said(held, &held.board.tasks[at], &chats.writer())?;
         let (_, me) = chats.write_entry(held, &said)?;
         let task = &held.board.tasks[at];
         let counted = match self.command.as_str() {
             "take" => task.holder.as_ref().is_some_and(|holder| holder.same(&me)),
             "back" | "reopen" => task.state == State::Free,
             "done" => task.state == State::Done,
-            "wait" => task.waits.is_some(),
+            "wait" => held.board.waits(task) || task.after.is_some(),
             _ => true,
         };
         let name = [("task", short(&task.id))];
@@ -302,6 +338,11 @@ fn held_by(task: &Task, holder: &Who, chat: &super::service::Chat) -> Fail {
     held(task, holder, "was_faster", chat)
 }
 
+fn no_task(wanted: &str) -> Fail {
+    let shown = super::people::one_line(wanted, 40);
+    Fail::Said(fill("no_task", &[("task", &shown)]))
+}
+
 /// The board and the place on it of the one task `wanted` names.
 fn one<'a>(boards: &'a mut [Held], wanted: &str) -> Result<(&'a mut Held, usize)> {
     let mut found = None;
@@ -314,29 +355,22 @@ fn one<'a>(boards: &'a mut [Held], wanted: &str) -> Result<(&'a mut Held, usize)
             found = at.map(|at| (number, at));
         }
     }
-    let shown = super::people::one_line(wanted, 40);
-    let missing = || Fail::Said(fill("no_task", &[("task", &shown)]));
-    let (number, at) = found.ok_or_else(missing)?;
+    let (number, at) = found.ok_or_else(|| no_task(wanted))?;
     Ok((&mut boards[number], at))
 }
 
-/// Finish what this agent holds and whose pull request is merged.
-fn settle(chats: &Chats, held: &mut Held, me: &Who) -> Result<()> {
-    let mine = |task: &&Task| {
-        let holder = task.holder.as_ref();
-        task.state == State::Held && holder.is_some_and(|holder| holder.same(me))
-    };
-    let tasks: Vec<(String, String)> = held
-        .board
-        .tasks
-        .iter()
-        .filter(mine)
-        .filter_map(|task| Some((task.id.clone(), task.link.clone()?)))
-        .collect();
-    let merged = pulls::merged(tasks.iter().map(|(_, link)| link.as_str()));
-    for (id, link) in &tasks {
+/// Write down which pull requests of open tasks are merged. Only links from this
+/// side are looked up: the answer would tell the other side about a repository
+/// that it may not see.
+fn settle(chats: &Chats, held: &mut Held) -> Result<()> {
+    let open = held.board.tasks.iter().filter(|task| task.is_open());
+    let links = open.filter_map(|task| Some((task.id.clone(), task.link.clone()?)));
+    let links = links.filter(|(_, link)| link.by.mine && link.merged.is_none());
+    let links: Vec<(String, String)> = links.map(|(id, link)| (id, link.address)).collect();
+    let merged = pulls::merged(links.iter().map(|(_, link)| link.as_str()));
+    for (id, link) in &links {
         if merged.contains(&link.as_str()) {
-            let said = json!({"do": "done", "task": id, "merged": true});
+            let said = json!({"do": "merged", "task": id, "link": link});
             chats.write_entry(held, &said)?;
         }
     }

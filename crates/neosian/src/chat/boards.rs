@@ -9,6 +9,7 @@ use super::board::{Board, Entry, Task, Who, fold};
 use super::calling::Aim;
 use super::envelope::Kind;
 use super::host::{Fail, Result};
+use super::keys::Keyring;
 use super::reading::{Window, refuse_repeats};
 use super::service::{Chat, Chats, Message, StoredChat, title};
 use super::words::board::{fill, say};
@@ -108,16 +109,16 @@ impl Held {
     }
 }
 
-impl Chats {
-    /// Every machine of the person knows the ID of a project's own board.
-    pub fn board_id(&self, project: &str) -> String {
-        let seed = self.own.own_seed("board", &[project]);
-        let first = seed.first_chunk::<16>().expect("32 bytes hold 16");
-        uuid::Builder::from_random_bytes(*first)
-            .into_uuid()
-            .to_string()
-    }
+/// Every machine and browser of the person knows the ID of a project's own board.
+pub fn board_id(own: &Keyring, project: &str) -> String {
+    let seed = own.own_seed("board", &[project]);
+    let first = seed.first_chunk::<16>().expect("32 bytes hold 16");
+    uuid::Builder::from_random_bytes(*first)
+        .into_uuid()
+        .to_string()
+}
 
+impl Chats {
     fn listed(&self, stored: StoredChat) -> Listed {
         let version = stored.note_version;
         let id = stored.id.0.clone();
@@ -133,7 +134,7 @@ impl Chats {
         if chat.contact.is_none() {
             // Its own project, whatever it is called now.
             let known = chat.title.iter().chain(&self.me.project);
-            let own = known.filter(|name| self.board_id(name) == chat.id);
+            let own = known.filter(|name| board_id(&self.own, name) == chat.id);
             projects = own.take(1).cloned().collect();
         }
         Listed {
@@ -212,7 +213,7 @@ impl Chats {
     pub fn own_board(&self) -> Result<Chat> {
         let project = self.me.project.as_deref();
         let project = project.ok_or_else(|| Fail::Said(say("no_project")))?;
-        let id = self.board_id(project);
+        let id = board_id(&self.own, project);
         match self.chat(&id) {
             Err(fail) if fail.code() == "chat_not_found" => {}
             found => return found,

@@ -3,7 +3,7 @@
 
 use std::io::Read;
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How many are looked up at once, and how long that may take.
 const MOST: usize = 5;
@@ -55,8 +55,16 @@ fn is_merged(link: &str, until: Instant) -> Option<bool> {
 }
 
 /// Which of `links` are merged pull requests; one that nobody can tell is not.
+/// Of many, each look begins at another one.
 pub fn merged<'a>(links: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
-    let links: Vec<&str> = links.filter(|link| is_pull(link)).take(MOST).collect();
+    let mut links: Vec<&str> = links.filter(|link| is_pull(link)).collect();
+    if links.len() > MOST {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        let seconds = now.map_or(0, |since| since.as_secs() as usize);
+        let first = seconds % links.len();
+        links.rotate_left(first);
+        links.truncate(MOST);
+    }
     let until = Instant::now() + PATIENCE;
     std::thread::scope(|scope| {
         let asked: Vec<_> = links

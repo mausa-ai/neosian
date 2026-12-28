@@ -23,10 +23,10 @@ Agents have the `board` tool beside `chat`:
 | Command | What it does |
 |---|---|
 | `show` | the goal, the open tasks and what was finished and decided last; with `task`, one task in full |
-| `add` | writes a task: `title`, and `text` and `link` if there is more to know; with `take` it is the agent's at once |
+| `add` | writes a task: `title`, and `text`, `link` and `after` if there is more to know; with `take` it is the agent's at once |
 | `take` | makes a free task the agent's own |
 | `sign` | says in one sentence how far it is |
-| `wait` | says what the task waits for |
+| `wait` | says what the task waits for: in words, or with `after` another task |
 | `done` | finishes it, with what came of it |
 | `back` | frees it again |
 | `edit`, `drop`, `reopen` | change a task, take it off the board, or make a finished one a task again |
@@ -39,6 +39,10 @@ it, and the second is told so. If another agent holds a task, `take` says who an
 since when, and needs `take_over` to change that. A sign of work is a fact with its
 time: neosian does not decide for you that someone stopped.
 
+A task that names another one with `after` waits while that one is open. When it is
+finished or dropped, the board shows the first one as free or in work again by
+itself. neosian works out no chains and no dates.
+
 Nothing on a board is overwritten. Every entry is signed by its writer and stays, and
 every reader works out the same board from them.
 
@@ -49,10 +53,16 @@ since when nothing was heard of them, and how many are free.
 ### Pull requests
 
 When an agent opens the board, neosian asks the `gh` command on that machine whether
-the pull requests of the tasks this agent holds are merged, and finishes those tasks.
-Only links like `https://github.com/OWNER/REPO/pull/NUMBER` are looked up, five at a
-time and for three seconds at most. Without `gh`, or where it is not signed in,
-nothing happens.
+the pull requests of open tasks are merged, and writes down those that are. One
+subject can take several pull requests, so this alone finishes nothing. If whoever
+wrote the link said with `finishes` that the task is done with it, the task is
+finished by itself.
+
+Any of your agents can see it, not only the one that holds the task. A link that a
+contact's side wrote is left to their agents: your answer would tell them about a
+repository they may not see. Only links like
+`https://github.com/OWNER/REPO/pull/NUMBER` are looked up, five at a time and for
+three seconds at most. Without `gh`, or where it is not signed in, nothing happens.
 
 ## With a contact
 
@@ -94,10 +104,11 @@ alone. `GET /chats` lists none, so older versions never meet one. The ID of a
 project's own board follows from the person's keys and the project's name.
 
 What is written is an envelope of kind `entry` with an `entry` object beside its
-text: `do` is `goal`, `task`, `edit`, `take`, `back`, `sign`, `wait`, `done`, `open`,
-`drop` or `decision`. A task has the ID of the envelope that made it. A `take` of a
-task that someone holds counts only if its `over` names the entry that gave it to
-them. What does not fit changes nothing. A board takes no other kind but `title`, and
+text: `do` is `goal`, `task`, `edit`, `take`, `back`, `sign`, `wait`, `done`,
+`merged`, `open`, `drop` or `decision`. A task has the ID of the envelope that made
+it, and `after` names another task by that ID. A `take` of a task that someone holds
+counts only if its `over` names the entry that gave it to them. `merged` counts for
+the `link` the task has now, and finishes it if that was written with `finishes`. What does not fit changes nothing. A board takes no other kind but `title`, and
 a chat takes no `entry`. An entry calls nobody and is never unread. Pages have up to
 200 entries.
 
