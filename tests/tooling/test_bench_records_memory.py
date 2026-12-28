@@ -123,7 +123,8 @@ def test_the_budgets_are_the_declared_formula() -> None:
     assert bench.SAMPLES == 5
     assert {case: bench.budget(case) for case in bench.matrix()} == declared()
     assert (bench.POOL_CONNECTIONS, bench.POOL_BUFFER) == (4, 4 * MIB)
-    assert (bench.LEVEL, bench.LEVEL_PARTS, bench.WARM_LIMIT) == (0.25, 24, 128)
+    assert (bench.LEVEL, bench.LEVEL_PARTS, bench.WARM_LIMIT) == (0.25, 24, 256)
+    assert (bench.SLOW, bench.SLOW_IN_RUN) == (128, 3)
     pooled = {case: bench.budget(case, 4) for case in bench.matrix()}
     assert pooled == declared(pooled=True)
 
@@ -237,7 +238,7 @@ def fake_server() -> tuple[Any, list[tuple[str, dict[str, Any]]]]:
 def test_the_warm_up_sends_full_parts_until_level_then_discards() -> None:
     bodies = bench.warm_bodies()
     sizes = [len(json.dumps(body, separators=(",", ":"))) for body in bodies]
-    assert len(bodies) == 128 and all(900_000 < size <= 983_040 for size in sizes)
+    assert len(bodies) == 256 and all(900_000 < size <= 983_040 for size in sizes)
     post, sent = fake_server()
     readings = iter([12.0, 20.0, 24.0, 26.0] + [27.0] * 200)
     assert bench.warm_up(post, lambda: next(readings)) == (28, True)  # 27.0 x 25
@@ -250,32 +251,41 @@ def test_the_warm_up_sends_full_parts_until_level_then_discards() -> None:
 
 def test_a_process_that_never_levels_fails_and_names_its_operation() -> None:
     post, sent = fake_server()
-    growth = iter([12.0 + 0.5 * n for n in range(200)])
-    assert bench.warm_up(post, lambda: next(growth)) == (128, False)
-    assert len(sent) == 129 and sent[-1][1]["discard"] is True
+    growth = iter([12.0 + 0.5 * n for n in range(300)])
+    assert bench.warm_up(post, lambda: next(growth)) == (256, False)
+    assert len(sent) == 257 and sent[-1][1]["discard"] is True
     case = Case("restore part", "messages", 16 * MIB)
-    assert bench.verdicts(late((case, 1), (case, 3))) == [
-        f"restore part messages 16 MiB #{sample}: resident size never levelled"
-        " within 128 parts"
-        for sample in (1, 3)
+    results = measured(within())
+    for m in results:  # one process in the whole run is enough
+        if (m.case, m.sample) == (case, 3):
+            m.levelled, m.warm_parts = False, 256
+    assert bench.verdicts(results) == [
+        "restore part messages 16 MiB #3: resident size never levelled within 256 parts"
     ]
 
 
-def late(*samples: tuple[Case, int]) -> list[Measured]:
-    """A run within its budgets in which these samples never levelled."""
+def test_a_slow_process_passes_and_is_printed() -> None:
+    """A slow process goes on past 128 parts and levels (K10)."""
+    post, _ = fake_server()
+    slow = iter([12.0 + 0.5 * min(n, 115) for n in range(300)])
+    assert bench.warm_up(post, lambda: next(slow)) == (139, True)
     results = measured(within())
     for m in results:
-        if (m.case, m.sample) in samples:
-            m.levelled, m.warm_parts = False, 128
-    return results
+        m.warm_parts = 50
+    assert bench.settling(results).endswith("median 50, most 50; over 128: none")
+    results[0].warm_parts = 139
+    assert bench.verdicts(results) == []
+    named = f"{results[0].case.operation} {results[0].case.series}"
+    assert f"most 139; over 128: {named}" in bench.settling(results)
 
 
-def test_one_late_process_of_a_case_is_noise_and_three_in_a_run_are_not() -> None:
-    """One in a thousand creeps past the limit in any release (K10)."""
-    one, two, three = ((case, 0) for case in bench.matrix()[:3])
-    assert bench.verdicts(late(one)) == []
-    assert bench.verdicts(late(one, two)) == []
-    assert len(bench.verdicts(late(one, two, three))) == 3
+def test_more_than_three_slow_processes_fail_a_run() -> None:
+    """A leak in jumps still finds 24 flat parts, late, in many processes (K10)."""
+    run = [{"warm_parts": 128}] * 300 + [{"warm_parts": 129}] * 3
+    assert bench.shifted(run) == []
+    assert bench.shifted([*run, {"warm_parts": 256}]) == [
+        "4 processes needed over 128 parts to level, not 3"
+    ]
 
 
 def test_a_flat_matrix_within_budget_passes() -> None:
@@ -488,8 +498,8 @@ def test_each_process_warms_with_the_route_it_measures() -> None:
 def test_the_restore_warm_up_stages_a_throwaway_restore_then_discards() -> None:
     bodies = bench.warm_bodies("store/restore_records")
     sizes = [len(json.dumps(body, separators=(",", ":"))) for body in bodies]
-    assert len(bodies) == 128 and all(900_000 < size <= 983_040 for size in sizes)
-    assert bodies[0]["turns"][0]["bytes"] == 128 * MIB
+    assert len(bodies) == 256 and all(900_000 < size <= 983_040 for size in sizes)
+    assert bodies[0]["turns"][0]["bytes"] == 256 * MIB
     assert "turns" not in bodies[1] and bodies[1]["records"][0]["turn"] == 1
     assert {item["kind"] for body in bodies for item in body["records"]} == {
         "prompt",

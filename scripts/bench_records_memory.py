@@ -25,7 +25,7 @@ A cold PostgreSQL process peaks lower (18.7 MiB after one part) and rises to
 a plateau over its first parts, as its four pooled connections and its
 caches fill; a FileStore process does the same by about 6 MiB. So every
 gated process, on both stores, first sends full parts until its resident
-size has risen by at most 256 KiB over the last 24 parts, at most 128
+size has risen by at most 256 KiB over the last 24 parts, at most 256
 parts, then discards that draft and runs the measured sequence (K9: on
 Linux after K8, FileStore restore parts still rose 4.12 MiB, medians 20.0 /
 21.8 / 24.2 MiB for turns of 1, 4 and 16 MiB against a level 23.2 / 24.9 /
@@ -93,10 +93,14 @@ measurement and none to fit a product number:
    restore and commit cases warm with a throwaway restore.
 8. K9, a stricter level test: level over 24 parts (was 8), at most 128 parts
    (was 64), because a Linux process judged level over eight was still rising.
-9. K10, a bounded straggler: one process in a thousand creeps about 1 MiB past
-   128 parts in any release (4 of 2951 in 3.6.0, 2 of 2951 in 3.7.0), so one run
-   in five failed on noise; a case with two of its five late still fails, and so
-   does a store with more than two late in all, as growth would leave them.
+9. K10, room for a slow process: at most 256 parts (was 128). Of 17,640
+   processes of 3.6.0 and 3.7.1 on both stores, followed to 512 parts, three
+   passed 128 and levelled at 137, 138 and 143; none kept rising. Every process
+   past 128 parts is printed, and more than three in a run fail it: memory that
+   grows in jumps can stay flat for 24 parts by chance, but many processes then
+   need over 128. A healthy run has four about once in 17,000 runs. For a day in
+   December 2026 the gate allowed two late processes a store instead, which
+   could not tell a slow process from a leak.
 """
 
 from __future__ import annotations
@@ -115,7 +119,6 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from collections import Counter
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
@@ -151,8 +154,6 @@ FLAT: Final = 4.0  # MiB the median rises by at most, the gate's guard (K7)
 FLAT_TARGET: Final = 2.0  # MiB, the design's flatness target, reported (K7)
 SAMPLES: Final = 5  # fresh processes per gated case (K2)
 OUTLIER: Final = 2.0  # MiB one sample may pass its ceiling by (K3)
-LATE_IN_CASE: Final = 1  # samples of one case that may miss WARM_LIMIT (K10)
-LATE_IN_ALL: Final = 2  # samples of one store's run that may miss it (K10)
 FILE_CEILING: Final = 24.0  # MiB, K5's macOS-declared FileStore ceiling, reported
 FILE_GUARD: Final = 32.0  # MiB, every FileStore operation, gated (K7)
 POSTGRES_GUARD: Final = 48.0  # MiB, every PostgreSQL operation, gated (K7)
@@ -165,7 +166,9 @@ POOL_CONNECTIONS: Final = 4  # its CONNECTIONS; the budgets are declared for 4
 POOL_BUFFER: Final = 4 * MIB  # what a connection keeps after one part (K1)
 LEVEL: Final = 0.25  # MiB of resident rise allowed over the last LEVEL_PARTS
 LEVEL_PARTS: Final = 24  # full parts the resident size must stay level over (K9)
-WARM_LIMIT: Final = 128  # full parts within which a process should level (K9, K10)
+WARM_LIMIT: Final = 256  # full parts within which every process levels (K9, K10)
+SLOW: Final = 128  # full parts past which a process is printed as slow (K10)
+SLOW_IN_RUN: Final = 3  # slow processes a run may have, all stores together (K10)
 # Corpus settings, frozen with the budgets.
 TURN_SIZES: Final = (1 * MIB, 4 * MIB, 16 * MIB)
 CONVERSATION_SIZES: Final = (16 * MIB, 32 * MIB, 64 * MIB)
@@ -334,20 +337,17 @@ def series_peaks(results: list[Measured]) -> dict[tuple[str, str], dict[int, flo
 
 def verdicts(results: list[Measured], pool: int = 0) -> list[str]:
     """Every failure: a case not measured SAMPLES times, or (on a pooled
-    store) without the warm-up, more samples that never levelled than K10
-    allows, a median over its ceiling, a sample more than OUTLIER over it,
-    medians rising past FLAT."""
+    store) without the warm-up, a sample that never levelled, a median over
+    its ceiling, a sample more than OUTLIER over it, medians rising past FLAT."""
     failures = [
         f"not measured: {c.operation} {c.series} {label(c)}" for c in missing(results)
     ]
     cold = {m.case for m in results if not m.warm}
-    late = [m for m in results if not m.levelled]
-    in_case = Counter(m.case for m in late)
     failures += [
         f"{m.case.operation} {m.case.series} {label(m.case)} #{m.sample}: resident"
         f" size never levelled within {WARM_LIMIT} parts"
-        for m in late
-        if len(late) > LATE_IN_ALL or in_case[m.case] > LATE_IN_CASE
+        for m in results
+        if not m.levelled
     ]
     for case, peaks in samples_of(results).items():
         name = f"{case.operation} {case.series} {label(case)}"
@@ -371,6 +371,29 @@ def verdicts(results: list[Measured], pool: int = 0) -> list[str]:
         if len(medians) > 1 and not flat:
             failures.append(f"{operation} {series}: not flat, rose {spread:.2f} MiB")
     return failures
+
+
+def settling(results: list[Measured]) -> str:
+    """How many parts the processes needed to level, each slow one named (K10)."""
+    sent = [m.warm_parts for m in results]
+    slow = [
+        f"{m.case.operation} {m.case.series} {label(m.case)} #{m.sample}"
+        f" ({m.warm_parts})"
+        for m in results
+        if m.warm_parts > SLOW
+    ]
+    return (
+        f"warm-up parts: median {statistics.median(sent):.0f}, most {max(sent)};"
+        f" over {SLOW}: {', '.join(slow) or 'none'}"
+    )
+
+
+def shifted(results: list[dict[str, Any]]) -> list[str]:
+    """A failure when more processes of a whole run are slow than chance explains."""
+    slow = sum(m["warm_parts"] > SLOW for m in results)
+    if slow <= SLOW_IN_RUN:
+        return []
+    return [f"{slow} processes needed over {SLOW} parts to level, not {SLOW_IN_RUN}"]
 
 
 def missing(results: list[Measured]) -> list[Case]:
@@ -586,18 +609,19 @@ def level_after(resident: list[float]) -> int | None:
 
 @cache
 def warm_bodies(route: str = WRITES) -> tuple[dict[str, Any], ...]:
-    """The first WARM_LIMIT full parts of the warm-up for `route`: a 128 MiB
-    tool result turn as a draft, or a 128 MiB turn of messages as a restore."""
+    """The first WARM_LIMIT full parts of the warm-up for `route`: a tool
+    result turn of WARM_LIMIT MiB as a draft, or one of messages as a restore."""
+    size = WARM_LIMIT * MIB
     if route == RESTORES:
-        turn = pieces(MESSAGES, 128 * MIB)
+        turn = pieces(MESSAGES, size)
         header = {"turn": 1, "created_at": STAMP, "actor": ACTOR, "redacted": False}
-        header.update(records=record_count([turn]), bytes=128 * MIB)
+        header.update(records=record_count([turn]), bytes=size)
         fixed = {"conversation_id": "warm-up", "restore": "warm"}
         bodies = parts(fixed, records(turn, 1), {"turns": [header]})
     else:
-        turn = pieces(RESULT, 128 * MIB)
+        turn = pieces(RESULT, size)
         fixed = {"conversation_id": "warm-up", "draft": "warm"}
-        bodies = parts(fixed, records(turn), {"turn_bytes": 128 * MIB})
+        bodies = parts(fixed, records(turn), {"turn_bytes": size})
     return tuple(bodies[:WARM_LIMIT])
 
 
@@ -883,6 +907,7 @@ def run(store: Store) -> tuple[list[str], dict[str, Any]]:
     cold = _measure_all(store, warm=False, cold=True, tag="/cold")  # recorded
     evidence["cold"] = [asdict(m) for m in cold]
     results = _measure_all(store, True, False, "/steady")
+    print(f"{store.name + '/steady':<16}{settling(results)}")
     failures = verdicts(results, store.pool)
     seals, commits = timing(store)
     for shape, samples in seals.items():
@@ -954,6 +979,7 @@ def main(argv: list[str] | None = None) -> int:
         except GateFailure as error:
             found = [f"{name}: {error}"]
         failures += found
+    failures += shifted([m for e in evidence.values() for m in e["results"]])
     if args.evidence:
         args.evidence.write_text(json.dumps(evidence, indent=1))
     for failure in failures:
