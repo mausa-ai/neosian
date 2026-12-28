@@ -2,7 +2,7 @@
 //! the person confirmed, and sent once even when an answer is lost.
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Map, Value, json};
 
 use super::calling::{Aim, Heard};
 use super::card::Card;
@@ -37,6 +37,8 @@ pub enum Said<'a> {
     Question(&'a Asked),
     /// The number of the question, and the answer in words.
     Answer(u64, &'a Answered, &'a str),
+    /// What is written on a board, and the same in short words.
+    Entry(&'a Map<String, Value>, &'a str),
 }
 
 impl Target {
@@ -48,7 +50,7 @@ impl Target {
 impl Chats {
     /// Everyone a message is sealed for: this person, and the contact by the
     /// keys the person confirmed.
-    fn members(&self, contact: Option<&str>) -> Result<Vec<Bundle>> {
+    pub(super) fn members(&self, contact: Option<&str>) -> Result<Vec<Bundle>> {
         let mut members = vec![self.own.current()];
         if let Some(id) = contact {
             let person = self
@@ -63,7 +65,7 @@ impl Chats {
         Ok(members)
     }
 
-    fn envelope(
+    pub(super) fn envelope(
         &self,
         members: &[Bundle],
         place: (&str, Kind),
@@ -79,7 +81,7 @@ impl Chats {
 
     /// Who writes, as a message or a title says it. A project's name is for
     /// the person's own agents alone.
-    fn about(&self, contact: Option<&str>, card: Option<Card>) -> About {
+    pub(super) fn about(&self, contact: Option<&str>, card: Option<Card>) -> About {
         let project = self.me.project.clone();
         About {
             agent: self.me.agent.clone(),
@@ -112,6 +114,11 @@ impl Chats {
                 about.answer = Some((*answered).clone());
                 body["answers"] = json!(seq);
                 (Kind::Message, (*text).to_owned())
+            }
+            Said::Entry(entry, text) => {
+                about.entry = Some((*entry).clone());
+                about.card = self.signs()?;
+                (Kind::Entry, (*text).to_owned())
             }
         };
         if kind == Kind::Message {

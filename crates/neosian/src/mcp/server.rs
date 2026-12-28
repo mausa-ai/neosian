@@ -117,9 +117,10 @@ impl Server {
         self.feedback.as_ref()
     }
 
-    /// Serve `chat` on a machine that may read the person's chats.
+    /// Serve `chat` and `board` on a machine that may read the person's chats.
     pub fn with_chat(mut self, config: super::tools::chat::Config) -> Self {
         self.tools.push(super::tools::chat::tool(&config));
+        self.tools.push(super::tools::board::tool());
         if let Some(looks) = crate::chat::hearing::instruction(config.agent()) {
             self.instructions = format!("{}\n{looks}", self.instructions.trim_end());
         }
@@ -127,10 +128,9 @@ impl Server {
         self
     }
 
-    /// Serve `chat` alone, on an account that includes nothing else.
+    /// Serve these two alone, on an account that includes nothing else.
     pub fn only_chat(mut self) -> Self {
-        self.tools
-            .retain(|tool| tool.name == super::tools::chat::NAME);
+        self.tools.retain(|tool| is_shared(tool.name));
         self
     }
 
@@ -171,7 +171,7 @@ impl Server {
                     "annotations": {
                         "destructiveHint": tool.destructive,
                         "idempotentHint": tool.read_only,
-                        "openWorldHint": is_harness(tool.name) || tool.name == super::tools::chat::NAME,
+                        "openWorldHint": is_harness(tool.name) || is_shared(tool.name),
                         "readOnlyHint": tool.read_only,
                     },
                     "description": tool.description,
@@ -269,6 +269,11 @@ impl Server {
             Err(error) => internal(&error.text()),
         }
     }
+}
+
+/// Tools that reach other people's agents, through the host.
+fn is_shared(name: &str) -> bool {
+    [super::tools::chat::NAME, super::tools::board::NAME].contains(&name)
 }
 
 /// The harness tool reaches another harness and its provider (§40.50).

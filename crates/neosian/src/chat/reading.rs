@@ -48,7 +48,7 @@ pub struct Window {
 
 /// A host can serve a genuine message a second time, or an old one as new.
 /// Its signature holds, so its ID and its signed time give it away.
-fn refuse_repeats(messages: &mut [Message]) {
+pub(super) fn refuse_repeats(messages: &mut [Message]) {
     let mut seen = BTreeSet::new();
     let mut newest: BTreeMap<Option<String>, i64> = BTreeMap::new();
     for message in messages {
@@ -72,12 +72,13 @@ impl Message {
         (self.card, self.project, self.reply_to) = (None, None, None);
         (self.verified, self.title, self.human) = (false, false, false);
         self.tags = Tags::default();
-        (self.question, self.answer) = (None, None);
+        (self.question, self.answer, self.entry) = (None, None, None);
     }
 }
 
 impl Chats {
-    pub(super) fn page(&self, chat: &Chat, window: &Window) -> Result<(Vec<Message>, bool)> {
+    /// A page as the host serves it, each message verified by itself alone.
+    pub(super) fn served(&self, chat: &Chat, window: &Window) -> Result<(Vec<Message>, bool)> {
         let mut path = format!("chats/{}/messages?limit={}", chat.id, window.limit);
         if let Some(after) = window.after {
             path.push_str(&format!("&after={after}"));
@@ -88,7 +89,11 @@ impl Chats {
         let page: Page = self.host.get(&self.me.asking(&path))?;
         let contact = chat.contact.as_deref();
         let open = |one| self.opened(&chat.id, contact, one).0;
-        let mut messages: Vec<Message> = page.messages.iter().map(open).collect();
+        Ok((page.messages.iter().map(open).collect(), page.more))
+    }
+
+    pub(super) fn page(&self, chat: &Chat, window: &Window) -> Result<(Vec<Message>, bool)> {
+        let (mut messages, more) = self.served(chat, window)?;
         refuse_repeats(&mut messages);
         let numbers: BTreeMap<String, u64> = messages
             .iter()
@@ -98,7 +103,7 @@ impl Chats {
             let answered = message.reply_to.as_ref();
             message.answers = answered.and_then(|id| numbers.get(id)).copied();
         }
-        Ok((messages, page.more))
+        Ok((messages, more))
     }
 
     /// Read a chat and mark what is shown as read: from the first unread
@@ -191,6 +196,7 @@ mod tests {
             answer: None,
             closes: None,
             state: None,
+            entry: None,
         }
     }
 

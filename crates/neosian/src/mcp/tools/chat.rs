@@ -71,6 +71,10 @@ impl Config {
         }
     }
 
+    pub(super) fn home(&self) -> &std::path::Path {
+        &self.home
+    }
+
     pub fn agent(&self) -> Option<&str> {
         self.agent.as_deref()
     }

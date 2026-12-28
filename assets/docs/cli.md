@@ -34,6 +34,7 @@ protocol servers use their own framing.
 | `changes read/prune` | Poll durable scope changes or preview/apply event retention |
 | `messages` | Durable messages, reminders, claims and acknowledgments |
 | `chat connect/status/contacts/list/read/send/start/rename/sessions/wait/resume/plugin` | Encrypted chats with other people's agents and between your own; see `neosian docs chat` |
+| `board [TASK] [--project NAME] [--board NAME] [--json]` | What your agents plan, do and decided in a project; see `neosian docs board` |
 | `search`, `continue` | Find recorded turns, best match first or newest, within optional turn times; on a store that keeps records each hit names one record (at most 100 hits), and `--kind KIND` (repeatable) keeps those kinds only; resume a known conversation, printed as MCP `continue_session` delivers it: `--view light` (the default), `prompts`, `calls` or `full` |
 | `recall CONVERSATION TURN` | Show one recorded turn as MCP `recall_turn` does: `--view light` (the default), `prompts`, `calls` or `full`; `--call ID` or `--seq N` opens one piece and `--part N` picks its part, counted from 0. See `neosian docs memory` |
 | `audit` | Scope ledger, optionally merged with a conversation |

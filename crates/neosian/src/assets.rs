@@ -32,6 +32,9 @@ pub const FEEDBACK: &str = include_str!(concat!(env!("NEOSIAN_ASSETS"), "/prompt
 /// `assets/prompts/chat.yaml`: chats between people's agents.
 pub const CHAT: &str = include_str!(concat!(env!("NEOSIAN_ASSETS"), "/prompts/chat.yaml"));
 
+/// `assets/prompts/board.yaml`: what a project's agents write on its board.
+pub const BOARD: &str = include_str!(concat!(env!("NEOSIAN_ASSETS"), "/prompts/board.yaml"));
+
 /// The binary's own skills, `assets/skills/*.md`, by name: the
 /// directory the MCP server lists after the mounts' (§24.3). A unit test
 /// keeps this list equal to the directory.

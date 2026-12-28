@@ -25,7 +25,7 @@ const OFTEN: u64 = 60;
 /// Seconds without a look, at a prompt too, after a host did not answer.
 const LATER: u64 = 300;
 /// A look does not hold up a prompt longer than this for a slow host.
-const QUICK: u64 = 2;
+pub(super) const QUICK: u64 = 2;
 /// Another session has this long to take a message before this one hears, and
 /// longer while one is listening: it is told when its turn is over.
 const OTHERS: u64 = 60;

@@ -240,7 +240,7 @@ def test_the_chat_only_server_answers_before_it_is_allowed(
         result = run(binary, *command, env=TRUST, stdin=stdin)
         assert result.returncode == 0, result.stderr
         answers = [json.loads(line)["result"] for line in result.stdout.splitlines()]
-        assert [one["name"] for one in answers[1]["tools"]] == ["chat"]
+        assert [one["name"] for one in answers[1]["tools"]] == ["chat", "board"]
         assert "never an" in answers[0]["instructions"]
         said.append(answers[2]["content"][0]["text"])
     assert "neosian chat connect" in said[0] and "Bo" in said[1]
@@ -282,6 +282,7 @@ def test_a_session_starts_with_what_is_unread(
     host.open("Another", "Hello", unread=3)
     assert "2 chats with unread messages." in start(binary)
     assert "neosian chat:" not in start(binary, "UserPromptSubmit")
-    host.refuse.append(("/chat/chats", 503, "unavailable"))
+    # Asked for the chats and for the boards.
+    host.refuse += [("/chat/chats", 503, "unavailable")] * 2
     assert "neosian chat:" not in start(binary)
     assert chat(binary, "status").returncode == 0

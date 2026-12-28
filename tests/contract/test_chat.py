@@ -37,20 +37,28 @@ def host() -> Iterator[ChatHost]:
         yield found
 
 
-def tool(binary: Binary, *calls: dict[str, Any], args: tuple[str, ...] = ()) -> Any:
-    """The tools listed, and what each `chat` call answered: (text, failed)."""
+def tool(
+    binary: Binary,
+    *calls: dict[str, Any],
+    args: tuple[str, ...] = (),
+    name: str = "chat",
+    client: str = "claude-code",
+    env: dict[str, str] | None = None,
+) -> Any:
+    """The tools listed, and what each call of `name` answered: (text, failed)."""
     requests = [
         {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}},
         {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
     ]
     for number, arguments in enumerate(calls, 2):
-        params = {"name": "chat", "arguments": arguments}
+        params = {"name": name, "arguments": arguments}
         requests.append(
             {"jsonrpc": "2.0", "id": number, "method": "tools/call", "params": params}
         )
     lines = "".join(json.dumps(one) + "\n" for one in requests)
-    actor = ("--actor", "mcp:claude-code")
-    result = run(binary, "mcp", *actor, *args, env=TRUST, stdin=lines)
+    actor = ("--actor", f"mcp:{client}")
+    known = {**TRUST, **(env or {})}
+    result = run(binary, "mcp", *actor, *args, env=known, stdin=lines)
     assert result.returncode == 0, result.stderr
     answers = [json.loads(line)["result"] for line in result.stdout.splitlines()]
     said = [(one["content"][0]["text"], one["isError"]) for one in answers[2:]]

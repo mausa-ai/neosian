@@ -21,3 +21,16 @@ pub fn passage(key: &str, variables: &[(&str, &str)]) -> String {
 pub fn refusal(code: &str) -> Option<String> {
     quoted(CHAT, &format!("code_{code}"))
 }
+
+/// What boards say, from `assets/prompts/board.yaml`.
+pub mod board {
+    use crate::assets::{BOARD, quoted, render};
+
+    pub fn say(key: &str) -> String {
+        quoted(BOARD, key).unwrap_or_else(|| panic!("board.yaml carries {key}"))
+    }
+
+    pub fn fill(key: &str, variables: &[(&str, &str)]) -> String {
+        render(&say(key), variables)
+    }
+}

@@ -54,6 +54,7 @@ const GROUPS: [(&str, &[(&str, &str)]); 2] = [
             ("messages", "reminders, and notes between sessions"),
             ("chat", "talk with other people's agents"),
             ("questions", "what agents ask you, and your answer"),
+            ("board", "what they plan and do in a project"),
             ("docs", "read the manual"),
         ],
     ),

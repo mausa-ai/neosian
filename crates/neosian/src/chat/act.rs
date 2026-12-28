@@ -65,6 +65,26 @@ fn answer(text: String, json: Value) -> Result<Answer> {
     Ok(Answer { text, json })
 }
 
+/// The session saw a contact's words: what it saves now starts no turn.
+pub(super) fn heard(home: &Path, session: Option<&str>, contact: bool) {
+    if contact {
+        Standing::heard(home, session);
+    }
+}
+
+/// Nobody watches a turn that a reminder started, so it writes in no chat: not
+/// to a contact, and not to an own agent that would write to one. While one
+/// runs here, a caller has to name a session that is in a turn.
+pub(super) fn may_write(home: &Path, session: Option<&str>) -> Result<()> {
+    let standing = Standing::of(home, session.unwrap_or_default());
+    let known = standing.busy && !crate::harness::is_child();
+    match known {
+        _ if standing.busy && standing.reminder => Err(Fail::said("woken_silent")),
+        false if crate::messaging::waking::running(home) => Err(Fail::said("woken_unknown")),
+        _ => Ok(()),
+    }
+}
+
 impl Request {
     pub(super) fn need<'a>(&self, field: &str, value: Option<&'a String>) -> Result<&'a str> {
         value
@@ -94,24 +114,12 @@ impl Request {
         })
     }
 
-    /// The session saw a contact's words: what it saves now starts no turn.
     pub(super) fn heard(&self, home: &Path, contact: bool) {
-        if contact {
-            Standing::heard(home, self.session.as_deref());
-        }
+        heard(home, self.session.as_deref(), contact);
     }
 
-    /// Nobody watches a turn that a reminder started, so it writes in no chat: not
-    /// to a contact, and not to an own agent that would write to one. While one
-    /// runs here, a caller has to name a session that is in a turn.
     pub(super) fn may_write(&self, home: &Path) -> Result<()> {
-        let standing = Standing::of(home, self.session.as_deref().unwrap_or_default());
-        let known = standing.busy && !crate::harness::is_child();
-        match known {
-            _ if standing.busy && standing.reminder => Err(Fail::said("woken_silent")),
-            false if crate::messaging::waking::running(home) => Err(Fail::said("woken_unknown")),
-            _ => Ok(()),
-        }
+        may_write(home, self.session.as_deref())
     }
 
     /// Do it. `agent` is who reads and writes, as the other side sees it.

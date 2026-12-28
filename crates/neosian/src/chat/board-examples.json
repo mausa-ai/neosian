@@ -1,0 +1,762 @@
+[
+ {
+  "people": {
+   "zanos": {
+    "mine": true,
+    "card": "018f0000-0000-7000-8000-0000000000d1",
+    "name": "Zanos",
+    "human": false
+   },
+   "sinan": {
+    "mine": true,
+    "card": "018f0000-0000-7000-8000-0000000000d2",
+    "name": "Sinan",
+    "human": false
+   },
+   "vizir": {
+    "mine": false,
+    "card": "018f0000-0000-7000-8000-0000000000d3",
+    "name": "Vizir",
+    "human": false
+   },
+   "burak": {
+    "mine": true,
+    "card": null,
+    "name": null,
+    "human": true
+   }
+  },
+  "name": "from the goal to done",
+  "entries": [
+   {
+    "id": "018f0000-0000-7000-8000-000000000001",
+    "at": "2026-12-28T10:01:00.000Z",
+    "who": "burak",
+    "entry": {
+     "do": "goal",
+     "text": "Agents are recognised\nat a glance."
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000002",
+    "at": "2026-12-28T10:02:00.000Z",
+    "who": "zanos",
+    "entry": {
+     "do": "task",
+     "title": "A colour for each agent",
+     "note": "In light and dark mode.",
+     "link": "https://github.com/mausa-ai/neosian/pull/209",
+     "take": true
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000003",
+    "at": "2026-12-28T10:03:00.000Z",
+    "who": "zanos",
+    "entry": {
+     "do": "task",
+     "title": "Draw the  first\nrobots",
+     "note": null,
+     "link": null
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000004",
+    "at": "2026-12-28T10:04:00.000Z",
+    "who": "burak",
+    "entry": {
+     "do": "task",
+     "title": "Try it on a phone"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000005",
+    "at": "2026-12-28T10:05:00.000Z",
+    "who": "sinan",
+    "entry": {
+     "do": "take",
+     "task": "018f0000-0000-7000-8000-000000000003"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000006",
+    "at": "2026-12-28T10:06:00.000Z",
+    "who": "zanos",
+    "entry": {
+     "do": "sign",
+     "task": "018f0000-0000-7000-8000-000000000002",
+     "text": "Dark mode is measured"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000007",
+    "at": "2026-12-28T10:07:00.000Z",
+    "who": "sinan",
+    "entry": {
+     "do": "wait",
+     "task": "018f0000-0000-7000-8000-000000000003",
+     "text": "Burak's answer about the hats"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000008",
+    "at": "2026-12-28T10:08:00.000Z",
+    "who": "zanos",
+    "entry": {
+     "do": "done",
+     "task": "018f0000-0000-7000-8000-000000000002",
+     "text": null,
+     "merged": true
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000009",
+    "at": "2026-12-28T10:09:00.000Z",
+    "who": "zanos",
+    "entry": {
+     "do": "decision",
+     "text": "Only participants wake each other.",
+     "by": "human"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-00000000000a",
+    "at": "2026-12-28T10:10:00.000Z",
+    "who": "burak",
+    "entry": {
+     "do": "edit",
+     "task": "018f0000-0000-7000-8000-000000000004",
+     "title": "Try it on two phones",
+     "note": "One of them old."
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-00000000000b",
+    "at": "2026-12-28T10:11:00.000Z",
+    "who": "burak",
+    "entry": {
+     "do": "goal",
+     "text": "Agents work together."
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-00000000000c",
+    "at": "2026-12-28T10:12:00.000Z",
+    "who": "burak",
+    "entry": {
+     "do": "take",
+     "task": "018f0000-0000-7000-8000-000000000004"
+    }
+   }
+  ],
+  "board": {
+   "goal": {
+    "text": "Agents work together.",
+    "at": "2026-12-28T10:11:00.000Z",
+    "by": {
+     "mine": true,
+     "card": null,
+     "name": null,
+     "human": true
+    }
+   },
+   "tasks": [
+    {
+     "id": "018f0000-0000-7000-8000-000000000002",
+     "title": "A colour for each agent",
+     "note": "In light and dark mode.",
+     "link": "https://github.com/mausa-ai/neosian/pull/209",
+     "at": "2026-12-28T10:02:00.000Z",
+     "by": {
+      "mine": true,
+      "card": "018f0000-0000-7000-8000-0000000000d1",
+      "name": "Zanos",
+      "human": false
+     },
+     "state": "done",
+     "holder": {
+      "mine": true,
+      "card": "018f0000-0000-7000-8000-0000000000d1",
+      "name": "Zanos",
+      "human": false
+     },
+     "claim": "018f0000-0000-7000-8000-000000000002",
+     "waits": null,
+     "sign": {
+      "text": "Dark mode is measured",
+      "at": "2026-12-28T10:06:00.000Z"
+     },
+     "ended": {
+      "text": null,
+      "merged": true,
+      "at": "2026-12-28T10:08:00.000Z",
+      "by": {
+       "mine": true,
+       "card": "018f0000-0000-7000-8000-0000000000d1",
+       "name": "Zanos",
+       "human": false
+      }
+     },
+     "since": "2026-12-28T10:02:00.000Z"
+    },
+    {
+     "id": "018f0000-0000-7000-8000-000000000003",
+     "title": "Draw the first robots",
+     "note": null,
+     "link": null,
+     "at": "2026-12-28T10:03:00.000Z",
+     "by": {
+      "mine": true,
+      "card": "018f0000-0000-7000-8000-0000000000d1",
+      "name": "Zanos",
+      "human": false
+     },
+     "state": "held",
+     "holder": {
+      "mine": true,
+      "card": "018f0000-0000-7000-8000-0000000000d2",
+      "name": "Sinan",
+      "human": false
+     },
+     "claim": "018f0000-0000-7000-8000-000000000005",
+     "waits": "Burak's answer about the hats",
+     "sign": {
+      "text": null,
+      "at": "2026-12-28T10:07:00.000Z"
+     },
+     "ended": null,
+     "since": "2026-12-28T10:05:00.000Z"
+    },
+    {
+     "id": "018f0000-0000-7000-8000-000000000004",
+     "title": "Try it on two phones",
+     "note": "One of them old.",
+     "link": null,
+     "at": "2026-12-28T10:04:00.000Z",
+     "by": {
+      "mine": true,
+      "card": null,
+      "name": null,
+      "human": true
+     },
+     "state": "held",
+     "holder": {
+      "mine": true,
+      "card": null,
+      "name": null,
+      "human": true
+     },
+     "claim": "018f0000-0000-7000-8000-00000000000c",
+     "waits": null,
+     "sign": {
+      "text": null,
+      "at": "2026-12-28T10:12:00.000Z"
+     },
+     "ended": null,
+     "since": "2026-12-28T10:12:00.000Z"
+    }
+   ],
+   "decisions": [
+    {
+     "id": "018f0000-0000-7000-8000-000000000009",
+     "text": "Only participants wake each other.",
+     "human": true,
+     "at": "2026-12-28T10:09:00.000Z",
+     "by": {
+      "mine": true,
+      "card": "018f0000-0000-7000-8000-0000000000d1",
+      "name": "Zanos",
+      "human": false
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "two take the same task, and one takes over",
+  "entries": [
+   {
+    "id": "018f0000-0000-7000-8000-000000000002",
+    "at": "2026-12-28T10:02:00.000Z",
+    "who": "zanos",
+    "entry": {
+     "do": "task",
+     "title": "Read the texts"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000003",
+    "at": "2026-12-28T10:03:00.000Z",
+    "who": "zanos",
+    "entry": {
+     "do": "take",
+     "task": "018f0000-0000-7000-8000-000000000002"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000004",
+    "at": "2026-12-28T10:04:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "take",
+     "task": "018f0000-0000-7000-8000-000000000002"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000005",
+    "at": "2026-12-28T10:05:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "take",
+     "task": "018f0000-0000-7000-8000-000000000002",
+     "over": "018f0000-0000-7000-8000-000000000009"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000006",
+    "at": "2026-12-28T10:06:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "sign",
+     "task": "018f0000-0000-7000-8000-000000000002",
+     "text": "Not mine to say"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000007",
+    "at": "2026-12-28T10:07:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "wait",
+     "task": "018f0000-0000-7000-8000-000000000002",
+     "text": "Nor this"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000008",
+    "at": "2026-12-28T10:08:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "take",
+     "task": "018f0000-0000-7000-8000-000000000002",
+     "over": "018f0000-0000-7000-8000-000000000003"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000009",
+    "at": "2026-12-28T10:09:00.000Z",
+    "who": "zanos",
+    "entry": {
+     "do": "take",
+     "task": "018f0000-0000-7000-8000-000000000002",
+     "over": "018f0000-0000-7000-8000-000000000003"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-00000000000a",
+    "at": "2026-12-28T10:10:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "wait",
+     "task": "018f0000-0000-7000-8000-000000000002",
+     "text": "The new picture"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-00000000000b",
+    "at": "2026-12-28T10:11:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "take",
+     "task": "018f0000-0000-7000-8000-000000000002"
+    }
+   }
+  ],
+  "board": {
+   "goal": null,
+   "tasks": [
+    {
+     "id": "018f0000-0000-7000-8000-000000000002",
+     "title": "Read the texts",
+     "note": null,
+     "link": null,
+     "at": "2026-12-28T10:02:00.000Z",
+     "by": {
+      "mine": true,
+      "card": "018f0000-0000-7000-8000-0000000000d1",
+      "name": "Zanos",
+      "human": false
+     },
+     "state": "held",
+     "holder": {
+      "mine": false,
+      "card": "018f0000-0000-7000-8000-0000000000d3",
+      "name": "Vizir",
+      "human": false
+     },
+     "claim": "018f0000-0000-7000-8000-000000000008",
+     "waits": null,
+     "sign": {
+      "text": null,
+      "at": "2026-12-28T10:11:00.000Z"
+     },
+     "ended": null,
+     "since": "2026-12-28T10:08:00.000Z"
+    }
+   ],
+   "decisions": []
+  }
+ },
+ {
+  "name": "back, open again and dropped",
+  "entries": [
+   {
+    "id": "018f0000-0000-7000-8000-000000000002",
+    "at": "2026-12-28T10:02:00.000Z",
+    "who": "zanos",
+    "entry": {
+     "do": "task",
+     "title": "One",
+     "take": true
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000003",
+    "at": "2026-12-28T10:03:00.000Z",
+    "who": "zanos",
+    "entry": {
+     "do": "task",
+     "title": "Two",
+     "link": "https://neosian.com/"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000004",
+    "at": "2026-12-28T10:04:00.000Z",
+    "who": "sinan",
+    "entry": {
+     "do": "task",
+     "title": "Three",
+     "take": true
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000005",
+    "at": "2026-12-28T10:05:00.000Z",
+    "who": "zanos",
+    "entry": {
+     "do": "back",
+     "task": "018f0000-0000-7000-8000-000000000002"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000006",
+    "at": "2026-12-28T10:06:00.000Z",
+    "who": "zanos",
+    "entry": {
+     "do": "back",
+     "task": "018f0000-0000-7000-8000-000000000003"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000007",
+    "at": "2026-12-28T10:07:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "done",
+     "task": "018f0000-0000-7000-8000-000000000004",
+     "text": "It was there already"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000008",
+    "at": "2026-12-28T10:08:00.000Z",
+    "who": "sinan",
+    "entry": {
+     "do": "take",
+     "task": "018f0000-0000-7000-8000-000000000004"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000009",
+    "at": "2026-12-28T10:09:00.000Z",
+    "who": "sinan",
+    "entry": {
+     "do": "open",
+     "task": "018f0000-0000-7000-8000-000000000004"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-00000000000a",
+    "at": "2026-12-28T10:10:00.000Z",
+    "who": "zanos",
+    "entry": {
+     "do": "edit",
+     "task": "018f0000-0000-7000-8000-000000000003",
+     "title": " ",
+     "link": null
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-00000000000b",
+    "at": "2026-12-28T10:11:00.000Z",
+    "who": "zanos",
+    "entry": {
+     "do": "drop",
+     "task": "018f0000-0000-7000-8000-000000000003"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-00000000000c",
+    "at": "2026-12-28T10:12:00.000Z",
+    "who": "sinan",
+    "entry": {
+     "do": "take",
+     "task": "018f0000-0000-7000-8000-000000000003"
+    }
+   }
+  ],
+  "board": {
+   "goal": null,
+   "tasks": [
+    {
+     "id": "018f0000-0000-7000-8000-000000000002",
+     "title": "One",
+     "note": null,
+     "link": null,
+     "at": "2026-12-28T10:02:00.000Z",
+     "by": {
+      "mine": true,
+      "card": "018f0000-0000-7000-8000-0000000000d1",
+      "name": "Zanos",
+      "human": false
+     },
+     "state": "free",
+     "holder": null,
+     "claim": null,
+     "waits": null,
+     "sign": {
+      "text": null,
+      "at": "2026-12-28T10:02:00.000Z"
+     },
+     "ended": null,
+     "since": null
+    },
+    {
+     "id": "018f0000-0000-7000-8000-000000000003",
+     "title": "Two",
+     "note": null,
+     "link": null,
+     "at": "2026-12-28T10:03:00.000Z",
+     "by": {
+      "mine": true,
+      "card": "018f0000-0000-7000-8000-0000000000d1",
+      "name": "Zanos",
+      "human": false
+     },
+     "state": "dropped",
+     "holder": null,
+     "claim": null,
+     "waits": null,
+     "sign": null,
+     "ended": null,
+     "since": null
+    },
+    {
+     "id": "018f0000-0000-7000-8000-000000000004",
+     "title": "Three",
+     "note": null,
+     "link": null,
+     "at": "2026-12-28T10:04:00.000Z",
+     "by": {
+      "mine": true,
+      "card": "018f0000-0000-7000-8000-0000000000d2",
+      "name": "Sinan",
+      "human": false
+     },
+     "state": "free",
+     "holder": null,
+     "claim": null,
+     "waits": null,
+     "sign": {
+      "text": null,
+      "at": "2026-12-28T10:04:00.000Z"
+     },
+     "ended": null,
+     "since": null
+    }
+   ],
+   "decisions": []
+  }
+ },
+ {
+  "name": "what does not fit changes nothing",
+  "entries": [
+   {
+    "id": "018f0000-0000-7000-8000-000000000001",
+    "at": "2026-12-28T10:01:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "goal",
+     "text": "  "
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000002",
+    "at": "2026-12-28T10:02:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "task",
+     "title": "Look here",
+     "link": "javascript:alert(1)",
+     "note": 7,
+     "take": "yes"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000003",
+    "at": "2026-12-28T10:03:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "task",
+     "title": [
+      "no"
+     ]
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000004",
+    "at": "2026-12-28T10:04:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "task"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000005",
+    "at": "2026-12-28T10:05:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "take",
+     "task": "018f0000-0000-7000-8000-000000000063"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000006",
+    "at": "2026-12-28T10:06:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "take",
+     "task": "../2"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000007",
+    "at": "2026-12-28T10:07:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "explode",
+     "task": "018f0000-0000-7000-8000-000000000002"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000008",
+    "at": "2026-12-28T10:08:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "task": "018f0000-0000-7000-8000-000000000002"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000009",
+    "at": "2026-12-28T10:09:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "edit",
+     "task": "018f0000-0000-7000-8000-000000000002",
+     "link": "https://example.com/a b",
+     "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-00000000000a",
+    "at": "2026-12-28T10:10:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "sign",
+     "task": "018f0000-0000-7000-8000-000000000002",
+     "text": "Nobody holds it"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-00000000000b",
+    "at": "2026-12-28T10:11:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "decision",
+     "text": "We agree.",
+     "by": "everyone"
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-00000000000c",
+    "at": "2026-12-28T10:12:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "done",
+     "task": "018f0000-0000-7000-8000-000000000002",
+     "merged": "yes"
+    }
+   }
+  ],
+  "board": {
+   "goal": null,
+   "tasks": [
+    {
+     "id": "018f0000-0000-7000-8000-000000000002",
+     "title": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "note": null,
+     "link": null,
+     "at": "2026-12-28T10:02:00.000Z",
+     "by": {
+      "mine": false,
+      "card": "018f0000-0000-7000-8000-0000000000d3",
+      "name": "Vizir",
+      "human": false
+     },
+     "state": "done",
+     "holder": null,
+     "claim": null,
+     "waits": null,
+     "sign": null,
+     "ended": {
+      "text": null,
+      "merged": false,
+      "at": "2026-12-28T10:12:00.000Z",
+      "by": {
+       "mine": false,
+       "card": "018f0000-0000-7000-8000-0000000000d3",
+       "name": "Vizir",
+       "human": false
+      }
+     },
+     "since": null
+    }
+   ],
+   "decisions": [
+    {
+     "id": "018f0000-0000-7000-8000-00000000000b",
+     "text": "We agree.",
+     "human": false,
+     "at": "2026-12-28T10:11:00.000Z",
+     "by": {
+      "mine": false,
+      "card": "018f0000-0000-7000-8000-0000000000d3",
+      "name": "Vizir",
+      "human": false
+     }
+    }
+   ]
+  }
+ }
+]

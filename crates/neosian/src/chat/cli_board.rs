@@ -1,0 +1,256 @@
+//! `neosian board`: a project's board for a person at a terminal. Agents write
+//! on it with the tool, and people in the web app.
+
+use std::io::{self, Write};
+
+use clap::Args;
+use serde_json::json;
+
+use super::board::{State, Task, Who};
+use super::boards::{Held, short};
+use super::cli::{Shared, failed};
+use super::host::{Fail, Result};
+use super::service::with;
+use super::session::Me;
+use super::show::named;
+use super::show_board::{held, who};
+use super::words::board::{fill, say};
+use crate::look::when::Clock;
+use crate::look::{View, page};
+use crate::store::time::Stamp;
+
+/// The column of the dates; `yesterday 09:00` is the widest.
+const DATES: usize = 15;
+/// How much of what is finished is shown.
+const LATEST: usize = 5;
+
+/// Show what your agents plan, do and decided in a project.
+#[derive(Args)]
+pub struct Board {
+    /// One task in full, by the name the board shows, such as 7c2e91aa.
+    task: Option<String>,
+    /// The project, by its directory name; without it, the one here.
+    #[arg(long)]
+    project: Option<String>,
+    /// One board by its title or ID, such as one shared with a contact.
+    #[arg(long, conflicts_with = "project")]
+    board: Option<String>,
+    #[command(flatten)]
+    shared: Shared,
+}
+
+struct Page<'a, W: Write> {
+    view: View<W>,
+    clock: Clock,
+    held: &'a Held,
+}
+
+/// Every board of the project with the person's name for it, or the one asked
+/// for, and how many shared ones no project here uses.
+fn find(args: &Board) -> Result<(String, Vec<Held>, usize)> {
+    let home = crate::profile::files::home().map_err(Fail::Said)?;
+    let mut me = Me::here(None, None);
+    me.project = args.project.clone().or(me.project);
+    with(&home, &me, |chats| {
+        if let Some(wanted) = &args.board {
+            let held = chats.hold(chats.find_board(wanted)?.chat)?;
+            return Ok((String::new(), vec![held], 0));
+        }
+        let project = me.project.clone();
+        let project = project.ok_or_else(|| Fail::Said(say("no_project")))?;
+        let all = chats.boards()?;
+        let (here, other): (Vec<_>, Vec<_>) = all.into_iter().partition(|one| one.here(&project));
+        let other = other.iter().filter(|one| one.chat.contact.is_some());
+        let held: Result<Vec<Held>> = here.into_iter().map(|one| chats.hold(one.chat)).collect();
+        Ok((project, held?, other.count()))
+    })
+}
+
+impl<W: Write> Page<'_, W> {
+    fn who(&self, one: &Who) -> String {
+        if one.human && one.mine {
+            return say("you");
+        }
+        who(one, None, &self.held.chat)
+    }
+
+    fn when(&self, at: &str) -> String {
+        Stamp::parse(at).map_or_else(|_| "-".into(), |at| self.clock.say(at))
+    }
+
+    fn row(&mut self, at: &str, text: &str, about: &str, name: &str) -> io::Result<()> {
+        let when = self.when(at);
+        self.view.entry(&when, false, DATES, text)?;
+        self.view.about(DATES + 4, about, name)
+    }
+
+    /// When something last happened to a task, and what there is to say.
+    fn task(&mut self, task: &Task) -> io::Result<()> {
+        let holder = task.holder.as_ref().map(|one| self.who(one));
+        let holder = holder.unwrap_or_default();
+        let sign = task.sign.as_ref().map(|sign| sign.at.as_str());
+        let (at, about) = match (&task.state, &task.ended, &task.waits) {
+            (State::Done, Some(end), _) => {
+                let key = if end.merged {
+                    "merged_by"
+                } else {
+                    "finished_by"
+                };
+                (&*end.at, fill(key, &[("who", &self.who(&end.by))]))
+            }
+            (State::Held, _, Some(what)) => {
+                let words = [("who", &*holder), ("what", what)];
+                (sign.unwrap_or(&task.at), fill("waits_on", &words))
+            }
+            (State::Held, ..) => (
+                sign.unwrap_or(&task.at),
+                fill("held_by", &[("who", &holder)]),
+            ),
+            _ => (
+                &*task.at,
+                fill("written_by", &[("who", &self.who(&task.by))]),
+            ),
+        };
+        self.row(at, &task.title, &about, short(&task.id))
+    }
+
+    fn step(&mut self, key: &str, tasks: &[&Task]) -> io::Result<()> {
+        if tasks.is_empty() {
+            return Ok(());
+        }
+        self.view.step(say(key).trim_end_matches(':'))?;
+        tasks.iter().try_for_each(|task| self.task(task))
+    }
+
+    fn board(&mut self) -> io::Result<()> {
+        let (chat, board) = (&self.held.chat, &self.held.board);
+        let title = chat.title.as_deref().unwrap_or("-");
+        let name = named(chat.name.as_deref());
+        let head = match chat.contact {
+            Some(_) => fill("page_with", &[("title", title), ("name", &name)]),
+            None => fill("page_own", &[("project", title)]),
+        };
+        self.view.line(&head)?;
+        if let Some(goal) = &board.goal {
+            let words = [("who", &*self.who(&goal.by)), ("at", &self.when(&goal.at))];
+            self.view.whole(&goal.text)?;
+            self.view.quiet(2, &fill("set_by", &words))?;
+        }
+        let some = |wanted: &dyn Fn(&Task) -> bool| -> Vec<&Task> {
+            board.tasks.iter().filter(|task| wanted(task)).collect()
+        };
+        let held = |task: &Task| task.state == State::Held;
+        let free = some(&|task| task.state == State::Free);
+        let work = some(&|task| held(task) && task.waits.is_none());
+        let waits = some(&|task| held(task) && task.waits.is_some());
+        if free.is_empty() && work.is_empty() && waits.is_empty() {
+            self.view.quiet(0, &say("none_open"))?;
+        }
+        self.step("free", &free)?;
+        self.step("work", &work)?;
+        self.step("waits", &waits)?;
+        let ended = |task: &&Task| task.ended.as_ref().map(|end| end.at.clone());
+        let mut done = some(&|task| task.state == State::Done);
+        done.sort_by_key(|task| std::cmp::Reverse(ended(task)));
+        done.truncate(LATEST);
+        if done.is_empty() && board.decisions.is_empty() {
+            return Ok(());
+        }
+        self.view.step(say("finished").trim_end_matches(':'))?;
+        done.iter().try_for_each(|task| self.task(task))?;
+        for one in board.decisions.iter().rev().take(LATEST) {
+            let decider = Who {
+                human: one.human || one.by.human,
+                ..one.by.clone()
+            };
+            let about = fill("decided_by", &[("who", &self.who(&decider))]);
+            self.row(&one.at, &one.text, &about, "")?;
+        }
+        Ok(())
+    }
+
+    fn one(&mut self, task: &Task) -> io::Result<()> {
+        self.task(task)?;
+        let sign = task.sign.as_ref().and_then(|sign| sign.text.as_ref());
+        let ended = task.ended.as_ref().and_then(|end| end.text.as_ref());
+        for (key, text) in [
+            ("note", task.note.as_ref()),
+            ("last_said", sign),
+            ("result", ended),
+        ] {
+            if let Some(text) = text {
+                self.view.quiet(2, say(key).trim())?;
+                self.view.whole(text)?;
+            }
+        }
+        match &task.link {
+            Some(link) => self.view.command(2, link),
+            None => Ok(()),
+        }
+    }
+}
+
+fn show(
+    args: &Board,
+    (project, boards, other): &(String, Vec<Held>, usize),
+    out: &mut impl Write,
+) -> io::Result<Option<Fail>> {
+    if let Some(wanted) = &args.task {
+        for held in boards {
+            match held.find(wanted) {
+                Ok(None) => {}
+                Err(fail) => return Ok(Some(fail)),
+                Ok(Some(task)) if args.shared.json => {
+                    let row = json!({"board": held.chat.id, "task": task});
+                    return writeln!(out, "{row}").map(|()| None);
+                }
+                Ok(Some(task)) => {
+                    let (view, clock) = (page(out), Clock::here());
+                    return Page { view, clock, held }.one(task).map(|()| None);
+                }
+            }
+        }
+        let wanted = super::people::one_line(wanted, 40);
+        return Ok(Some(Fail::Said(fill("no_task", &[("task", &wanted)]))));
+    }
+    if args.shared.json {
+        let rows: Vec<_> = boards.iter().map(held).collect();
+        return writeln!(out, "{}", json!({"boards": rows})).map(|()| None);
+    }
+    let mut first = None;
+    for (at, held) in boards.iter().enumerate() {
+        if at > 0 {
+            writeln!(out)?;
+        }
+        let (view, clock) = (page(&mut *out), Clock::here());
+        Page { view, clock, held }.board()?;
+        first = first.or(held.board.tasks.first());
+    }
+    if boards.is_empty() {
+        let words = [("project", project.as_str())];
+        page(&mut *out).line(&fill("empty_page", &words))?;
+    }
+    let mut feet = Vec::new();
+    if let Some(task) = first {
+        feet.push(fill("task_hint", &[("task", short(&task.id))]));
+    }
+    if *other > 0 {
+        feet.push(fill("other_boards", &[("count", &other.to_string())]));
+    }
+    if !feet.is_empty() {
+        writeln!(out)?;
+        page(out).quiet(0, &feet.join("\n"))?;
+    }
+    Ok(None)
+}
+
+pub fn run(args: &Board, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
+    let fail = match find(args) {
+        Ok(found) => match show(args, &found, out)? {
+            None => return Ok(0),
+            Some(fail) => fail,
+        },
+        Err(fail) => fail,
+    };
+    failed(&fail, args.shared.json, out, err)
+}

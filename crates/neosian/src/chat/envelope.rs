@@ -2,7 +2,7 @@
 //! and opened only after its writer's signature holds.
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::card::{Card, name};
 use super::crypto::{
@@ -25,6 +25,8 @@ const ZERO: [u8; 12] = [0; 12];
 pub enum Kind {
     Message,
     Title,
+    /// Something written on a board.
+    Entry,
 }
 
 impl Kind {
@@ -32,6 +34,7 @@ impl Kind {
         match self {
             Self::Message => "message",
             Self::Title => "title",
+            Self::Entry => "entry",
         }
     }
 }
@@ -115,6 +118,8 @@ pub struct About {
     pub tags: Tags,
     pub question: Option<Asked>,
     pub answer: Option<Answered>,
+    /// What it does on a board (`board.rs`).
+    pub entry: Option<Map<String, Value>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -145,6 +150,7 @@ impl Content {
                 tags: found.get("tags").map(Tags::read).unwrap_or_default(),
                 question: found.get("question").and_then(Asked::read),
                 answer: found.get("answer").and_then(Answered::read),
+                entry: found.get("entry").and_then(Value::as_object).cloned(),
             },
         })
     }
@@ -238,9 +244,12 @@ impl Envelope {
                 )?,
             });
         }
-        let plain = json!({"v": 1, "text": text, "reply_to": about.reply_to,
+        let mut plain = json!({"v": 1, "text": text, "reply_to": about.reply_to,
             "agent": about.agent, "card": about.card, "project": about.project,
             "tags": about.tags, "question": about.question, "answer": about.answer});
+        if let Some(entry) = &about.entry {
+            plain["entry"] = json!(entry);
+        }
         let plain = serde_json::to_vec(&plain).map_err(|_| Refused)?;
         envelope.body = b64(&encrypt(&content, ZERO, &head, &plain));
         envelope.signature = sender.sign(envelope.generation, &envelope.signed()?)?;

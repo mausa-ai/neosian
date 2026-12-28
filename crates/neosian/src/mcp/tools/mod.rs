@@ -4,6 +4,7 @@
 //! in the Python server's order: `memory`, the skills, `messages`, the
 //! history pair, the handoff pair, then docs, history metadata and memory search.
 
+pub mod board;
 mod changes;
 pub mod chat;
 pub mod feedback;
