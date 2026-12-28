@@ -272,6 +272,12 @@ setup --write`: a workspace chosen by `--profile` in hooks that all sessions
 share, and the message plugin in a directory of its own. What a machine has
 switched off must be named by `neosian doctor`; a new switch belongs in that test.
 
+A commit reaches `master` after its twelve jobs passed on a branch named
+`ready/NAME`, pushed there first and then fast-forwarded. GitHub counts these
+runs for the rule on `master`; it never counts a run started with
+`gh workflow run`, and says "12 of 12 required status checks are expected". The
+rule names each job, so renaming a job in `ci.yml` means changing the rule too.
+
 When a job fails, the last job of CI, of the core publication and of the live
 verification writes the lines that name the cause to the run's summary.
 `python3 scripts/failed_checks.py RUN_ID` prints the same for any run. The jobs

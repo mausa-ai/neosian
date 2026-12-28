@@ -9,7 +9,9 @@ permissions:
 
 on:
   push:
-    branches: [master]
+    # The rule on master counts checks that a push or a pull request started, and
+    # never those of a dispatched run. A commit for master is pushed to ready/ first.
+    branches: [master, 'ready/**']
   pull_request:
   workflow_dispatch:
 
