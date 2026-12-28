@@ -25,6 +25,7 @@ EVERYDAY = [
     "messages",
     "chat",
     "questions",
+    "board",
     "docs",
 ]
 
