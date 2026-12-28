@@ -206,9 +206,9 @@ fn message(message: &Message, reading: &Reading) -> String {
         ("new", &new),
     ];
     let head = fill("message_head", &words);
-    let person = named(reading.chat.name.as_deref());
-    let own = reading.me.as_deref();
-    match show_questions::standing(message, &reading.chat.id, &person, own) {
+    let (contact, name) = (&reading.chat.contact, &reading.chat.name);
+    let person = show_questions::decides(contact.as_deref(), name.as_deref());
+    match show_questions::standing(message, &reading.chat.id, &person) {
         Some(state) => format!("{head}\n{said}\n{state}"),
         None => format!("{head}\n{said}"),
     }

@@ -79,6 +79,8 @@ pub struct Message {
     pub tags: Tags,
     pub question: Option<Asked>,
     pub answer: Option<Answered>,
+    /// The number of the question that this message closed, as the host says.
+    pub closes: Option<u64>,
     /// Where the question is, when the chat was read.
     pub state: Option<State>,
 }
@@ -245,6 +247,7 @@ impl Chats {
             tags: Tags::default(),
             question: None,
             answer: None,
+            closes: None,
             state: None,
         };
         let Ok(envelope) = serde_json::from_value::<Envelope>(stored.envelope.clone()) else {

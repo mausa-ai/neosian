@@ -53,6 +53,7 @@ class ChatHost(Host):
     by_person: dict[str, set[int]] = field(default_factory=dict)
     # Where the questions are, by chat and number, as the host keeps them.
     questions: dict[tuple[str, int], dict[str, Any]] = field(default_factory=dict)
+    sides: dict[tuple[str, int], Any] = field(default_factory=dict)
     # What the answer to a message says of the person's own agents.
     heard: list[dict[str, Any]] = field(default_factory=list)
     # The listening connection: what it said, and what to tell it.
@@ -202,7 +203,7 @@ class ChatHost(Host):
         if parts == ["sessions"]:
             return 200, {"sessions": self.sessions}
         if parts == ["questions"]:
-            return 200, self.open_questions()
+            return 200, self.open_questions(query)
         if parts == ["chats"] and data:
             messages = [data["title"], data["message"]]
             self.chats[data["id"]] = {
@@ -225,7 +226,7 @@ class ChatHost(Host):
         if kept is None:
             return 404, {"code": "chat_not_found", "message": "No such chat"}
         if parts[2:3] == ["questions"]:
-            return self.question(parts[1], parts[3:])
+            return self.question(parts[1], parts[3:], query)
         if parts[2:] == ["messages"] and data:
             ids = [envelope["id"] for envelope in kept["messages"]]
             envelope = data["envelope"]
@@ -234,6 +235,8 @@ class ChatHost(Host):
             asked = self.questions.get((parts[1], data.get("answers", 0)))
             if data.get("answers") and asked is None:
                 return 404, {"code": "chat_question_not_found", "message": "no"}
+            if asked and not self.side((parts[1], data["answers"]), data)[1]:
+                return 422, {"code": "validation_error", "message": "not yours"}
             if asked and asked["state"] not in ("open", "passed_on"):
                 return 409, {"code": "chat_question_closed", "message": "no"}
             kept |= {key: data.get(key) for key in ("to", "wake", "session", "card")}
@@ -242,7 +245,8 @@ class ChatHost(Host):
                 asked |= {"state": "answered", "answer_seq": stored["seq"]}
                 asked |= {"closed_at": AT}
             if data.get("question"):
-                self.ask(parts[1], stored["seq"], yours=True)
+                by = (data.get("session"), data.get("card"))
+                self.ask(parts[1], stored["seq"], yours=True, by=by)
             return 201, stored | {"heard": self.heard}
         if parts[2:] == ["messages"]:
             after, before = int(query.get("after", 0)), int(query.get("before", 10**9))
@@ -263,44 +267,70 @@ class ChatHost(Host):
             return 204, {}
         return 200, self.row(parts[1], query.get("agent"))
 
-    def ask(self, chat: str, seq: int, *, yours: bool) -> None:
-        """Message ``seq`` is a question. Among Ada's own agents both sides are hers."""
-        own = self.chats[chat]["contact"] is None
+    def ask(
+        self,
+        chat: str,
+        seq: int,
+        *,
+        yours: bool,
+        by: tuple[str | None, str | None] = (None, None),
+        to: str | None = None,
+    ) -> None:
+        """Message ``seq`` is a question. Among Ada's own agents both sides are hers;
+        ``by`` is the session and card that asked, ``to`` the card that is asked."""
         self.questions[chat, seq] = {
             "seq": seq,
             "state": "open",
-            "yours": yours or own,
-            "for_you": not yours or own,
             "passed_at": None,
             "closed_at": None,
             "answer_seq": None,
         }
+        own = self.chats[chat]["contact"] is None
+        self.sides[chat, seq] = (yours or own, not yours or own, by, to)
 
-    def question(self, chat: str, more: list[str]) -> tuple[int, dict[str, Any]]:
-        here = {seq: one for (at, seq), one in self.questions.items() if at == chat}
+    def side(self, key: tuple[str, int], who: dict[str, Any]) -> tuple[bool, bool]:
+        """Whether whoever asks the host asked it, and whether it is for them."""
+        yours, theirs, (session, card), to = self.sides[key]
+        mine = (who.get("session"), who.get("card"))
+        if mine == (None, None):
+            return yours, theirs
+        wrote = mine[0] == session is not None or mine[1] == card is not None
+        return yours and wrote, theirs and not wrote and to in (None, mine[1])
+
+    def about(self, key: tuple[str, int], who: dict[str, Any]) -> dict[str, Any]:
+        yours, for_you = self.side(key, who)
+        return self.questions[key] | {"yours": yours, "for_you": for_you}
+
+    def question(
+        self, chat: str, more: list[str], who: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
         if not more:
-            return 200, {"questions": list(here.values())}
-        one = here.get(int(more[0]))
-        if one is None:
+            here = [key for key in self.questions if key[0] == chat]
+            return 200, {"questions": [self.about(key, who) for key in here]}
+        key = (chat, int(more[0]))
+        if key not in self.questions:
             return 404, {"code": "chat_question_not_found", "message": "no"}
-        if one["state"] not in ("open", "passed_on"):
-            return 409, {"code": "chat_question_closed", "message": "no"}
-        if more[1] == "pass-on":
-            one |= {"state": "passed_on", "passed_at": AT}
-        else:
-            one |= {"state": "taken_back", "closed_at": AT}
-        return 200, one
+        one, passed = self.questions[key], more[1] == "pass-on"
+        if not self.side(key, who)[passed]:
+            return 422, {"code": "validation_error", "message": "not yours"}
+        state = "passed_on" if passed else "taken_back"
+        if one["state"] != state:
+            if one["state"] not in ("open", "passed_on"):
+                return 409, {"code": "chat_question_closed", "message": "no"}
+            one |= {"state": state, "passed_at" if passed else "closed_at": AT}
+        return 200, self.about(key, who)
 
-    def open_questions(self) -> dict[str, Any]:
+    def open_questions(self, who: dict[str, Any]) -> dict[str, Any]:
         found: dict[str, Any] = {"waiting": [], "asked": []}
-        for (chat, seq), one in self.questions.items():
-            if one["state"] in ("open", "passed_on"):
-                found["waiting" if one["for_you"] else "asked"].append(
+        for key, one in self.questions.items():
+            yours, for_you = self.side(key, who)
+            if one["state"] in ("open", "passed_on") and (yours or for_you):
+                found["waiting" if for_you else "asked"].append(
                     {
-                        "chat_id": chat,
-                        "contact_id": self.chats[chat]["contact"],
-                        "question": one,
-                        "message": self.stored(chat, seq),
+                        "chat_id": key[0],
+                        "contact_id": self.chats[key[0]]["contact"],
+                        "question": self.about(key, who),
+                        "message": self.stored(*key),
                     }
                 )
         return found

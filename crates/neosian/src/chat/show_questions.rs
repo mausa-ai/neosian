@@ -2,7 +2,6 @@
 //! as every other message, and below it where the question is.
 
 use super::asking::{Open, Questions, State};
-use super::cards::Own;
 use super::question::By;
 use super::service::Message;
 use super::show::{at, called, named, quoted};
@@ -18,35 +17,34 @@ pub fn words(message: &Message) -> Option<String> {
     })
 }
 
-/// In the head of an answer: that a person decided it, where the host does not
-/// say already that they wrote it themself.
+/// In the head of the answer that closed a question: that a person decided it,
+/// where the host does not say already that they wrote it themself. Of the other
+/// side it is only what they say.
 pub fn decided(message: &Message, person: &str) -> String {
     let human = |one: &super::question::Answered| one.by == By::Human;
+    let theirs = message.from.is_some();
     match message.answer.as_ref().is_some_and(human) && !message.human {
+        true if message.closes.is_none() => String::new(),
+        true if theirs => fill("by_claim", &[("person", person)]),
         true => fill("by_decision", &[("person", person)]),
         false => String::new(),
     }
 }
 
-/// Below a question: where it is and what its reader can do. `own` is the
-/// reader's own card.
-pub fn standing(message: &Message, chat: &str, person: &str, own: Option<&str>) -> Option<String> {
+/// Below a question: where it is and what its reader can do. `person` is who
+/// decides for the agent that was asked, by name or as "your user".
+pub fn standing(message: &Message, chat: &str, person: &str) -> Option<String> {
     let state = message.state.as_ref()?;
-    let card = message.card.as_ref().map(|card| card.id.as_str());
-    let asked = state.yours && (!state.for_you || own.is_some() && card == own);
+    let asked = state.yours && !state.for_you;
     let since = state.passed_at.as_deref().map(at).unwrap_or_default();
     let seq = state.seq.to_string();
     let words = [("chat", chat), ("seq", &seq)];
     Some(match (state.state.as_str(), asked) {
+        ("none", _) => say("question_none"),
+        ("open" | "passed_on", false) if !state.for_you => say("question_elsewhere"),
         ("open", true) => say("question_open"),
         ("open", false) => fill("question_waits", &words),
-        ("passed_on", true) => {
-            let person = match state.for_you {
-                true => say("your_user"),
-                false => person.to_owned(),
-            };
-            fill("question_with", &[("person", &person), ("at", &since)])
-        }
+        ("passed_on", true) => fill("question_with", &[("person", person), ("at", &since)]),
         ("passed_on", false) => fill(
             "question_yours",
             &[words[0], words[1], ("at", since.as_str())],
@@ -74,8 +72,16 @@ pub fn asker(one: &Open) -> String {
     }
 }
 
-fn line(one: &Open, own: Option<&str>) -> Option<String> {
-    let person = named(one.name.as_deref());
+/// Who decides for the agents on the other side of a question.
+pub fn decides(contact: Option<&str>, name: Option<&str>) -> String {
+    match contact {
+        Some(_) => named(name),
+        None => say("your_user"),
+    }
+}
+
+fn line(one: &Open) -> Option<String> {
+    let person = decides(one.contact.as_deref(), one.name.as_deref());
     let with = match one.contact {
         Some(_) => fill("chat_with", &[("name", &person)]),
         None => say("chat_own"),
@@ -88,7 +94,7 @@ fn line(one: &Open, own: Option<&str>) -> Option<String> {
         ("who", &asker(one)),
         ("at", &when),
     ];
-    let state = standing(&one.message, &one.chat, &person, own)?;
+    let state = standing(&one.message, &one.chat, &person)?;
     let said = self::words(&one.message)?;
     Some(format!(
         "{}\n{said}\n{state}",
@@ -96,14 +102,13 @@ fn line(one: &Open, own: Option<&str>) -> Option<String> {
     ))
 }
 
-pub fn open(found: &Questions, own: Option<&Own>) -> String {
-    let own = own.map(|own| own.card.id.as_str());
+pub fn open(found: &Questions) -> String {
     let mut parts = Vec::new();
     for (key, list) in [
         ("questions_waiting", &found.waiting),
         ("questions_asked", &found.asked),
     ] {
-        let lines: Vec<String> = list.iter().filter_map(|one| line(one, own)).collect();
+        let lines: Vec<String> = list.iter().filter_map(line).collect();
         if !lines.is_empty() {
             parts.push(say(key));
             parts.extend(lines);

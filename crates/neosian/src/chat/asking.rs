@@ -15,15 +15,32 @@ use super::writing::{Said, Sent, Target};
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct State {
     pub seq: u64,
-    /// `open`, `passed_on` to the person, `answered` or `taken_back`.
+    /// `open`, `passed_on` to the person, `answered` or `taken_back`; `none`
+    /// where the host knows of no question.
     pub state: String,
-    /// Both are true between the person's own agents.
+    /// Whether whoever reads asked it, and whether it is for them. Both are
+    /// true in a terminal, where a person stands for all their agents.
     pub yours: bool,
     pub for_you: bool,
     /// Since when the agent waits for its person.
     pub passed_at: Option<String>,
     pub closed_at: Option<String>,
     pub answer_seq: Option<u64>,
+}
+
+impl State {
+    /// The message says that it asks, and the host knows of no question.
+    fn none(seq: u64) -> Self {
+        Self {
+            seq,
+            state: "none".into(),
+            yours: false,
+            for_you: false,
+            passed_at: None,
+            closed_at: None,
+            answer_seq: None,
+        }
+    }
 }
 
 /// An open question, with the chat it is in.
@@ -56,8 +73,7 @@ impl Chats {
     pub fn ask(&self, chat: &Chat, asked: &Asked, to: &Target, aim: &Aim) -> Result<Sent> {
         self.send(chat, &Said::Question(asked), to, aim)
             .map_err(|fail| match fail.code() {
-                // Its form is right, so it is for nobody or for several.
-                "validation_error" => Fail::said("one_asked"),
+                "chat_question_for_one" => Fail::said("one_asked"),
                 _ => fail,
             })
     }
@@ -101,7 +117,7 @@ impl Chats {
     /// answer is needed any more.
     pub fn move_question(&self, chat: &str, seq: u64, how: &str) -> Result<State> {
         let path = format!("chats/{}/questions/{seq}/{how}", chat_id(chat)?);
-        self.host.post(&path, &json!({}))
+        self.host.post(&self.me.asking(&path), &json!({}))
     }
 
     /// Note at each question of a page where it is. A host that cannot say so
@@ -111,16 +127,26 @@ impl Chats {
         struct Found {
             questions: Vec<State>,
         }
-        if messages.iter().all(|one| one.question.is_none()) {
+        let about = |one: &Message| one.question.is_some() || one.answer.is_some();
+        if !messages.iter().any(about) {
             return;
         }
         let path = format!("chats/{}/questions", chat.id);
-        let Ok(found) = self.host.get::<Found>(&path) else {
+        let Ok(found) = self.host.get::<Found>(&self.me.asking(&path)) else {
             return;
         };
-        for message in messages.iter_mut().filter(|one| one.question.is_some()) {
-            let mut states = found.questions.iter();
-            message.state = states.find(|one| one.seq == message.seq).cloned();
+        let states = &found.questions;
+        // The host shows the latest hundred.
+        let all = states.len() < 100;
+        for message in messages.iter_mut().filter(|one| about(one)) {
+            let closed = states
+                .iter()
+                .find(|one| one.answer_seq == Some(message.seq));
+            message.closes = closed.map(|one| one.seq);
+            if message.question.is_some() {
+                let state = states.iter().find(|one| one.seq == message.seq).cloned();
+                message.state = state.or_else(|| all.then(|| State::none(message.seq)));
+            }
         }
     }
 

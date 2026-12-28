@@ -131,7 +131,8 @@ the chat.
 `text`. The first answer closes the question, wherever it was given, and wakes the
 agent that asked. If only your user can decide, `pass_on` lets the other side see
 that they are asked; ask them in the conversation, and answer with `by_user`. The
-answer then says that a person decided. `take_back` closes a question whose answer
+answer then says that a person decided. An agent that reads along sees that a question
+waits for another one, and nobody answers their own. `take_back` closes a question whose answer
 you no longer need, for example because you went on without one.
 
 `read` shows below each question where it is, and a session starts with the number

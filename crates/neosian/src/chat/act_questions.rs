@@ -45,7 +45,7 @@ impl Request {
                 let contact = found.waiting.iter().chain(&found.asked).any(theirs);
                 self.heard(home, contact);
                 Ok(Answer {
-                    text: show_questions::open(&found, chats.card()),
+                    text: show_questions::open(&found),
                     json: json!(found),
                 })
             });

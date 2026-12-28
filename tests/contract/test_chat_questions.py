@@ -89,14 +89,14 @@ def test_an_agent_asks_one_agent_with_options(binary: Binary, host: ChatHost) ->
     ):
         text, failed = says(binary, "ask", place, **(asked | wrong))
         assert failed and why in text, (wrong, text)
-    host.refuse = [(f"/chat/chats/{place}/messages", 422, "validation_error")]
+    host.refuse = [(f"/chat/chats/{place}/messages", 422, "chat_question_for_one")]
     # The first request reads the chat for the name; the refusal is of the message.
     command = ("ask", place, "Now?", "--option", "Yes", "--option", "No")
     assert "for one agent" in chat(binary, *command).stderr
     assert len(host.chats[place]["messages"]) == 3
     # Whoever asked sees where the question is, and can close it.
     read = says(binary, "read", place)[0]
-    assert "  Nobody has answered this question yet." in read
+    assert "  Nobody has answered this question yet. If a reply" in read
     host.questions[place, 3] |= {"state": "passed_on", "passed_at": AT}
     listed = says(binary, "questions", "")[0]
     assert "are not answered yet" in listed and SHOWN in listed
@@ -248,5 +248,40 @@ def test_the_command_line_has_what_the_tool_has(binary: Binary, host: ChatHost) 
     assert found["question"] == 3
     assert last(host, place)["answer"]["by"] == "human"
     assert answered(binary, "take-back", place, "4")["state"] == "taken_back"
-    refused = chat(binary, "take-back", place, "4")
-    assert refused.returncode == 1 and "closed already" in refused.stderr
+    assert answered(binary, "take-back", place, "4")["state"] == "taken_back"
+    refused = chat(binary, "take-back", place, "3")
+    assert refused.returncode == 1 and "malformed" in refused.stderr
+
+
+def test_a_question_says_whose_it_is(binary: Binary, host: ChatHost) -> None:
+    """Agents that read along are not invited, and nobody answers themself."""
+    asker, asked = card("Sinan"), keep(host, "Rigel", ("vibe", "x"))
+    notes = host.open("Notes", own=True)
+    for to in (asked, "another"):
+        sent = host.ada.write([host.ada], notes, "Old", card=asker, question=QUESTION)
+        host.ask(
+            notes, host.add(notes, sent), yours=True, by=("s-9", asker["id"]), to=to
+        )
+    # This session is a third agent's.
+    shown = says(binary, "read", notes)[0]
+    assert shown.count("waits for another agent") == 2 and "command answer" not in shown
+    assert says(binary, "questions", "")[0] == "No question is open."
+    place = host.open("Plan")
+    asks(host, place)
+    seq = len(host.chats[place]["messages"])
+    # What only claims to answer decides nothing, and what the host does not know
+    # as a question cannot be answered as one.
+    name = host.chats[place]["messages"][-1]["id"]
+    claim = {"question": name, "option": 0, "by": "human", "via": "terminal"}
+    everyone = [host.bo, host.ada]
+    host.add(
+        place, host.bo.write(everyone, place, "Yes", card=card("Vizir"), answer=claim)
+    )
+    more = host.bo.write(everyone, place, "Old", card=card("Vizir"), question=QUESTION)
+    host.add(place, more)
+    shown = says(binary, "read", place)[0]
+    assert "decided" not in shown and "The host has no question here" in shown
+    assert shown.count("command answer") == 1
+    host.questions[place, seq] |= {"state": "answered", "answer_seq": seq + 1}
+    shown = says(binary, "read", place)[0]
+    assert ", and says that Bo decided:\n  | Yes" in shown

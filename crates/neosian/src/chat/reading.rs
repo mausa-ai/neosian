@@ -189,6 +189,7 @@ mod tests {
             tags: Tags::default(),
             question: None,
             answer: None,
+            closes: None,
             state: None,
         }
     }
