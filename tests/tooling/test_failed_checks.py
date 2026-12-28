@@ -54,6 +54,24 @@ def log(*lines: str) -> str:
             ["2", "3", "4", "5", "the disk is full"],
         ),
         (
+            [
+                "test a::b ... FAILED",
+                "test c ... FAILED",
+                "---- a::b stdout ----",
+                "",
+                "thread 'a::b' (15) panicked at a.rs:135:17:",
+                "assertion `left == right` failed",
+                '  left: "no"',
+                ' right: "ready"',
+                "note: run with `RUST_BACKTRACE=1`",
+            ],
+            [
+                "thread 'a::b' (15) panicked at a.rs:135:17: assertion `left == right`"
+                ' failed left: "no" right: "ready"',
+                "test c ... FAILED",
+            ],
+        ),
+        (
             [f"test t::{n} ... FAILED" for n in range(7)],
             [*(f"test t::{n} ... FAILED" for n in range(5)), "and 2 more"],
         ),

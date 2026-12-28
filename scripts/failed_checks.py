@@ -5,6 +5,7 @@ scripts/failed_checks.py RUN_ID` answers the same for any run.
 """
 
 import argparse
+import itertools
 import json
 import os
 import re
@@ -30,6 +31,8 @@ CAUSES = (
     re.compile(r"^error(\[\w+\])?: (?!could not compile|aborting due)"),
     re.compile(r"\b\w*(Error|Exception): |^Error: |panicked at "),
 )
+RUST_TEST = re.compile(r"^test (.+) \.\.\. FAILED$")
+AFTER = re.compile(r"note: |stack backtrace:|thread '|---- |failures:|test |#")
 SHOWN = 5
 WIDTH = 600
 
@@ -96,13 +99,26 @@ def failing_lines(log: str) -> list[str]:
 
 
 def causes(step: list[str], cause: re.Pattern[str]) -> list[str]:
-    """Matching lines once each; a panic's reason is on the line after it."""
+    """Matching lines once each. A Rust test's own line only names it, so the reason
+    it gave stands there instead."""
     found: list[str] = []
-    for line, after in zip(step, [*step[1:], ""], strict=True):
-        if cause.search(line):
-            text = f"{line} {after.strip()}" if "panicked at " in line else line
-            found += [text.strip()] if text.strip() not in found else []
+    for number, line in enumerate(step):
+        if not cause.search(line):
+            continue
+        at = number
+        if test := RUST_TEST.match(line):
+            start = f"thread '{test[1]}' "
+            told = (n for n, text in enumerate(step) if text.startswith(start))
+            at = next(told, number)
+        text = reason(step, at) if "panicked at " in step[at] else line.strip()
+        found += [text] if text not in found else []
     return found
+
+
+def reason(step: list[str], number: int) -> str:
+    """A panic says where on its first line and why on the next ones."""
+    why = itertools.takewhile(lambda line: not AFTER.match(line), step[number + 1 :])
+    return " ".join(line.strip() for line in [step[number], *itertools.islice(why, 4)])
 
 
 def failures(jobs: list[dict[str, Any]]) -> Iterator[str]:
