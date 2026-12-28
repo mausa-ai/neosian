@@ -8,6 +8,8 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.8.0] - 2026-12-28
+
 - **Commands you can read.** `status`, `doctor`, `setup`, `profile show`, `memory
   search` and `messages` print short text in one look: what is well, what needs you
   and the next command. What was left out is named in the last lines and shown by
