@@ -7,6 +7,7 @@
 use super::{Order, Page, Request};
 use crate::memory::dispatch::Memory;
 use crate::memory::mounts::Mount;
+use crate::state::several;
 use crate::store::error::Error;
 use crate::store::time::Stamp;
 
@@ -18,15 +19,25 @@ pub fn run(
 ) -> Result<Page, Error> {
     let profile = memory.store.profile();
     let mut merged = Vec::new();
-    for (mount, prefix) in selected {
+    let store = memory.store.as_ref();
+    let pages = several::answered(store.at_once(), selected, |(mount, prefix)| {
         let mut query = request.clone();
         query.prefix.clone_from(prefix);
         query.cursor = None;
-        query.knowledge_policy = request
-            .knowledge_policy
-            .selected(memory.store.as_ref(), &mount.scope);
-        let page = memory.store.search_memory(&mount.scope, &query)?;
+        query.knowledge_policy = request.knowledge_policy.selected(store, &mount.scope);
+        let page = store.search_memory(&mount.scope, &query)?;
         query.check_page(&mount.scope, &page)?;
+        Ok(page)
+    })?;
+    let mut notes = Vec::new();
+    for ((mount, _), page) in selected.iter().zip(pages) {
+        let page = match page {
+            Ok(page) => page,
+            Err(error) => {
+                notes.push(crate::memory::index::missed(&mount.path, error));
+                continue;
+            }
+        };
         for (rank, mut hit) in page.hits.into_iter().enumerate() {
             super::mounted::annotate(&mut hit, mount, profile);
             let updated = Stamp::parse(&hit.updated_at).map_or(0, Stamp::instant);
@@ -40,6 +51,7 @@ pub fn run(
     }
     merged.truncate(request.limit);
     let mut page = Page::empty(Some(order));
+    page.fallback = (!notes.is_empty()).then(|| notes.join("; "));
     page.hits = merged.into_iter().map(|(_, _, _, hit)| hit).collect();
     Ok(page)
 }

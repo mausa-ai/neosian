@@ -15,7 +15,7 @@ mod append;
 mod check;
 mod decode;
 pub(crate) mod encode;
-mod failure;
+pub(super) mod failure;
 #[cfg(test)]
 #[path = "records_tests.rs"]
 mod tests;

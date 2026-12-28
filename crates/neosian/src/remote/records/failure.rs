@@ -93,7 +93,7 @@ impl Failure {
 }
 
 /// `Retry-After` as delay seconds: ASCII digits only.
-fn seconds(header: &str) -> Option<u64> {
+pub(in crate::remote) fn seconds(header: &str) -> Option<u64> {
     let header = header.trim();
     let digits = !header.is_empty() && header.bytes().all(|byte| byte.is_ascii_digit());
     digits.then(|| header.parse().ok()).flatten()

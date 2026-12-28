@@ -42,7 +42,12 @@ def test_mailbox_lifecycle(binary: Binary) -> None:
     )
     identity = ("--message-id", sent["id"])
     occurrence = (*identity, "--occurrence", "1")
-    assert command("list")["items"] == [sent]
+    assert command("list") == {"items": [sent], "total": 1}
+    # A list that is cut says so: the one due first is shown, and how many there are.
+    later = command("send", "--body", "Second", "--delay-seconds", "9999")
+    cut = command("list", "--status", "all", "--limit", "1")
+    assert (len(cut["items"]), cut["total"]) == (1, 2)
+    command("cancel", "--message-id", later["id"], "--occurrence", "1")
     viewed = command("view", *identity)
     assert viewed["body"] == "Review the decision"
     assert len(viewed["history"]) == 1

@@ -27,7 +27,7 @@ attributed to the host and set apart by a bar; neosian adds one line saying
 whether recording is on and how to turn it off. In an interactive terminal a
 first login asks whether to choose agents to connect. Yes opens setup's own
 checklist, where you can leave some out, and writes; `--no-agents` skips the
-question. Login then shows one line for each selected agent: `ok`, `!`
+question, and so does a login that an agent runs. Login then shows one line for each selected agent: `ok`, `!`
 when the MCP registration holds but another part did not apply, or `x`. The
 closing list names what applies: restart your agents, approve the new hook in
 Codex's `/hooks`, the `neosian setup --client` command that shows what a

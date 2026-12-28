@@ -7,8 +7,8 @@ use crate::assets::{CONTEXT, literal, render};
 use crate::conversation::Error;
 use crate::memory::mounts::Mount;
 use crate::record::context::History;
-use crate::state::State;
 use crate::state::records::Records;
+use crate::state::{State, several};
 use crate::store::time::Stamp;
 
 fn template(key: &str) -> String {
@@ -84,6 +84,15 @@ pub fn render_context(
     if let Some(due) = due {
         b.push(due);
     }
+    let indexed: Vec<_> = p
+        .mounts
+        .iter()
+        .filter(|m| matches!(m.injection, Injection::Index))
+        .collect();
+    let mut listed = several::answered(store.at_once(), &indexed, |m| {
+        store.list_documents(&m.scope, "")
+    })?
+    .into_iter();
     for m in &p.mounts {
         if m.injection == Injection::None {
             continue;
@@ -94,7 +103,16 @@ pub fn render_context(
         ));
         match m.injection {
             Injection::Index => {
-                let entries = store.list_documents(&m.scope, "")?;
+                let entries = match listed.next().expect("each indexed mount was asked") {
+                    Ok(entries) => entries,
+                    Err(error) => {
+                        b.push(&format!(
+                            "[{}]",
+                            crate::memory::index::missed(&m.path, error)
+                        ));
+                        continue;
+                    }
+                };
                 if !m.knowledge_policy.is_all() && entries.len() > 10_000 {
                     return Err(crate::knowledge::model::invalid(
                         "filtered context exceeds 10000 entries",

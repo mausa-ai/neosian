@@ -49,9 +49,16 @@ neosian record install --client opencode --level project --scope user:me --write
 
 - **`neosian setup`** runs this installer and `mcp install` for every
   client it finds (their config directories are the evidence), prints
-  first. On a terminal `--write` asks which clients to connect, all selected
-  initially. Scripts use `--write --yes` for all detected clients or repeated
-  `--client C` for an explicit selection. JSON never prompts. Both setup and
+  first. On a terminal `--write` shows them as a list, all ticked: the arrow keys
+  move, Space ticks or unticks, Enter connects what is ticked, and `q` leaves
+  without writing. Where the terminal cannot move its cursor, it takes numbers and
+  an empty line. A client you leave unticked stays unticked in the next list, in
+  the file `setup-unticked` in neosian's home, until something connects it;
+  `neosian doctor` lists it as `off`. Unticking does not disconnect a client.
+  Scripts use `--write --yes` for all detected clients or repeated
+  `--client C` for an explicit selection. An agent that runs `--write` has to use
+  one of the two, also in a terminal: neosian knows it by a variable such as
+  `CLAUDECODE` or `AI_AGENT`. JSON never prompts. Both setup and
   status accept invocation-only `--at CLIENT=DIR` overrides and report where
   they searched; a missing client home is never created.
   Claude Code setup also installs the cache plugin and observation bridge

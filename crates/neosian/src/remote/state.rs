@@ -14,6 +14,9 @@ use crate::wire::encode;
 use serde_json::{Value, json};
 
 impl State for RemoteStore {
+    fn at_once(&self) -> usize {
+        super::AT_ONCE
+    }
     fn supports_changes(&self) -> Result<bool, Error> {
         Ok(self.capabilities["change_feed"]["version"] == 1)
     }

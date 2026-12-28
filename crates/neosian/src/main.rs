@@ -36,6 +36,7 @@ mod record;
 mod remote;
 mod repr;
 mod schema;
+mod screen;
 mod serve;
 mod shape;
 mod skill;

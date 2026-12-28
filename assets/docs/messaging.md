@@ -172,7 +172,9 @@ Messages carry attribution and are data, not elevated user/system instructions.
 The tool has `send`, `list`, `view`, `ack`, `claim`, `renew`, `release`,
 `complete`, `snooze` and `cancel` commands. `scope` accepts a mounted scope or
 `/project`/`/user`. `list` accepts `unread`, `open`, `scheduled`, `closed` or
-`all`, with a default limit of 50 and maximum 500. `view` includes versions.
+`all`, with a default limit of 50 and maximum 500. The earliest due come first, and
+`total` says how many there are, also where fewer are shown. `view` includes
+versions.
 
 Reading or printing context never marks an item read. `ack` explicitly
 acknowledges its returned `occurrence`. Until then it reappears: at activity
@@ -211,6 +213,9 @@ The binary uses files, direct Postgres or a wire-compatible state process.
 With no scope or mount override, commands use the current directory's user
 and project mounts. `neosian messages list` reads both; an untargeted send
 uses the project mount. Storage defaults to the home.
+
+A mount whose store refuses while others answer is named in `missed`, and the
+messages of the others are listed. If none answers, the command fails.
 
 ## History and ownership
 

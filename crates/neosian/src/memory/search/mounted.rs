@@ -55,7 +55,6 @@ pub fn run(memory: &Memory, path: &str, request: &Request) -> Result<Page, Error
         request.passages = None;
         notes.push(format!("{NO_PASSAGES}; passages omitted"));
     }
-    let fallback = (!notes.is_empty()).then(|| notes.join("; "));
     let mut page = match request.order {
         Some(order) if order.ranked() => {
             super::mounted_rank::run(memory, &selected, &request, order)?
@@ -63,7 +62,8 @@ pub fn run(memory: &Memory, path: &str, request: &Request) -> Result<Page, Error
         _ => paged(memory, path, &selected, &request)?,
     };
     page.order = request.order;
-    page.fallback = fallback;
+    notes.extend(page.fallback.take());
+    page.fallback = (!notes.is_empty()).then(|| notes.join("; "));
     Ok(page)
 }
 

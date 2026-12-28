@@ -92,6 +92,10 @@ from several mounts interleave by rank within each mount, then mount name,
 then path, because scores from different collections are not comparable.
 `neosian docs wire` gives the exact formula.
 
+A mount whose store refuses while others answer is named, in the CLI's `fallback` and
+in a note on the MCP answer, and the others are searched. `memory view /` lists the
+others the same way. If none answers, the command fails.
+
 ### Matched passages
 
 A hit's `excerpt` starts at the first match, which in a long document is

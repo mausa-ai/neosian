@@ -4,6 +4,7 @@
 
 use super::Check;
 use crate::chat::machine;
+use crate::clients::selection;
 use crate::messaging::{glance, waking};
 use serde_json::Value;
 use std::path::Path;
@@ -52,6 +53,8 @@ pub(super) fn checks(rows: &[Value], home: &Path, offline: bool) -> Vec<Check> {
             ));
         }
     }
+    let left = selection::unticked(home);
+    found.extend(rows.iter().filter(|row| declined(&left, row)).map(agent));
     found.extend(rows.iter().filter_map(recording));
     if machine::offered(home) {
         if offline || machine::allowed(home) {
@@ -74,6 +77,21 @@ pub(super) fn checks(rows: &[Value], home: &Path, offline: bool) -> Vec<Check> {
         ));
     }
     found
+}
+
+/// An agent that was left unticked in setup, and that nothing has connected since.
+pub(super) fn declined(left: &[String], row: &Value) -> bool {
+    row["mcp_registered"] != true && left.iter().any(|client| row["client"] == client.as_str())
+}
+
+fn agent(row: &Value) -> Check {
+    let client = row["client"].as_str().unwrap_or_default();
+    off(
+        "agents",
+        format!("{} was left unticked in setup", label(row)),
+        "agent_unticked",
+        format!("neosian setup --client {client} --write connects it"),
+    )
 }
 
 fn label(row: &Value) -> &str {

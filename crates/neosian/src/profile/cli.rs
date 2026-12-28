@@ -41,6 +41,9 @@ pub enum Command {
         name: Option<String>,
         #[arg(long)]
         project: Option<PathBuf>,
+        /// JSON, as without it today; a later release prints text without it.
+        #[arg(long)]
+        json: bool,
     },
     /// Preview or apply source and checkout bindings in the local neosian home.
     Bind(Bind),
@@ -211,7 +214,7 @@ pub fn run(command: &Command, out: &mut impl Write, err: &mut impl Write) -> io:
             let p = files::read(&files::home()?, name)?;
             Ok(Value::String(super::encode(&p)?))
         }
-        Command::Show { name, project } => {
+        Command::Show { name, project, .. } => {
             let cwd = std::env::current_dir().map_err(|_| "cannot read working directory")?;
             let resolved = resolve::selected(name.as_deref(), project.as_deref().unwrap_or(&cwd))?
                 .ok_or("no selected profile")?;

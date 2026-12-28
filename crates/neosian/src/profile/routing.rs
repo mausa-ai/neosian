@@ -51,6 +51,10 @@ impl Routed {
 }
 
 impl State for Routed {
+    fn at_once(&self) -> usize {
+        let each = self.sources.values().map(|source| source.state().at_once());
+        each.max().unwrap_or(1)
+    }
     fn read_changes(
         &self,
         scope: &str,

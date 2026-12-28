@@ -1,9 +1,10 @@
 //! `setup`: wire the selected clients once per machine (§22.6, §30.3).
 
 use super::{
-    cache_install, chat_notices, codex_skills,
+    agent, cache_install, chat_notices, codex_skills,
     context::{CLIENTS, Context},
-    diagnostics, files, hooks, mcp, naming, owned, receipt, rename, runner, settings, setup_check,
+    diagnostics, files, hooks, mcp, naming, owned, receipt, rename, runner, selection, settings,
+    setup_check,
     setup_outcome::{Outcome, Ran},
     targets, write_key,
 };
@@ -342,6 +343,12 @@ pub fn apply(args: &Setup, out: &mut impl Write, err: &mut impl Write) -> io::Re
         )
         .map(Ran::Exit);
     }
+    let ask = args.write && args.client.is_empty() && !args.yes;
+    if ask && agent::asks() {
+        let message = "an agent runs this: name what to connect with --client, or --yes for \
+                       every agent on this machine; a person can run it in a terminal of their own";
+        return crate::cli::usage(args.json, message, out, err).map(Ran::Exit);
+    }
     let searched_clients = if args.client.is_empty() {
         CLIENTS.map(str::to_owned).to_vec()
     } else {
@@ -377,20 +384,22 @@ pub fn apply(args: &Setup, out: &mut impl Write, err: &mut impl Write) -> io::Re
     if clients.is_empty() {
         return Ok(Ran::NoClient(searched));
     }
-    if args.write && args.client.is_empty() && !args.yes {
-        let labels: Vec<_> = clients
-            .iter()
-            .map(|c| targets::mcp(c, &context, "user").label)
-            .collect();
-        let Some(selected) = super::selection::select(&labels, &mut io::stdin().lock(), out)?
-        else {
-            return Ok(Ran::Cancelled);
-        };
-        clients = clients
-            .into_iter()
-            .enumerate()
-            .filter_map(|(i, c)| selected.contains(&i).then_some(c))
-            .collect();
+    if args.write {
+        let offered = if ask { clients.clone() } else { vec![] };
+        if ask {
+            let labels: Vec<_> = clients
+                .iter()
+                .map(|c| targets::mcp(c, &context, "user").label)
+                .collect();
+            let picked = selection::choose(&login_home, &clients, &labels, out)?;
+            let Some(picked) = picked else {
+                return Ok(Ran::Cancelled);
+            };
+            clients = picked;
+        }
+        if let Err(error) = selection::remember(&login_home, &offered, &clients) {
+            writeln!(err, "The next setup will offer every agent ticked: {error}")?;
+        }
         if clients.is_empty() {
             return Ok(Ran::NoneSelected);
         }

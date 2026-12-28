@@ -73,6 +73,8 @@ identity: |
   [neosian session identity: {{session}}; use this exact ID for messages calls]
 index: |
   - /{{mount}}/messages/ ({{count}} mailbox records; use messages list/view)
+# A project that refused while the others answered.
+missed: "{{project}} was not read: {{reason}}"
 annotations: |
   [later annotations — attributed records, not replacements for the original]
   {{items}}
@@ -121,4 +123,4 @@ params:
   outcome: The finding or outcome; required for complete and snooze.
   failed: With complete, the work could not be done. The user then gets a reminder with your outcome, so say why.
   status: unread, open, scheduled, closed, or all.
-  limit: Maximum listed items, from 1 to 500.
+  limit: Maximum listed items, from 1 to 500 (default 50); total in the answer says how many there are.

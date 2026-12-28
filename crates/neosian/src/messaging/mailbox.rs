@@ -11,8 +11,8 @@ use super::types::{InboxMessage, PREFIX, decode, encode, message_path};
 use crate::conversation::Error;
 use crate::conversation::ids::parse_conversation_id;
 use crate::conversation::sessions::{continues, sessions_path};
-use crate::memory::mounts::Mount;
-use crate::state::State;
+use crate::memory::{index, mounts::Mount};
+use crate::state::{State, several};
 use crate::store::error::MemoryError;
 use crate::store::grammar::Actor;
 use crate::store::time::Stamp;
@@ -69,6 +69,36 @@ pub(super) struct Reach {
     pub path: String,
     pub read_only: bool,
     pub edit_only: bool,
+}
+
+impl Reach {
+    /// The mount's name, or the scope where there is no mount.
+    fn name(&self) -> &str {
+        if self.path.is_empty() {
+            &self.scope
+        } else {
+            &self.path
+        }
+    }
+}
+
+/// What a listing found.
+#[derive(Default)]
+pub struct Found {
+    pub receipts: Vec<Receipt>,
+    /// How many there are, where `receipts` holds the first of them.
+    pub total: usize,
+    /// One sentence for each scope that refused while others answered.
+    pub missed: Vec<String>,
+}
+
+impl Found {
+    fn whole(self) -> Result<Vec<Receipt>, Error> {
+        if self.missed.is_empty() {
+            return Ok(self.receipts);
+        }
+        Err(Error::Value(self.missed.join("; ")))
+    }
 }
 
 /// An explicitly scoped mailbox; session identity is never guessed.
@@ -212,37 +242,48 @@ impl<'a> Mailbox<'a> {
             .collect()
     }
 
+    /// `reached`, for a caller that has no way to say what is missing.
+    pub fn all(&self, scope: Option<&str>) -> Result<Vec<Receipt>, Error> {
+        self.reached(scope)?.whole()
+    }
+
     /// Every live message of one scope, or of every scope reached, by
     /// creation then id; one deleted between the listing and its read is
-    /// skipped.
-    pub fn all(&self, scope: Option<&str>) -> Result<Vec<Receipt>, Error> {
-        let scopes: Vec<&str> = match scope {
-            Some(scope) => vec![scope],
-            None => self
-                .reach
-                .iter()
-                .map(|reach| reach.scope.as_str())
-                .collect(),
-        };
-        let mut found = Vec::new();
-        for selected in scopes {
-            self.mounted(selected, false)?;
-            for entry in self.store.list_documents(selected, PREFIX)? {
-                if entry.redacted {
-                    continue;
-                }
-                match self.view(selected, &entry.path[PREFIX.len()..]) {
-                    Ok(receipt) => found.push(receipt),
-                    Err(Error::Memory(error)) if error.code == "memory_document_not_found" => {}
-                    Err(error) => return Err(error),
-                }
+    /// skipped. A scope that refused while others answered is named instead.
+    pub fn reached(&self, scope: Option<&str>) -> Result<Found, Error> {
+        let one = scope.map(|scope| self.mounted(scope, false)).transpose()?;
+        let reach = one.map_or(self.reach.as_slice(), std::slice::from_ref);
+        let listed = several::answered(self.store.at_once(), reach, |reach| {
+            self.store.list_documents(&reach.scope, PREFIX)
+        })?;
+        let (mut named, mut missed) = (Vec::new(), Vec::new());
+        for (reach, entries) in reach.iter().zip(listed) {
+            match entries {
+                Ok(entries) => named.extend(
+                    entries
+                        .into_iter()
+                        .filter(|entry| !entry.redacted)
+                        .map(|entry| (&reach.scope, entry.path[PREFIX.len()..].to_owned())),
+                ),
+                Err(error) => missed.push(index::missed(reach.name(), error)),
             }
         }
+        let read = several::each(self.store.at_once(), &named, |(scope, id)| {
+            match self.view(scope, id) {
+                Err(Error::Memory(error)) if error.code == "memory_document_not_found" => Ok(None),
+                read => read.map(Some),
+            }
+        })?;
+        let mut found: Vec<Receipt> = read.into_iter().flatten().collect();
         found.sort_by(|a, b| {
             (a.message.created_at.instant(), &a.message.id)
                 .cmp(&(b.message.created_at.instant(), &b.message.id))
         });
-        Ok(found)
+        Ok(Found {
+            total: found.len(),
+            receipts: found,
+            missed,
+        })
     }
 
     /// Every open message this session may read, due or not, the earliest due
@@ -330,9 +371,7 @@ impl<'a> Mailbox<'a> {
         Ok(found)
     }
 
-    /// The messages a listing answers with, the earliest due first, at
-    /// most `limit`: an addressed message only through lineage, and under
-    /// `wake_only` the wake deliveries still pending.
+    /// `listed`, for a caller that has no way to say what is missing.
     pub fn list(
         &self,
         scope: Option<&str>,
@@ -341,13 +380,32 @@ impl<'a> Mailbox<'a> {
         addressed: bool,
         wake_only: bool,
     ) -> Result<Vec<Receipt>, Error> {
+        self.listed(scope, status, limit, addressed, wake_only)?
+            .whole()
+    }
+
+    /// The messages a listing answers with, the earliest due first, at
+    /// most `limit`: an addressed message only through lineage, and under
+    /// `wake_only` the wake deliveries still pending. With them, the scopes
+    /// that refused.
+    pub fn listed(
+        &self,
+        scope: Option<&str>,
+        status: ListStatus,
+        limit: usize,
+        addressed: bool,
+        wake_only: bool,
+    ) -> Result<Found, Error> {
         if !(1..=LIST_MAX).contains(&limit) {
             return Err(Error::Value("limit must be between 1 and 500".to_string()));
         }
         let now = self.now();
         let mut lineage: HashMap<String, HashSet<String>> = HashMap::new();
         let mut found = Vec::new();
-        for receipt in self.all(scope)? {
+        let Found {
+            receipts, missed, ..
+        } = self.reached(scope)?;
+        for receipt in receipts {
             let item = &receipt.message;
             if wake_only
                 && (!item.may_wake()
@@ -389,7 +447,12 @@ impl<'a> Mailbox<'a> {
                 item.id.clone(),
             )
         });
+        let total = found.len();
         found.truncate(limit);
-        Ok(found)
+        Ok(Found {
+            receipts: found,
+            total,
+            missed,
+        })
     }
 }

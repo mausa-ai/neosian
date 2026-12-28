@@ -10,7 +10,7 @@
 //! no door holds or shows more of them than the frame could.
 
 use super::delivery::annotation;
-use super::mailbox::Mailbox;
+use super::mailbox::{Found, Mailbox};
 use super::types::{CONTEXT_CHARS, InboxMessage};
 use crate::conversation::Error;
 use crate::conversation::rank::{Bounds, within};
@@ -56,12 +56,13 @@ fn note(notes: &mut Vec<String>, item: &InboxMessage) {
 }
 
 /// The record hits with their annotations and the message hits, at most
-/// `limit` rows; without a mailbox, the record hits alone.
+/// `limit` rows; without a mailbox, the record hits alone. With them, one sentence
+/// for each project whose messages were refused.
 pub fn rows<'a>(
     mailbox: Option<&Mailbox>,
     hits: &'a [RecordHit],
     beside: &Beside,
-) -> Result<Vec<Row<'a>>, Error> {
+) -> Result<(Vec<Row<'a>>, Vec<String>), Error> {
     let mut records: Vec<Row<'a>> = hits
         .iter()
         .map(|hit| Row::Record {
@@ -70,7 +71,8 @@ pub fn rows<'a>(
         })
         .collect();
     let mut messages: Vec<(i64, String, Row<'a>)> = Vec::new();
-    for receipt in mailbox.map_or(Ok(Vec::new()), |mailbox| mailbox.all(None))? {
+    let found = mailbox.map_or(Ok(Found::default()), |mailbox| mailbox.reached(None))?;
+    for receipt in found.receipts {
         let item = receipt.message;
         let about = item.about.as_deref();
         if beside
@@ -120,7 +122,7 @@ pub fn rows<'a>(
     }
     merged.extend(pending.map(|(_, _, message)| message));
     merged.truncate(beside.limit);
-    Ok(merged)
+    Ok((merged, found.missed))
 }
 
 #[cfg(test)]
@@ -187,7 +189,7 @@ mod tests {
             ranked: false,
             limit: 1,
         };
-        let rows = rows(Some(&mailbox), &hits, &beside).unwrap();
+        let (rows, _) = rows(Some(&mailbox), &hits, &beside).unwrap();
         let Row::Record { notes, .. } = &rows[0] else {
             panic!("a record hit")
         };
@@ -218,7 +220,7 @@ mod tests {
             ranked: false,
             limit: 1,
         };
-        let rows = rows(None, &hits, &beside).unwrap();
+        let (rows, _) = rows(None, &hits, &beside).unwrap();
         assert_eq!(rows.len(), 1);
         assert!(
             matches!(&rows[0], Row::Record { hit, notes } if hit.turn == 2 && notes.is_empty())

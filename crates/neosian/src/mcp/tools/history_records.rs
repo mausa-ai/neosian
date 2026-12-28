@@ -178,7 +178,7 @@ impl Answer {
             ranked,
             limit: call.shown,
         };
-        let rows = rows(Some(&mailbox), hits, &beside)?;
+        let (rows, missed) = rows(Some(&mailbox), hits, &beside)?;
         let mut lines = Vec::new();
         if let Some(kinds) = &call.kinds {
             let names = kind_names(kinds);
@@ -197,7 +197,8 @@ impl Answer {
                 line("search_history_unsplit", &[("count", &count)])
             ));
         }
-        lines.extend(self.left_out.iter().map(|note| format!("[{note}]")));
+        let notes = self.left_out.iter().chain(&missed);
+        lines.extend(notes.map(|note| format!("[{note}]")));
         if rows.is_empty() {
             let listed: Vec<String> = call.terms.iter().map(|term| repr(term)).collect();
             let key = if ranked {

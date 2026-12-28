@@ -4,6 +4,7 @@
 mod file;
 pub mod records;
 pub mod scan;
+pub mod several;
 
 use crate::conversation::message::Message;
 use crate::conversation::{self, Projection, Redaction, Turn};
@@ -47,6 +48,11 @@ pub trait State: Send + Sync {
     }
     fn same_source(&self, _a: &str, _b: &str) -> bool {
         true
+    }
+    /// How many questions may be open at the same time. A local store answers
+    /// one as fast as several.
+    fn at_once(&self) -> usize {
+        1
     }
     fn supports_optimistic_concurrency(&self) -> bool;
     fn client(&self) -> Option<&str> {

@@ -9,6 +9,7 @@ use clap::{CommandFactory, Parser, Subcommand};
 use serde_json::json;
 
 use crate::conversation::{cli_continue, cli_recall, cli_search};
+use crate::screen::Screen;
 use crate::{clients, docs, mcp, memory, messaging, operator, record, serve, update, version};
 
 const AFTER_HELP: &str = "\
@@ -178,7 +179,7 @@ where
     let args: Vec<OsString> = args.into_iter().collect();
     let stdout = io::stdout();
     let stderr = io::stderr();
-    let (mut out, mut err) = (stdout.lock(), stderr.lock());
+    let (mut out, mut err) = (Screen::of(&stdout), stderr.lock());
     if args.len() == 1 {
         return finish(
             writeln!(out, "{}", Cli::command().render_help()).map(|()| 0),

@@ -10,8 +10,8 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashSet};
 
 use super::mounts::{Mount, state_path};
-use crate::assets::{MESSAGES, block};
-use crate::state::State;
+use crate::assets::{MESSAGES, block, quoted, render as render_template};
+use crate::state::{State, several};
 use crate::store::Entry;
 use crate::store::error::Error;
 
@@ -34,8 +34,17 @@ pub fn render_within(store: &dyn State, mounts: &[Mount], budget: isize) -> Resu
     let mut listings: Vec<Listing> = Vec::new();
     let mut suffix = String::new();
     let template = block(MESSAGES, "index").expect("messages.yaml carries the index line");
-    for mount in mounts {
-        let mut entries = store.list_documents(&mount.scope, "")?;
+    let listed = several::answered(store.at_once(), mounts, |m| {
+        store.list_documents(&m.scope, "")
+    })?;
+    for (mount, entries) in mounts.iter().zip(listed) {
+        let mut entries = match entries {
+            Ok(entries) => entries,
+            Err(error) => {
+                suffix = format!("{suffix}\n[{}]", missed(&mount.path, error));
+                continue;
+            }
+        };
         let mailbox = entries
             .iter()
             .filter(|entry| entry.path.starts_with("messages/") && !entry.redacted)
@@ -57,6 +66,18 @@ pub fn render_within(store: &dyn State, mounts: &[Mount], budget: isize) -> Resu
         tiered(&listings, budget).unwrap_or_else(|| floor(&listings))
     };
     Ok(body + &suffix)
+}
+
+/// One project that refused while the others answered, by its mount.
+pub fn missed(mount: &str, error: Error) -> String {
+    let template = quoted(MESSAGES, "missed").expect("messages.yaml names a missed project");
+    let project = format!("/{mount}");
+    let reason = match error {
+        Error::Memory(error) => error.message,
+        Error::Value(sentence) => sentence,
+        Error::Io(error) => error.to_string(),
+    };
+    render_template(&template, &[("project", &project), ("reason", &reason)])
 }
 
 fn header(mount: &Mount) -> String {

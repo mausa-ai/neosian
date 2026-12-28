@@ -8,6 +8,29 @@ phase close names the version.
 
 ## [Unreleased]
 
+- **Faster with many projects.** Listing the memory, searching it, listing messages
+  and searching the history asked one project after another. neosian now asks three
+  at a time: with 27 projects on neosian cloud, `memory view /` takes 2 seconds and
+  not 6, `messages list` 6 and not 15, a history search 7 and not 16. Agents wait
+  that much less too.
+- **One project that refuses no longer hides the others.** The answer names it and
+  shows the rest, and an agent's neosian still starts.
+- When the server is busy for a moment, neosian waits as long as it asks, up to two
+  seconds, and tries again, three times at most.
+- **Fixed: the list of agents in `neosian setup --write`.** Arrow keys and Space did
+  nothing, and Space followed by Enter connected every agent. Now the arrows move,
+  Space ticks, Enter connects what is ticked and `q` leaves. An agent you leave
+  unticked stays so in the next list, and `neosian doctor` names it as off.
+- `messages list` says how many messages there are, in `total`. Without `--limit` it
+  shows 50, and it did not say that there were more, not to agents either.
+- Escape sequences and control characters in a stored document, message or title no
+  longer reach your terminal, where they could change colours, hide lines or rename
+  the window. In a pipe or a file nothing is taken out.
+- `neosian profile show` accepts `--json`. A later release will print text for people
+  without it, so a script that reads the JSON should pass it from now on.
+- An agent that runs `neosian setup --write` has to name what it connects, with
+  `--client` or `--yes`, also when it has a terminal.
+
 ## [3.7.2] - 2026-12-28
 
 - **Fixed, Windows:** `neosian update` never worked there. Windows does not let a

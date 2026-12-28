@@ -1,6 +1,7 @@
 //! The synchronous wire client for the Rust doors (DESIGN §18, §39.11).
 //! The handshake precedes every opened-store lifetime; one pooled agent
-//! serves its calls. No application retries, redirects or async runtime.
+//! serves its calls, a few at the same time. Only a request that the server refused
+//! for being busy is sent again; no redirects, no async runtime.
 
 mod changes;
 pub(crate) mod codec;
@@ -24,6 +25,14 @@ use ureq::tls::{PemItem, RootCerts, TlsConfig, parse_pem};
 use crate::pyfmt::py_repr;
 use crate::store::error::{Error, MemoryError};
 use crate::wire::WIRE_VERSION;
+
+/// Requests this client keeps open at the same time. neosian cloud takes four from
+/// one account, whose other sessions ask too.
+const AT_ONCE: usize = 3;
+/// A server that says it is busy (`429`) did not do what was asked. A request is
+/// sent again this often, if the server asks for no longer wait than this.
+const BUSY_TRIES: usize = 3;
+const BUSY_SECONDS: u64 = 2;
 
 enum Authorization {
     Static(String),
@@ -81,6 +90,7 @@ impl RemoteStore {
             .http_status_as_error(false)
             .max_redirects(0)
             .max_redirects_will_error(false)
+            .max_idle_connections_per_host(AT_ONCE)
             .timeout_connect(Some(timeout))
             .timeout_resolve(Some(timeout))
             .timeout_per_read(Some(timeout))
@@ -137,16 +147,23 @@ impl RemoteStore {
     /// A call whose failure says whether a size-paged retry may answer it
     /// (DESIGN §40.46, #418).
     fn attempt(&self, endpoint: &str, payload: Value) -> Result<Value, Failed> {
-        let response = self
-            .agent
-            .post(format!("{}/v1/{endpoint}", self.base))
-            .header(
-                "Authorization",
-                self.authorization.header().map_err(Failed::other)?,
-            )
-            .send_json(payload)
-            .map_err(|error| Failed::other(driver(error)))?;
-        self.answered(response, endpoint, true)
+        let mut tries = 0;
+        loop {
+            let response = self
+                .agent
+                .post(format!("{}/v1/{endpoint}", self.base))
+                .header(
+                    "Authorization",
+                    self.authorization.header().map_err(Failed::other)?,
+                )
+                .send_json(&payload)
+                .map_err(|error| Failed::other(driver(error)))?;
+            match busy(&response) {
+                Some(wait) if tries < BUSY_TRIES => std::thread::sleep(wait),
+                _ => return self.answered(response, endpoint, true),
+            }
+            tries += 1;
+        }
     }
 
     fn answer(
@@ -299,6 +316,13 @@ impl RemoteStore {
         )
         .into())
     }
+}
+
+/// How long a busy server asks to wait, where that is short.
+fn busy(response: &ureq::http::Response<ureq::Body>) -> Option<Duration> {
+    let header = response.headers().get("retry-after")?.to_str().ok()?;
+    let seconds = records::failure::seconds(header)?;
+    (response.status() == 429 && seconds <= BUSY_SECONDS).then(|| Duration::from_secs(seconds))
 }
 
 /// A failed call. A smaller answer can help when either side reports its

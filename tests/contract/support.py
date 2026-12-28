@@ -41,6 +41,20 @@ def executable() -> Path:
     return path
 
 
+# What agents set for the commands they start: a test plays a person, whoever runs it.
+AGENTS = (
+    "AI_AGENT",
+    "ANTIGRAVITY_AGENT",
+    "CLAUDECODE",
+    "CODEX_CI",
+    "CODEX_THREAD_ID",
+    "CURSOR_AGENT",
+    "GEMINI_CLI",
+    "OPENCODE",
+    "OPENCODE_CLIENT",
+)
+
+
 @dataclass(frozen=True)
 class Binary:
     executable: Path
@@ -54,7 +68,9 @@ class Binary:
         env = {
             key: value
             for key, value in os.environ.items()
-            if not key.startswith("NEOSIAN_") and not key.endswith("_API_KEY")
+            if not key.startswith("NEOSIAN_")
+            and not key.endswith("_API_KEY")
+            and key not in AGENTS
         }
         # Isolate all client configuration and store selection from the operator.
         for key in (

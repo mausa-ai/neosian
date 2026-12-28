@@ -110,7 +110,8 @@ pub(super) fn workspace(selected: Option<&Resolved>, cwd: &Path) -> Check {
     }
 }
 
-pub(super) fn agents(rows: &[Value]) -> Check {
+/// `rows` are the agents to connect among the `found` on this machine.
+pub(super) fn agents(rows: &[Value], found: usize) -> Check {
     let (installed, mut wired) = (rows.len(), 0usize);
     let mut issues = Vec::new();
     for row in rows {
@@ -127,7 +128,7 @@ pub(super) fn agents(rows: &[Value]) -> Check {
             issues.push(row["client"].as_str().unwrap_or_default());
         }
     }
-    if installed == 0 {
+    if found == 0 {
         Check::warn(
             "agents",
             "no supported agents detected",

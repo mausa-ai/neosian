@@ -22,6 +22,7 @@ from tests.contract.test_machine_login import NOTICE, SECRET, TRUST, Host, host_
 
 BEARER = {**TRUST, "NEOSIAN_LOGIN_TOKEN": SECRET}
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
+REDRAWN = re.compile(r"\x1b\[[0-9;]*[A-Z]|\r")
 ACCOUNT = {"id": "account-one", "email": "user@example.test"}
 unix = pytest.mark.skipif(os.name == "nt", reason="a pseudo-terminal needs Unix")
 
@@ -263,7 +264,7 @@ def clients(binary: Binary, codex_cli: bool) -> dict[str, str]:
     return {"PATH": f"{tools}{os.pathsep}/usr/bin{os.pathsep}/bin"}
 
 
-AGENTS = [(r"\[Y/n\]", "\n"), (r"q cancels:", "\n")]
+AGENTS = [(r"\[Y/n\]", "\n"), (r"q cancels\.", "\r")]
 
 
 @unix
@@ -281,7 +282,7 @@ def test_a_first_login_in_a_terminal_reads_as_steps(binary: Binary) -> None:
         )
     assert code == 0, raw
     assert "\x1b[1mApprove this machine\x1b[0m" in raw and "\x1b[32mok\x1b[0m" in raw
-    text = ANSI.sub("", raw)
+    text = REDRAWN.sub("", ANSI.sub("", raw))
     assert headings(text) == [
         "Approve this machine",
         "This directory",
@@ -294,7 +295,7 @@ def test_a_first_login_in_a_terminal_reads_as_steps(binary: Binary) -> None:
     assert "  Code  BCDF-GHJK\n" in text
     assert "  none  changes nothing here; an unbound directory uses the default" in text
     # Setup's own checklist chose the agents; each has one line.
-    assert "  Connect clients\n    1. [x] Codex\n    2. [x] Cursor\n" in text
+    assert "  Connect clients\n  > 1. [x] Codex\n    2. [x] Cursor\n" in text
     assert "  ok  Codex\n  ok  Cursor\n" in text
     assert (
         "  1. Restart your agents. Run neosian status or neosian doctor anytime to check\n     your setup.\n"

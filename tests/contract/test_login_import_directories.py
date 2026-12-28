@@ -318,7 +318,10 @@ def test_setup_is_offered_only_after_the_directory_is_bound(binary: Binary) -> N
     seed(demo)
     env = {**TRUST, **clients(demo, True)}
     argv = ["login", "--host", "", "--workspace", "none", "--import", "--verbose"]
-    agents = [(r"Choose agents to connect now\? \[Y/n\]", "y\n"), (r"q cancels:", "\n")]
+    agents = [
+        (r"Choose agents to connect now\? \[Y/n\]", "y\n"),
+        (r"q cancels\.", "\r"),
+    ]
     with hosting() as host:
         argv[2] = host.url + "/host"
         code, raw = terminal(demo, argv, env, agents)

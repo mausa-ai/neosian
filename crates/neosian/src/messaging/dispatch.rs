@@ -100,14 +100,19 @@ fn perform(memory: &Memory, arguments: &Map<String, Value>, command: &str) -> Ou
     let limit = integer(arguments, "limit").unwrap_or(50);
     if command == "list" {
         let limit = usize::try_from(limit).unwrap_or(0);
-        return match mailbox.list(selected, status, limit, true, false) {
-            Ok(receipts) => {
-                let items: Vec<Value> = receipts
+        return match mailbox.listed(selected, status, limit, true, false) {
+            Ok(found) => {
+                let items: Vec<Value> = found
+                    .receipts
                     .iter()
                     .map(|receipt| Value::Object(receipt_json(receipt)))
                     .collect();
                 let mut answer = Map::new();
                 answer.insert("items".to_string(), Value::Array(items));
+                answer.insert("total".to_string(), Value::from(found.total));
+                if !found.missed.is_empty() {
+                    answer.insert("missed".to_string(), Value::from(found.missed));
+                }
                 Outcome::ok(dumps(&answer))
             }
             Err(error) => refused(error),

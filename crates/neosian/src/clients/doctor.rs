@@ -115,12 +115,16 @@ pub(crate) fn collect(
         .map(|client| status::client_status(client, context))
         .filter(|row| row["installed"] == true)
         .collect();
+    // An agent the person left out needs no attention; what is off names it.
+    let left = super::selection::unticked(home);
+    let mut wanted = rows.clone();
+    wanted.retain(|row| !off::declined(&left, row));
     let mut checks = vec![
         checks::binary(context),
         checks::login(home),
         net::endpoint(home, selected, args.offline),
         checks::workspace(selected, &context.cwd),
-        checks::agents(&rows),
+        checks::agents(&wanted, rows.len()),
         checks::spool(home, selected),
     ];
     checks.extend(off::checks(&rows, home, args.offline));

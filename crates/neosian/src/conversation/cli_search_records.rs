@@ -185,8 +185,8 @@ fn answer(
         ranked: relevance,
         limit: door.limit as usize,
     };
-    let rows = match rows(mailbox.as_ref(), hits, &beside) {
-        Ok(rows) => rows,
+    let (rows, missed) = match rows(mailbox.as_ref(), hits, &beside) {
+        Ok(found) => found,
         Err(error) => return failed(&error.text(), None, json, out, err),
     };
     let kinds = door.kinds.as_deref().map(kind_names);
@@ -223,6 +223,9 @@ fn answer(
         if let Some(coverage) = &mode.coverage {
             envelope["coverage"] = coverage.to_json();
         }
+        if !missed.is_empty() {
+            envelope["missed"] = json!(missed);
+        }
         writeln!(out, "{envelope}")?;
         return Ok(0);
     }
@@ -231,6 +234,9 @@ fn answer(
     }
     if let Some(reason) = &mode.fallback {
         writeln!(out, "fallback: {reason}")?;
+    }
+    for project in &missed {
+        writeln!(out, "missed: {project}")?;
     }
     if let Some(kinds) = &kinds {
         writeln!(

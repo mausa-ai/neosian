@@ -80,7 +80,11 @@ pub fn finish(
         if doc["updated"] == true {
             next.push(say("next_restart_refreshed"));
         }
-    } else if !args.non_interactive && !args.no_agents && io::stdin().is_terminal() {
+    } else if !args.non_interactive
+        && !args.no_agents
+        && io::stdin().is_terminal()
+        && !crate::clients::agent::asks()
+    {
         ui.step(&say("step_agents"))?;
         ui.prompt(&say("agents_offer"))?;
         let mut response = String::new();

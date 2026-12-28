@@ -46,6 +46,7 @@ def test_preview_import_export_and_local_binding(binary: Binary) -> None:
     assert str(store) not in exported.stdout
     assert "machine-only" not in exported.stdout
     shown = binary.run("profile", "show")
+    assert binary.run("profile", "show", "--json").stdout == shown.stdout
     assert json.loads(shown.stdout)["ready"] is True
     assert not store.exists()
     status = binary.json("status")

@@ -1646,7 +1646,7 @@
           },
           "limit": {
             "default": 50,
-            "description": "Maximum listed items, from 1 to 500.",
+            "description": "Maximum listed items, from 1 to 500 (default 50); total in the answer says how many there are.",
             "type": "integer"
           }
         },
@@ -1658,7 +1658,7 @@
       },
       "name": "messages"
     },
-    "decision": "#473"
+    "decision": "#485"
   },
   {
     "case": "mcp before initialize",
@@ -1978,7 +1978,7 @@
           },
           "limit": {
             "default": 50,
-            "description": "Maximum listed items, from 1 to 500.",
+            "description": "Maximum listed items, from 1 to 500 (default 50); total in the answer says how many there are.",
             "type": "integer"
           }
         },
@@ -1990,7 +1990,7 @@
       },
       "name": "messages"
     },
-    "decision": "#473"
+    "decision": "#485"
   },
   {
     "case": "mcp policies",
@@ -2310,7 +2310,7 @@
           },
           "limit": {
             "default": 50,
-            "description": "Maximum listed items, from 1 to 500.",
+            "description": "Maximum listed items, from 1 to 500 (default 50); total in the answer says how many there are.",
             "type": "integer"
           }
         },
@@ -2322,7 +2322,7 @@
       },
       "name": "messages"
     },
-    "decision": "#473"
+    "decision": "#485"
   },
   {
     "case": "serve mcp session",
@@ -2643,7 +2643,7 @@
           },
           "limit": {
             "default": 50,
-            "description": "Maximum listed items, from 1 to 500.",
+            "description": "Maximum listed items, from 1 to 500 (default 50); total in the answer says how many there are.",
             "type": "integer"
           }
         },
@@ -2655,7 +2655,7 @@
       },
       "name": "messages"
     },
-    "decision": "#473"
+    "decision": "#485"
   },
   {
     "case": "serve mcp without a session",
@@ -2976,7 +2976,7 @@
           },
           "limit": {
             "default": 50,
-            "description": "Maximum listed items, from 1 to 500.",
+            "description": "Maximum listed items, from 1 to 500 (default 50); total in the answer says how many there are.",
             "type": "integer"
           }
         },
@@ -2988,6 +2988,85 @@
       },
       "name": "messages"
     },
-    "decision": "#473"
+    "decision": "#485"
+  },
+  {
+    "case": "messages list json",
+    "at": [
+      "output",
+      1,
+      0,
+      "data"
+    ],
+    "literal": "{\"items\": [{\"version\": 1, \"format\": 1, \"id\": \"<ID>\", \"scope\": \"user:reference/proj:demo\", \"conversation\": null, \"turn\": null, \"source\": null, \"about\": null, \"about_turn\": null, \"actor\": \"cli:local\", \"body\": \"Check upstream issue #123\", \"created_at\": \"<TS>\", \"due_at\": \"<TS>\", \"delivery\": \"next_activity\", \"actionable\": false, \"occurrence\": 1, \"status\": \"open\", \"read_by\": null, \"read_at\": null, \"owner\": null, \"claim_token\": null, \"claim_until\": null, \"outcome\": null, \"wake_owner\": null, \"wake_token\": null, \"wake_until\": null, \"wake_accepted\": false}], \"total\": 1}",
+    "decision": "#485"
+  },
+  {
+    "case": "mcp recalls",
+    "at": [
+      "output",
+      1,
+      13,
+      "result",
+      "content",
+      0,
+      "text"
+    ],
+    "literal": "{\"items\": [{\"version\": 1, \"format\": 1, \"id\": \"<ID>\", \"scope\": \"user:reference/proj:demo\", \"conversation\": null, \"turn\": null, \"source\": null, \"about\": null, \"about_turn\": null, \"actor\": \"cli:local\", \"body\": \"Check upstream issue #123\", \"created_at\": \"<TS>\", \"due_at\": \"<TS>\", \"delivery\": \"next_activity\", \"actionable\": false, \"occurrence\": 1, \"status\": \"open\", \"read_by\": null, \"read_at\": null, \"owner\": null, \"claim_token\": null, \"claim_until\": null, \"outcome\": null, \"wake_owner\": null, \"wake_token\": null, \"wake_until\": null, \"wake_accepted\": false}], \"total\": 1}",
+    "decision": "#485"
+  },
+  {
+    "case": "mcp mailbox",
+    "at": [
+      "output",
+      1,
+      5,
+      "result",
+      "content",
+      0,
+      "text"
+    ],
+    "literal": "{\"items\": [{\"version\": 1, \"format\": 1, \"id\": \"<ID>\", \"scope\": \"user:reference/proj:demo\", \"conversation\": null, \"turn\": null, \"source\": null, \"about\": null, \"about_turn\": null, \"actor\": \"cli:local\", \"body\": \"Check upstream issue #123\", \"created_at\": \"<TS>\", \"due_at\": \"<TS>\", \"delivery\": \"next_activity\", \"actionable\": false, \"occurrence\": 1, \"status\": \"open\", \"read_by\": null, \"read_at\": null, \"owner\": null, \"claim_token\": null, \"claim_until\": null, \"outcome\": null, \"wake_owner\": null, \"wake_token\": null, \"wake_until\": null, \"wake_accepted\": false}, {\"version\": 1, \"format\": 1, \"id\": \"<ID>\", \"scope\": \"user:reference/proj:demo\", \"conversation\": null, \"turn\": null, \"source\": null, \"about\": null, \"about_turn\": null, \"actor\": \"mcp:stdio\", \"body\": \"A note for later\", \"created_at\": \"<TS>\", \"due_at\": \"<TS>\", \"delivery\": \"next_activity\", \"actionable\": true, \"occurrence\": 1, \"status\": \"open\", \"read_by\": null, \"read_at\": null, \"owner\": null, \"claim_token\": null, \"claim_until\": null, \"outcome\": null, \"wake_owner\": null, \"wake_token\": null, \"wake_until\": null, \"wake_accepted\": false}], \"total\": 3}",
+    "decision": "#485"
+  },
+  {
+    "case": "messages args 11 text",
+    "at": [
+      "output",
+      1
+    ],
+    "literal": "{\"items\": [{\"version\": 1, \"format\": 1, \"id\": \"<ID>\", \"scope\": \"user:reference/proj:demo\", \"conversation\": null, \"turn\": null, \"source\": null, \"about\": null, \"about_turn\": null, \"actor\": \"cli:local\", \"body\": \"Check upstream issue #123\", \"created_at\": \"<TS>\", \"due_at\": \"<TS>\", \"delivery\": \"next_activity\", \"actionable\": false, \"occurrence\": 1, \"status\": \"open\", \"read_by\": null, \"read_at\": null, \"owner\": null, \"claim_token\": null, \"claim_until\": null, \"outcome\": null, \"wake_owner\": null, \"wake_token\": null, \"wake_until\": null, \"wake_accepted\": false}], \"total\": 1}\n",
+    "decision": "#485"
+  },
+  {
+    "case": "messages args 11 json",
+    "at": [
+      "output",
+      1,
+      0,
+      "data"
+    ],
+    "literal": "{\"items\": [{\"version\": 1, \"format\": 1, \"id\": \"<ID>\", \"scope\": \"user:reference/proj:demo\", \"conversation\": null, \"turn\": null, \"source\": null, \"about\": null, \"about_turn\": null, \"actor\": \"cli:local\", \"body\": \"Check upstream issue #123\", \"created_at\": \"<TS>\", \"due_at\": \"<TS>\", \"delivery\": \"next_activity\", \"actionable\": false, \"occurrence\": 1, \"status\": \"open\", \"read_by\": null, \"read_at\": null, \"owner\": null, \"claim_token\": null, \"claim_until\": null, \"outcome\": null, \"wake_owner\": null, \"wake_token\": null, \"wake_until\": null, \"wake_accepted\": false}], \"total\": 1}",
+    "decision": "#485"
+  },
+  {
+    "case": "messages args 12 text",
+    "at": [
+      "output",
+      1
+    ],
+    "literal": "{\"items\": [], \"total\": 0}\n",
+    "decision": "#485"
+  },
+  {
+    "case": "messages args 12 json",
+    "at": [
+      "output",
+      1,
+      0,
+      "data"
+    ],
+    "literal": "{\"items\": [], \"total\": 0}",
+    "decision": "#485"
   }
 ]
