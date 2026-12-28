@@ -21,6 +21,10 @@ phase close names the version.
   `messages open` opens the reminders page of neosian cloud.
 - The list of agents in `setup --write` says beside each what is connected now.
 - `memory view --raw` gives a document back byte for byte.
+- **A session's first start in a project has all its tools.** The start writes the
+  project into the sign-in while the agent asks for the tools. `chat` and
+  `report_feedback` could be missing until the next session; now the answer waits
+  for the update.
 - `--plain` and `NEOSIAN_PLAIN` turn colours off. Agents and pipes get none anyway.
 - **Changed for scripts:** without `--json`, `profile show`, `messages` and `memory
   search` print the new text. With `--json`, `data` of `messages` is an object and no

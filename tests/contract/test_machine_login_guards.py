@@ -186,6 +186,35 @@ def test_opt_out_catches_up_the_installed_profile_after_an_offline_refresh(
         )
 
 
+@pytest.mark.skipif(os.name == "nt", reason="holds a Unix advisory lock")
+def test_a_running_update_is_waited_for_and_an_interrupted_one_is_not(
+    binary: Binary,
+) -> None:
+    import fcntl
+
+    with host_server() as host:
+        args = ("login", "--json", "--host", host.url + "/host", "--workspace", "none")
+        assert run(binary, *args, env=TRUST).returncode == 0
+        journal = binary.home / "login/pending.toml"
+        with (binary.home / ".profile.lock").open("rb+") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            journal.touch(0o600)
+            done = threading.Timer(0.6, journal.unlink)
+            done.start()
+            started = time.monotonic()
+            running = run(binary, "chat", "status", env=TRUST)
+            waited = time.monotonic() - started
+            done.join()
+        assert "interrupted" not in running.stdout + running.stderr
+        assert waited >= 0.5
+        journal.touch(0o600)
+        started = time.monotonic()
+        broken = run(binary, "chat", "status", env=TRUST)
+        assert "interrupted login update" in broken.stdout + broken.stderr
+        assert time.monotonic() - started < 1.9
+        journal.unlink()
+
+
 @pytest.mark.skipif(
     os.name == "nt", reason="uses Unix directory permissions to interrupt rotation"
 )

@@ -5,12 +5,14 @@ use super::{
     host::{self, Account, Device, Result},
 };
 pub use crate::knowledge::model::digest;
+use crate::profile::files;
 use crate::store::{fileio, time::Stamp};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 pub const TOKEN_ENV: &str = "NEOSIAN_LOGIN_TOKEN";
@@ -199,7 +201,32 @@ pub fn try_lock(home: &Path) -> Result<fs::File> {
     Ok(file)
 }
 
+/// How long a reader lets an update that is running finish, in looks.
+const LOOKS: u32 = 100;
+const LOOK: Duration = Duration::from_millis(20);
+
+/// Let an update that is running finish. It holds the profile lock and is over
+/// in a moment: a session's first start in a project writes the project while
+/// the same session's MCP server asks what this machine may do. An update that
+/// was interrupted holds no lock and is not waited for.
+fn settle(home: &Path) -> Result<()> {
+    let journal = path(home, JOURNAL)?;
+    for _ in 0..LOOKS {
+        if !journal.exists() || !files::busy(home) {
+            break;
+        }
+        std::thread::sleep(LOOK);
+    }
+    Ok(())
+}
+
 pub fn state(home: &Path) -> Result<Option<State>> {
+    settle(home)?;
+    state_now(home)
+}
+
+/// [`state`] for a caller that holds the profile lock: no update can run.
+pub fn state_now(home: &Path) -> Result<Option<State>> {
     if path(home, JOURNAL)?.exists() {
         return Err("interrupted login update; run neosian login --refresh to recover".into());
     }
@@ -264,8 +291,7 @@ impl MachineCredential {
             || s.account.id != self.account
             || s.state_url != self.state_url
             || !s.managed.contains(&self.profile)
-            || crate::profile::files::read(&self.home, &self.profile)?.workspace_id
-                != self.workspace
+            || files::read(&self.home, &self.profile)?.workspace_id != self.workspace
         {
             return Err("machine assignment changed; restart the client".into());
         }

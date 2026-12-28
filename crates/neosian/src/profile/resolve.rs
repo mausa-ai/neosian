@@ -54,7 +54,7 @@ fn select(
     } else {
         None
     };
-    let state = crate::login::local::state(&home)?;
+    let state = crate::login::local::state_now(&home)?;
     let registry = files::registry(&home)?;
     let named = std::env::var("NEOSIAN_PROFILE")
         .ok()

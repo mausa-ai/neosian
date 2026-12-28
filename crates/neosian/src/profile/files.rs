@@ -123,6 +123,12 @@ pub fn lock(home: &Path) -> Result<fs::File, String> {
     crate::store::lock::acquire(&path).map_err(|_| "cannot lock profile configuration".into())
 }
 
+/// Whether somebody holds [`lock`] now. A home that was never locked is free.
+pub fn busy(home: &Path) -> bool {
+    let held = fs::File::open(home.join(".profile.lock")).map(|file| file.try_lock());
+    matches!(held, Ok(Err(fs::TryLockError::WouldBlock)))
+}
+
 pub fn write_registry(home: &Path, r: &Registry) -> Result<(), String> {
     let text = toml::to_string_pretty(r).map_err(|_| "cannot encode profile bindings")?;
     let path = home.join("profile-bindings.toml");
