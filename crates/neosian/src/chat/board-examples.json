@@ -1999,5 +1999,133 @@
    ],
    "decisions": []
   }
+ },
+ {
+  "name": "a count is whole however it is written",
+  "entries": [
+   {
+    "id": "018f0000-0000-7000-8000-000000000002",
+    "at": "2026-12-28T10:02:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "brought",
+     "count": 1.0,
+     "left": 2.0
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000003",
+    "at": "2026-12-28T10:03:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "task",
+     "title": "One",
+     "at": "2026-12-02T09:00:00.000Z"
+    }
+   }
+  ],
+  "board": {
+   "brought": {
+    "left": 2,
+    "at": "2026-12-28T10:02:00.000Z",
+    "by": {
+     "mine": false,
+     "card": "018f0000-0000-7000-8000-0000000000d3",
+     "name": "Vizir",
+     "session": null,
+     "human": false
+    }
+   },
+   "goal": null,
+   "tasks": [
+    {
+     "id": "018f0000-0000-7000-8000-000000000003",
+     "title": "One",
+     "note": null,
+     "link": null,
+     "after": null,
+     "at": "2026-12-02T09:00:00.000Z",
+     "by": {
+      "mine": false,
+      "card": "018f0000-0000-7000-8000-0000000000d3",
+      "name": "Vizir",
+      "session": null,
+      "human": false
+     },
+     "state": "free",
+     "holder": null,
+     "claim": null,
+     "since": null,
+     "waits": null,
+     "sign": null,
+     "ended": null
+    }
+   ],
+   "decisions": []
+  }
+ },
+ {
+  "name": "a count that a browser would round is none",
+  "entries": [
+   {
+    "id": "018f0000-0000-7000-8000-000000000002",
+    "at": "2026-12-28T10:02:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "brought",
+     "count": 9007199254740993,
+     "left": 1.5
+    }
+   },
+   {
+    "id": "018f0000-0000-7000-8000-000000000003",
+    "at": "2026-12-28T10:03:00.000Z",
+    "who": "vizir",
+    "entry": {
+     "do": "task",
+     "title": "One",
+     "at": "2026-12-02T09:00:00.000Z"
+    }
+   }
+  ],
+  "board": {
+   "brought": {
+    "left": 0,
+    "at": "2026-12-28T10:02:00.000Z",
+    "by": {
+     "mine": false,
+     "card": "018f0000-0000-7000-8000-0000000000d3",
+     "name": "Vizir",
+     "session": null,
+     "human": false
+    }
+   },
+   "goal": null,
+   "tasks": [
+    {
+     "id": "018f0000-0000-7000-8000-000000000003",
+     "title": "One",
+     "note": null,
+     "link": null,
+     "after": null,
+     "at": "2026-12-28T10:03:00.000Z",
+     "by": {
+      "mine": false,
+      "card": "018f0000-0000-7000-8000-0000000000d3",
+      "name": "Vizir",
+      "session": null,
+      "human": false
+     },
+     "state": "free",
+     "holder": null,
+     "claim": null,
+     "since": null,
+     "waits": null,
+     "sign": null,
+     "ended": null
+    }
+   ],
+   "decisions": []
+  }
  }
 ]

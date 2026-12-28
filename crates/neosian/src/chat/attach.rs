@@ -22,6 +22,7 @@ const MOST: usize = 300;
 /// so a task keeps its name.
 struct Old {
     id: String,
+    seq: u64,
     /// When it was written, which the new entry tells: it is signed anew.
     at: String,
     agent: Option<String>,
@@ -31,7 +32,11 @@ struct Old {
 
 /// What a contact would get of a board.
 pub struct Brought {
+    /// What the board is called, which the contact reads too.
+    title: String,
     entries: Vec<Old>,
+    /// The last entry that was read: what comes later was not shown.
+    last: u64,
     /// How many finished and dropped tasks stay behind.
     pub left: usize,
 }
@@ -75,6 +80,7 @@ impl Held {
             new["at"] = json!(message.at);
             entries.push(Old {
                 id,
+                seq: message.seq,
                 at: message.at.clone(),
                 agent: message.agent.clone(),
                 card: message.card.clone(),
@@ -121,10 +127,14 @@ impl Held {
             let new = json!({"do": "decision", "text": one.text, "by": by});
             keep(self.with_id(&one.id), new);
         }
-        // A task comes before what was done with it, also in one millisecond.
-        entries.sort_by(|one, other| one.at.cmp(&other.at));
-        let left = board.tasks.len() - open.len();
-        Brought { entries, left }
+        // A task comes before what was done with it, whatever the clocks said.
+        entries.sort_by_key(|one| one.seq);
+        Brought {
+            title: self.chat.title.clone().unwrap_or_default(),
+            entries,
+            last: self.last(),
+            left: board.tasks.len() - open.len(),
+        }
     }
 }
 
@@ -136,7 +146,7 @@ impl Brought {
     /// Names exactly this, so that nothing else goes out than what was shown.
     pub fn mark(&self, chat: &str) -> String {
         let all: Vec<Value> = self.entries.iter().map(|old| json!(old.said)).collect();
-        let all = json!([chat, self.first(), all]).to_string();
+        let all = json!([chat, self.title, self.first(), all]).to_string();
         crate::clients::receipt::sha256(all.as_bytes())[..8].to_owned()
     }
 
@@ -184,7 +194,6 @@ impl Chats {
             let most = (MOST - 1).to_string();
             return Err(Fail::Said(fill("too_many", &[("most", &most)])));
         }
-        let named = old.chat.title.as_deref().ok_or(Fail::said("bad_title"))?;
         let own = self.signs()?;
         let about = |card: Option<Card>, agent: Option<String>, said: &Map<String, Value>| About {
             agent,
@@ -194,7 +203,7 @@ impl Chats {
         };
         let first = self.first(&brought.first());
         let note = json!({"projects": old.projects});
-        self.begin_board(named, Some(chat), note, |id, members| {
+        self.begin_board(&brought.title, Some(chat), note, |id, members| {
             let place = (id, Kind::Entry);
             let me = self.me.agent.clone();
             let begins = about(own.clone(), me.clone(), &first);
@@ -218,7 +227,8 @@ impl Chats {
             kept.insert("projects".into(), json!([]));
             kept.insert("goes_on".into(), json!(id));
             let note = self.noting(&old.chat.id, &kept);
-            let old = json!({"board_id": old.chat.id, "note": note, "replaces": old.version});
+            let old = json!({"board_id": old.chat.id, "note": note, "replaces": old.version,
+                "last_seq": brought.last});
             Ok(json!({"entries": entries, "in_place_of": old}))
         })
     }

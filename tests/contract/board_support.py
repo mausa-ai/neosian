@@ -21,6 +21,8 @@ class BoardHost(ChatHost):
     listed = 100
     # The number that the entries of a board begin after.
     ahead = 0
+    # Somebody writes on a board while it goes on elsewhere.
+    raced = False
     # Takes what is written and then answers nothing.
     silent = False
 
@@ -96,7 +98,10 @@ class BoardHost(ChatHost):
                 kept = self.chats[old["board_id"]]
                 if kept["note_version"] != old["replaces"]:
                     return 409, {"code": "chat_note_changed", "message": "no"}
+                if self.raced or old["last_seq"] != len(kept["messages"]):
+                    return 409, {"code": "chat_board_changed", "message": "no"}
                 kept |= {"note": old["note"], "note_version": old["replaces"] + 1}
+                kept["of"] = None
             self.chats[data["id"]] = made
             return 201, self.row(data["id"])
         if parts == ["chats"] and not data and not self.old:

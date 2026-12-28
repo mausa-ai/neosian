@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -58,6 +59,8 @@ def test_a_contact_gets_what_still_holds_and_nothing_else(
     works(binary, "decide", text="One board for a chat.", by_user=True)
     chat = host.open("Together", "Hello")
     (old,) = host.boards()
+    notes = host.open("Notes", own=True)
+    works(binary, "attach", board=plans, chat=notes)
     ask: dict[str, Any] = {"board": plans, "chat": chat}
 
     # First the agent reads what Bo would.
@@ -71,7 +74,16 @@ def test_a_contact_gets_what_still_holds_and_nothing_else(
     works(binary, "edit", task=other, title="The new page")
     again = works(binary, "attach", **ask, confirm=confirm(text))
     assert "Nothing is attached yet" in again and "The new page" in again
-    made = works(binary, "attach", **ask, confirm=confirm(again))
+    # So is another name, which Bo reads too.
+    name = host.ada.write([host.ada], old, "The export and the page", "title")
+    host.add(old, name)
+    last = works(binary, "attach", **ask, confirm=confirm(again))
+    assert "Nothing is attached yet" in last and "The export and the page" in last
+    host.raced = True
+    text = refused(binary, "attach", **ask, confirm=confirm(last))
+    assert "nothing went out" in text and host.boards() == [old]
+    host.raced = False
+    made = works(binary, "attach", **ask, confirm=confirm(last))
     assert "belongs to the chat now" in made and "Bo reads this board too" in made
     (place,) = (one for one in host.boards() if one != old)
     assert host.chats[place]["of"] == chat and named(made) == place[:8]
@@ -104,8 +116,11 @@ def test_a_contact_gets_what_still_holds_and_nothing_else(
     # On the old one it is read what was, and nothing more is written.
     assert "A secret" in works(binary, "show", board=plans)
     assert "went on as" in refused(binary, "add", title="Late", board=plans)
+    assert "went on as" in refused(binary, "use", board=plans)
     assert f"went on as {place[:8]}" in works(binary, "boards")
-    assert named(works(binary, "add", title="New", board="plans"))
+    assert named(works(binary, "add", title="New", board="the export and the page"))
+    # The chat that the old one was in has room for another.
+    works(binary, "create", title="Notes", chat=notes)
     assert "has a board already" in refused(binary, "attach", **ask)
     page = run(binary, "board", env=TRUST)
     assert "2 finished or dropped tasks were left out" in " ".join(page.stdout.split())
@@ -126,6 +141,44 @@ def test_the_other_side_sees_no_time_on_what_waits(
     (found,) = board(binary)["boards"]
     (row,) = found["tasks"]
     assert (row["since"], row["sign"]["at"], row["waits"]) == (None, None, "Bo's yes")
+    one = board(binary, task[:8])["task"]
+    assert (one["since"], one["sign"]["at"], one["waits"]) == (None, None, "Bo's yes")
+    for text in (
+        refused(binary, "take", task=task),
+        refused(binary, "sign", task=task, text="Mine"),
+    ):
+        assert 'held by "Vizir".' in text and "since" not in text
+    page = run(binary, "board", env=TRUST).stdout
+    assert re.search(r"^ +- +The texts$", page, re.MULTILINE), page
+
+
+def test_a_clock_that_runs_ahead_changes_nothing(
+    binary: Binary, host: BoardHost, plans: str
+) -> None:
+    (old,) = host.boards()
+    first = named(works(binary, "add", title="So that it has a card"))
+    writer = host.entries(old)[0]["card"]
+
+    def wrote(minutes: int, **said: Any) -> str:
+        at = datetime.now(UTC) + timedelta(minutes=minutes)
+        envelope = host.ada.write(
+            [host.ada],
+            old,
+            said["do"],
+            "entry",
+            sent_at=at.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+            card=writer,
+            entry=said,
+        )
+        host.add(old, envelope)
+        name: str = envelope["id"]
+        return name
+
+    task = wrote(5, do="task", title="The texts")
+    wrote(1, do="take", task=task, session="0123456789abcdef")
+    works(binary, "drop", task=first)
+    text = works(binary, "attach", board=plans, chat=host.open("Talk", "Hello"))
+    assert re.search(rf"In work:\n- {task[:8]}, .* since", text), text
 
 
 def test_a_board_moves_between_chats_of_the_same_people(
@@ -175,6 +228,9 @@ def test_only_a_turn_of_the_person_shows_a_contact_an_old_board(
     prompt('[neosian chat] An agent of "Bo" wrote to you.')
     text = refused(binary, "attach", **ask)
     assert "Your user did not start this turn" in text and "create" in text
+    # A name that nothing is known of does not help while such a turn runs.
+    text = refused(binary, "attach", **ask | {"session": "another"})
+    assert "Your user did not start this turn" in text
     prompt("Put our board into the chat with Bo")
     mark = confirm(works(binary, "attach", **ask))
     assert "belongs to the chat now" in works(binary, "attach", **ask, confirm=mark)

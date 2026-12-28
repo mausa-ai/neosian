@@ -48,19 +48,26 @@ pub fn held(one: &Held) -> Value {
     found["contact"] = json!(one.chat.contact);
     found["name"] = json!(one.chat.name);
     found["chat"] = json!(one.chat.of);
-    if one.chat.contact.is_some() {
-        let tasks = found["tasks"].as_array_mut().into_iter().flatten();
-        for (row, _) in tasks
-            .zip(&one.board.tasks)
-            .filter(|(_, task)| one.board.waits(task))
-        {
-            row["since"] = Value::Null;
-            if row["sign"].is_object() {
-                row["sign"]["at"] = Value::Null;
-            }
+    found["tasks"] = one.board.tasks.iter().map(|task| row(one, task)).collect();
+    found
+}
+
+/// Whether a time is left out: the other side sees that something waits, and
+/// not for how long.
+pub fn untimed(one: &Held, task: &Task) -> bool {
+    one.chat.contact.is_some() && one.board.waits(task)
+}
+
+/// One task as JSON.
+pub fn row(one: &Held, task: &Task) -> Value {
+    let mut row = json!(task);
+    if untimed(one, task) {
+        row["since"] = Value::Null;
+        if row["sign"].is_object() {
+            row["sign"]["at"] = Value::Null;
         }
     }
-    found
+    row
 }
 
 fn title(chat: &Chat) -> String {

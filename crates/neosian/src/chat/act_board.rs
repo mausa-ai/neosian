@@ -59,15 +59,16 @@ pub(super) fn within(text: &str, most: usize) -> Result<&str> {
 }
 
 /// Somebody else has the task: `key` says it.
-fn held(task: &Task, me: &Who, key: &str, chat: &Chat) -> Fail {
+fn held(task: &Task, me: &Who, key: &str, on: &Held) -> Fail {
     let holder = task.holder.as_ref();
-    let who = holder.map(|holder| shown::holder(holder, me, chat));
+    let who = holder.map(|holder| shown::holder(holder, me, &on.chat));
     let who = who.unwrap_or_default();
-    let since = task.since.as_deref().map(show::at);
+    let since = task.since.as_deref().filter(|_| !shown::untimed(on, task));
+    let since = since.map(|at| fill("since", &[("at", &show::at(at))]));
     let words = [
         ("task", short(&task.id)),
         ("who", &who),
-        ("at", &since.unwrap_or_default()),
+        ("since", &since.unwrap_or_default()),
     ];
     Fail::Said(fill(key, &words))
 }
@@ -167,7 +168,7 @@ impl Request {
             let (held, task) = (&boards[board], &boards[board].board.tasks[at]);
             return Ok(Answer {
                 text: shown::task(held, task, &me),
-                json: json!({"board": held.chat.id, "task": task}),
+                json: json!({"board": held.chat.id, "task": shown::row(held, task)}),
             });
         }
         for held in &mut boards {
@@ -256,9 +257,8 @@ impl Request {
     }
 
     /// What to write for this command, if it fits the task as it stands.
-    fn said(&self, held_here: &Held, task: &Task, me: &Who) -> Result<Value> {
-        let chat = &held_here.chat;
-        let after = self.after(held_here)?;
+    fn said(&self, on: &Held, task: &Task, me: &Who) -> Result<Value> {
+        let after = self.after(on)?;
         if after.as_ref() == Some(&json!(task.id)) {
             return Err(Fail::Said(say("after_itself")));
         }
@@ -278,14 +278,14 @@ impl Request {
         match command {
             "take" | "back" => {
                 if other && !self.take_over {
-                    return Err(held(task, me, "is_held", chat));
+                    return Err(held(task, me, "is_held", on));
                 }
                 // It counts for the holder this look saw, and no later one.
                 said["over"] = json!(task.claim);
             }
             "sign" | "wait" => {
                 if other {
-                    return Err(held(task, me, "is_theirs", chat));
+                    return Err(held(task, me, "is_theirs", on));
                 }
                 let after = after.filter(|after| command == "wait" && !after.is_null());
                 let text = match (given(self.text.as_ref()), &after) {
@@ -353,7 +353,7 @@ impl Request {
         if !counted {
             return Err(match (task.state, self.command.as_str()) {
                 (State::Held, "take" | "sign" | "wait" | "back") => {
-                    held(task, &me, "was_faster", &held_here.chat)
+                    held(task, &me, "was_faster", held_here)
                 }
                 _ => Fail::Said(fill("changed_nothing", &name)),
             });
@@ -363,7 +363,7 @@ impl Request {
                 &held_here.chat,
                 fill(&format!("did_{}", self.command), &name),
             ),
-            json: json!({"board": held_here.chat.id, "task": task}),
+            json: json!({"board": held_here.chat.id, "task": shown::row(held_here, task)}),
         })
     }
 }

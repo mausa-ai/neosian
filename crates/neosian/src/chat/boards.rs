@@ -91,7 +91,7 @@ impl Held {
         self.board = fold(&entries);
     }
 
-    fn last(&self) -> u64 {
+    pub(super) fn last(&self) -> u64 {
         self.messages.last().map_or(0, |message| message.seq)
     }
 

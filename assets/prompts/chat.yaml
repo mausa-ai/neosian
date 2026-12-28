@@ -232,6 +232,7 @@ code_chat_keys_missing: "Messages are not set up yet. Your user sets them up in 
 code_chat_keys_changed: "Someone's keys changed while this was sent. Try once more."
 code_chat_has_board: "This chat has a board already. Read the chat to see which."
 code_chat_board_elsewhere: "The people on this board are not the ones in that chat."
+code_chat_board_changed: "Something was written on the board while you attached it, and nothing went out. Attach it again without confirm and look at what it shows now."
 code_chat_note_changed: "Another session changed this board at the same moment. Look at it again with boards."
 code_chat_limit_reached: "The account has reached a limit of its messages."
 code_rate_limited: "Too many messages for now. Wait before sending more."

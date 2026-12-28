@@ -6,7 +6,7 @@
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::envelope::milliseconds;
+use super::envelope::{milliseconds, whole};
 use crate::login::terminal::hidden;
 use crate::store::time::Stamp;
 
@@ -368,7 +368,7 @@ impl Board {
         let Some(first) = first.filter(says) else {
             return 0;
         };
-        let number = |key: &str| first.said.get(key).and_then(Value::as_u64).unwrap_or(0);
+        let number = |key: &str| first.said.get(key).map_or(0, whole);
         self.brought = Some(Brought {
             left: number("left"),
             at: first.at.clone(),

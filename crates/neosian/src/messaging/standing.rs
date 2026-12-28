@@ -147,6 +147,18 @@ impl Standing {
         turns.any(|turn| turn.busy && turn.used > since && such(&turn))
     }
 
+    /// Whether the person began the turn that `session` is in. One that nothing
+    /// is known of has a client that tells nothing, or is a wrong name: then no
+    /// turn may run here that something else began.
+    pub fn typed(home: &Path, session: &str) -> bool {
+        let named = Self::of(home, session);
+        let known = match named.used {
+            0 => !Self::runs(home, |turn| turn.away),
+            _ => named.busy && !named.away,
+        };
+        known && !crate::harness::is_child()
+    }
+
     /// Why what `session` writes into a reminder may come from a contact, as the
     /// name of a sentence. An agent can name another session than its own, by
     /// mistake or because it was talked into it: the named one must be in a turn,

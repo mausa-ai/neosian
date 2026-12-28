@@ -13,7 +13,7 @@ use super::host::{Fail, Result};
 use super::service::with;
 use super::session::Me;
 use super::show::named;
-use super::show_board::{held, who};
+use super::show_board::{held, row, untimed, who};
 use super::words::board::{fill, say};
 use crate::look::when::Clock;
 use crate::look::{View, page};
@@ -117,6 +117,7 @@ impl<W: Write> Page<'_, W> {
                 fill("written_by", &[("who", &self.who(&task.by))]),
             ),
         };
+        let at = if untimed(self.held, task) { "" } else { at };
         self.row(at, &task.title, &about, short(&task.id))
     }
 
@@ -227,7 +228,7 @@ fn show(
         let held = &boards[board];
         let task = &held.board.tasks[at];
         if args.shared.json {
-            let row = json!({"board": held.chat.id, "task": task});
+            let row = json!({"board": held.chat.id, "task": row(held, task)});
             return writeln!(out, "{row}").map(|()| None);
         }
         let (view, clock) = (page(out), Clock::here());

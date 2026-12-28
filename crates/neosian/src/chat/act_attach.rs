@@ -26,6 +26,9 @@ impl Request {
         } else {
             let found = chats.find_board(self.need("board", self.board.as_ref())?)?;
             let uses = self.command == "use";
+            if let Some(new) = found.goes_on.as_deref().filter(|_| uses) {
+                return Err(Fail::Said(fill("went_on", &[("board", short(new))])));
+            }
             let key = if uses { "did_use" } else { "did_leave" };
             (key, chats.use_board(found, uses)?)
         };
@@ -75,9 +78,11 @@ impl Request {
         if one.chat.contact.is_some() {
             return Err(Fail::Said(say("other_people")));
         }
+        if one.chat.title.is_none() {
+            return Err(Fail::said("bad_title"));
+        }
         let name = show::named(chat.name.as_deref());
-        let standing = Standing::of(home, self.need("session", self.session.as_ref())?);
-        if standing.used > 0 && (standing.away || !standing.busy) {
+        if !Standing::typed(home, self.need("session", self.session.as_ref())?) {
             return Err(Fail::Said(fill("not_typed", &[("name", &name)])));
         }
         let held = chats.hold(one)?;

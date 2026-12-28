@@ -156,6 +156,14 @@ impl Content {
     }
 }
 
+/// A count as every reader takes it: JSON has one kind of number, and beyond 53
+/// bits a browser rounds it.
+pub(super) fn whole(value: &Value) -> u64 {
+    let whole = value.as_f64().filter(|number| number.fract() == 0.0);
+    let whole = whole.filter(|number| (1.0..9_007_199_254_740_992.0).contains(number));
+    whole.map_or(0, |number| number as u64)
+}
+
 /// `2026-12-25T18:04:05.123Z`: the one form the host accepts and signs over.
 pub(super) fn milliseconds(at: Stamp) -> String {
     let micros = at.instant().rem_euclid(1_000_000);
