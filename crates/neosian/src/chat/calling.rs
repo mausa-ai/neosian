@@ -214,10 +214,11 @@ impl Chats {
     }
 
     fn unknown(&self, name: &str, here: &[Here]) -> Fail {
-        let mut names: Vec<&str> = here.iter().map(|one| one.name.as_str()).collect();
+        let shown = |one: &Here| super::show::called(&one.name, one.whose.is_some());
+        let mut names: Vec<String> = here.iter().map(shown).collect();
         for own in &self.cards {
-            if !names.contains(&own.card.name.as_str()) {
-                names.push(&own.card.name);
+            if !names.contains(&own.card.name) {
+                names.push(own.card.name.clone());
             }
         }
         let names = match names.is_empty() {

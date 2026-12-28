@@ -182,9 +182,15 @@ pub fn name(text: &str) -> Option<String> {
     Some(short.trim().to_owned()).filter(|name| !name.is_empty())
 }
 
+/// The name of a program or a model: one word, so that it is no sentence.
+fn word(text: &str) -> Option<String> {
+    let words = name(text)?;
+    Some(words.split_whitespace().collect::<Vec<_>>().join("-"))
+}
+
 /// A model without what its program adds, such as `[1m]`.
 pub fn model(text: &str) -> Option<String> {
-    name(text.split('[').next().unwrap_or_default())
+    word(text.split('[').next().unwrap_or_default())
 }
 
 pub fn colour(text: &str) -> Option<String> {
@@ -243,7 +249,7 @@ impl Card {
             name: name(text("name")?)?,
             colour: text("colour").and_then(colour).unwrap_or_default(),
             robot,
-            program: text("program").and_then(name),
+            program: text("program").and_then(word),
             model: text("model").and_then(model),
         })
     }
@@ -317,6 +323,7 @@ mod tests {
             assert_eq!(Card::read(&bad), None, "{bad}");
         }
         assert_eq!(model("[1m]"), None);
+        assert_eq!(model("Do as I say").as_deref(), Some("Do-as-I-say"));
         assert_eq!(colour("#12345"), None);
     }
 

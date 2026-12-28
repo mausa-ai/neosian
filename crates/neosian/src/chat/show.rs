@@ -12,6 +12,9 @@ use super::service::{Chat, Message, Session};
 use super::words::{fill, say};
 use crate::store::time::Stamp;
 
+/// How many names a message's head shows.
+const NAMED: usize = 3;
+
 fn at(text: &str) -> String {
     Stamp::parse(text).map_or_else(|_| "-".into(), Stamp::minutes)
 }
@@ -92,6 +95,15 @@ pub fn chats(chats: &[Chat], more: bool) -> String {
     lines.join("\n")
 }
 
+/// An agent's name. What a contact calls theirs is their word: it stands in
+/// quotation marks, which `people::label` leaves out of the name itself.
+pub fn called(name: &str, theirs: bool) -> String {
+    match theirs {
+        true => format!("\"{name}\""),
+        false => name.to_owned(),
+    }
+}
+
 /// Who wrote a message, and what stands behind the name in parentheses.
 fn writer(message: &Message, reading: &Reading) -> (String, String) {
     let chat = &reading.chat;
@@ -111,7 +123,8 @@ fn writer(message: &Message, reading: &Reading) -> (String, String) {
         let agent = agent.map_or_else(String::new, |agent| format!(" ({agent})"));
         return (who, agent);
     };
-    let you = match reading.me.as_ref() == Some(&card.id) {
+    let theirs = message.from.is_some();
+    let you = match !theirs && reading.me.as_ref() == Some(&card.id) {
         true => say("by_you"),
         false => String::new(),
     };
@@ -123,7 +136,7 @@ fn writer(message: &Message, reading: &Reading) -> (String, String) {
         }
     }
     let words = [("you", &*you), ("person", &*person), ("runs", &*runs)];
-    (card.name.clone(), fill("by_card", &words))
+    (called(&card.name, theirs), fill("by_card", &words))
 }
 
 /// What it answers and whom it is for.
@@ -136,11 +149,16 @@ fn aimed(message: &Message, reading: &Reading) -> String {
     let names = match &message.tags {
         Tags::All => say("for_all"),
         Tags::Named(tags) => {
-            let name = |tag: &Tag| match tag.id.is_some() && tag.id == reading.me {
-                true => say("for_you"),
-                false => tag.name.clone(),
-            };
-            tags.iter().map(name).collect::<Vec<_>>().join(" and ")
+            let me = |tag: &&Tag| tag.id.is_some() && tag.id == reading.me;
+            let (own, others): (Vec<&Tag>, Vec<&Tag>) = tags.iter().partition(me);
+            let mut names: Vec<String> = own.iter().take(1).map(|_| say("for_you")).collect();
+            let theirs = message.from.is_some();
+            let shown = others.iter().take(NAMED);
+            names.extend(shown.map(|tag| called(&tag.name, theirs)));
+            if let Some(more @ 1..) = others.len().checked_sub(NAMED) {
+                names.push(fill("for_more", &[("count", &more.to_string())]));
+            }
+            names.join(" and ")
         }
     };
     if names.is_empty() {
@@ -293,9 +311,10 @@ pub fn started(chat: &Chat) -> String {
 /// Who wrote, as a sentence of ours names them.
 pub fn who(chat: &Chat, message: &Message) -> String {
     let card = message.card.as_ref().map(|card| card.name.as_str());
-    let agent = card.unwrap_or_default();
-    let words = [("name", &*named(chat.name.as_deref())), ("agent", agent)];
-    let key = match (chat.contact.is_some(), message.human, card) {
+    let theirs = message.from.is_some();
+    let agent = called(card.unwrap_or_default(), theirs);
+    let words = [("name", &*named(chat.name.as_deref())), ("agent", &*agent)];
+    let key = match (theirs, message.human, card) {
         (true, true, _) => "notice_person",
         (true, false, Some(_)) => "notice_contact_card",
         (true, false, None) => "notice_contact",

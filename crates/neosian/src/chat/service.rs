@@ -77,6 +77,15 @@ pub struct Message {
     pub tags: Tags,
 }
 
+impl Message {
+    /// Whether an agent can be told of it. In a chat with a contact the person's
+    /// own side is news too, when it says whether they or which agent wrote.
+    pub(super) fn tells(&self, chat: &Chat) -> bool {
+        let known = self.human || self.card.is_some();
+        self.verified && (self.from.is_some() || chat.contact.is_none() || known)
+    }
+}
+
 #[derive(Serialize)]
 pub struct Chat {
     pub id: String,

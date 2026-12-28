@@ -249,8 +249,7 @@ fn checked(chats: &Chats, row: &Row) -> Result<Option<(Chat, Message)>> {
         return Ok(None);
     };
     let message = chats.message(&chat, first)?;
-    let theirs = contact.is_some();
-    let message = message.filter(|one| one.verified && one.from.is_some() == theirs);
+    let message = message.filter(|one| one.tells(&chat));
     Ok(message.map(|message| (chat, message)))
 }
 

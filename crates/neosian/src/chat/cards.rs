@@ -13,6 +13,7 @@ use super::keys::Keyring;
 use super::people::id;
 use super::service::Chats;
 use super::session::Me;
+use super::words::say;
 
 const LABEL: &str = "agent card";
 
@@ -74,15 +75,22 @@ impl Own {
     /// None for one that these keys did not seal.
     fn open(own: &Keyring, stored: &Stored) -> Option<Self> {
         let kept = own.open_own(LABEL, &[&stored.id], &stored.card).ok()?;
+        let kept = kept.as_object()?.clone();
         let mut shown = kept.clone();
-        shown["id"] = json!(stored.id);
+        shown.insert("id".into(), json!(stored.id));
+        // One whose name cannot be shown is still this agent, not a missing one.
+        let named = kept.get("name").and_then(Value::as_str).and_then(name);
+        shown.insert(
+            "name".into(),
+            json!(named.unwrap_or_else(|| say("no_name"))),
+        );
         let places = kept.get("places").cloned().unwrap_or_default();
         Some(Self {
-            card: Card::read(&shown)?,
+            card: Card::read(&json!(shown))?,
             places: serde_json::from_value(places).unwrap_or_default(),
             last_here: stored.last_here.clone(),
             version: stored.version,
-            kept: kept.as_object()?.clone(),
+            kept,
         })
     }
 

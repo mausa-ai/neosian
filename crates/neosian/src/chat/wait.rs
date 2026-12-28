@@ -113,19 +113,22 @@ impl Wait<'_> {
         }
     }
 
-    /// The card of the agent that listens. A session of a project this machine
-    /// has not seen a card for asks for it once, when it connects.
+    /// The card of the agent that listens, asked for at each connection: another
+    /// machine may have made this place another agent's. Without an answer it is
+    /// the one this machine saw last.
     fn card(&self, machine: &Machine) -> Option<String> {
         let me = self.me();
         if self.closed || me.place().is_none() {
             return None;
         }
-        me.noted(self.home).card.or_else(|| {
-            let own = machine.keyring(self.home).ok()?;
-            let cards = cards::load(&machine.host, &own).ok()?;
+        let load = || {
+            let own = machine.keyring(self.home)?;
+            cards::load(&machine.host, &own)
+        };
+        if let Ok(cards) = load() {
             cards::note(self.home, &cards);
-            cards::at(&cards, &self.me()).map(|one| one.card.id.clone())
-        })
+        }
+        me.noted(self.home).card
     }
 
     fn line(&self, out: &mut impl Write, value: &Value) -> io::Result<()> {
@@ -371,10 +374,9 @@ impl Wait<'_> {
         let me = self.me();
         let told = with(self.home, &me, |chats: &Chats| {
             let found = chats.chat(chat)?;
-            let message = chats.message(&found, seq)?.filter(|one| {
-                let theirs = one.from.is_some() == found.contact.is_some();
-                one.verified && !one.title && theirs && one.id.as_deref() == Some(id)
-            });
+            let message = chats
+                .message(&found, seq)?
+                .filter(|one| one.tells(&found) && !one.title && one.id.as_deref() == Some(id));
             let Some(message) = message.filter(|_| found.title.is_some()) else {
                 return Ok(None);
             };
