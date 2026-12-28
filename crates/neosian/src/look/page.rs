@@ -22,20 +22,23 @@ fn set(name: &str) -> bool {
     std::env::var_os(name).is_some_and(|value| !value.is_empty())
 }
 
+/// Whether `--plain`, `NEOSIAN_PLAIN` or an agent that reads this speaks against colour.
+pub(super) fn unwanted() -> bool {
+    PLAIN.load(Ordering::Relaxed) || set("NEOSIAN_PLAIN") || crate::clients::agent::asks()
+}
+
 impl Style {
     /// What normal output allows. An agent that holds a terminal gets no colour, and a
     /// pipe no line breaks inside a sentence, so that a search in it finds whole lines.
     pub fn stdout() -> Self {
         let tty = io::stdout().is_terminal();
-        let refused =
-            PLAIN.load(Ordering::Relaxed) || set("NEOSIAN_PLAIN") || crate::clients::agent::asks();
         let columns = tty
             .then(|| console::Term::stdout().size_checked())
             .flatten();
         let style = Self::detect(
             tty,
             columns.map(|(_, c)| usize::from(c)),
-            refused || Self::refused(),
+            Self::refused() || unwanted(),
         );
         if tty {
             style

@@ -1,5 +1,6 @@
 //! One mailbox command service shared by the CLI and MCP.
 
+use super::listing::Listing;
 use super::mailbox::{ListStatus, Mailbox, Receipt};
 use super::repeat::Repeat;
 use super::standing::Standing;
@@ -58,11 +59,25 @@ fn moment(text: Option<&str>) -> Result<Option<Stamp>, Outcome> {
     }
 }
 
+/// Who asks. It is no argument, so that an agent's tool cannot say it is a person.
+#[derive(Clone, Copy, Default)]
+pub struct Asker {
+    /// Someone at their own terminal: every message is theirs to see and to finish.
+    pub person: bool,
+    /// The answer is a page to read, and no data.
+    pub page: bool,
+}
+
+/// One command of an agent's tool.
+pub fn dispatch(memory: &Memory, arguments: &Map<String, Value>) -> Outcome {
+    answer(memory, arguments, Asker::default())
+}
+
 /// One command. A write tells this machine's sessions to look again, and a
 /// sender whether due reminders are shown here at all.
-pub fn dispatch(memory: &Memory, arguments: &Map<String, Value>) -> Outcome {
+pub fn answer(memory: &Memory, arguments: &Map<String, Value>, asker: Asker) -> Outcome {
     let command = text(arguments, "command").unwrap_or_default();
-    let mut outcome = perform(memory, arguments, command);
+    let mut outcome = perform(memory, arguments, command, asker);
     let home = super::glance::home().filter(|_| !matches!(command, "list" | "view"));
     if let (Some(home), true) = (home, outcome.result.is_ok()) {
         if memory.store.profile().is_some() {
@@ -83,7 +98,12 @@ pub fn scope_of<'a>(memory: &'a Memory, target: &'a str) -> &'a str {
         .map_or(target, |mount| mount.scope.as_str())
 }
 
-fn perform(memory: &Memory, arguments: &Map<String, Value>, command: &str) -> Outcome {
+fn perform(
+    memory: &Memory,
+    arguments: &Map<String, Value>,
+    command: &str,
+    asker: Asker,
+) -> Outcome {
     let mailbox = Mailbox::of_mounts(
         memory.store.as_ref(),
         &memory.mounts,
@@ -94,7 +114,10 @@ fn perform(memory: &Memory, arguments: &Map<String, Value>, command: &str) -> Ou
         _ => None,
     };
     let checked = doubt.is_none() && memory.store.profile().is_some();
-    let mailbox = mailbox.with_actor(memory.actor.clone()).checked(checked);
+    let mailbox = mailbox
+        .with_actor(memory.actor.clone())
+        .checked(checked)
+        .of_person(asker.person);
     let scope = text(arguments, "scope");
     let selected = scope.map(|scope| scope_of(memory, scope));
     let status = ListStatus::parse(text(arguments, "status").unwrap_or("unread"))
@@ -102,8 +125,15 @@ fn perform(memory: &Memory, arguments: &Map<String, Value>, command: &str) -> Ou
     let limit = integer(arguments, "limit").unwrap_or(50);
     if command == "list" {
         let limit = usize::try_from(limit).unwrap_or(0);
-        let matching = text(arguments, "match");
-        return match mailbox.listed(selected, status, limit, true, false, matching) {
+        let asked = Listing {
+            status,
+            limit,
+            addressed: !(asker.person && asker.page),
+            wake_only: false,
+            text: text(arguments, "match"),
+            page: asker.page,
+        };
+        return match mailbox.listed(selected, &asked) {
             Ok(found) => {
                 let items: Vec<Value> = found
                     .receipts

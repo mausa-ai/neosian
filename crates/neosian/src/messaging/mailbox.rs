@@ -4,7 +4,7 @@
 //! never guessed. The writes (`send`, `update`, the lineage note) are in
 //! `writes.rs`.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use super::repeat::current;
 use super::types::{InboxMessage, PREFIX, decode, encode, message_path};
@@ -19,7 +19,7 @@ use crate::store::time::Stamp;
 
 /// `Mailbox.list`'s page, and the ceiling it refuses above.
 pub const LIST_LIMIT: usize = 50;
-const LIST_MAX: usize = 500;
+pub(super) const LIST_MAX: usize = 500;
 const DEFAULT_ACTOR: &str = "mailbox:local";
 
 /// Which messages a listing answers with.
@@ -100,7 +100,7 @@ pub struct Found {
 }
 
 impl Found {
-    fn whole(self) -> Result<Vec<Receipt>, Error> {
+    pub(super) fn whole(self) -> Result<Vec<Receipt>, Error> {
         if self.missed.is_empty() {
             return Ok(self.receipts);
         }
@@ -116,6 +116,8 @@ pub struct Mailbox<'a> {
     pub(super) actor: Actor,
     /// What this caller writes cannot come from a contact: it may start a turn.
     pub(super) checked: bool,
+    /// The person at their own terminal: every message is theirs to finish.
+    pub(super) person: bool,
     clock: Option<Stamp>,
 }
 
@@ -131,6 +133,7 @@ impl<'a> Mailbox<'a> {
             session: session.map(str::to_string),
             actor: Actor::parse(DEFAULT_ACTOR).expect("the default actor is grammatical"),
             checked: false,
+            person: false,
             clock: None,
         }
     }
@@ -171,6 +174,11 @@ impl<'a> Mailbox<'a> {
         self
     }
 
+    pub fn of_person(mut self, person: bool) -> Self {
+        self.person = person;
+        self
+    }
+
     pub fn checked(mut self, checked: bool) -> Self {
         self.checked = checked;
         self
@@ -195,6 +203,7 @@ impl<'a> Mailbox<'a> {
             session: session.map(str::to_string),
             actor: self.actor.clone(),
             checked: self.checked,
+            person: false,
             clock: self.clock,
         }
     }
@@ -383,94 +392,5 @@ impl<'a> Mailbox<'a> {
             }
         }
         Ok(found)
-    }
-
-    /// `listed`, for a caller that has no way to say what is missing.
-    pub fn list(
-        &self,
-        scope: Option<&str>,
-        status: ListStatus,
-        limit: usize,
-        addressed: bool,
-        wake_only: bool,
-    ) -> Result<Vec<Receipt>, Error> {
-        self.listed(scope, status, limit, addressed, wake_only, None)?
-            .whole()
-    }
-
-    /// The messages a listing answers with, the earliest due first, at
-    /// most `limit`: an addressed message only through lineage, and under
-    /// `wake_only` the wake deliveries still pending. `text` has to be in the
-    /// body, in any case of letters. With them, the scopes that refused.
-    pub fn listed(
-        &self,
-        scope: Option<&str>,
-        status: ListStatus,
-        limit: usize,
-        addressed: bool,
-        wake_only: bool,
-        text: Option<&str>,
-    ) -> Result<Found, Error> {
-        if !(1..=LIST_MAX).contains(&limit) {
-            return Err(Error::Value("limit must be between 1 and 500".to_string()));
-        }
-        let now = self.now();
-        let text = text.map(str::to_lowercase);
-        let mut lineage: HashMap<String, HashSet<String>> = HashMap::new();
-        let mut found = Vec::new();
-        let Found {
-            receipts, missed, ..
-        } = self.reached(scope)?;
-        for receipt in receipts {
-            let item = &receipt.message;
-            if wake_only
-                && (!item.may_wake()
-                    || !item.unread(now)
-                    || item.claimed(now)
-                    || item
-                        .wake_until
-                        .is_some_and(|until| until.instant() > now.instant()))
-            {
-                continue;
-            }
-            if addressed && let Some(conversation) = &item.conversation {
-                if !lineage.contains_key(&item.scope) {
-                    let reach = self.lineage(&item.scope)?;
-                    lineage.insert(item.scope.clone(), reach);
-                }
-                if !lineage[&item.scope].contains(conversation) {
-                    continue;
-                }
-            }
-            let matches = match status {
-                ListStatus::All => true,
-                ListStatus::Unread => item.unread(now),
-                ListStatus::Open => item.available(now),
-                ListStatus::Scheduled => {
-                    item.status == "open" && item.due_at.instant() > now.instant()
-                }
-                ListStatus::Closed => item.status != "open",
-                ListStatus::Waiting => item.status == "open",
-            };
-            let said = |text: &String| item.body.to_lowercase().contains(text);
-            if matches && text.as_ref().is_none_or(said) {
-                found.push(receipt);
-            }
-        }
-        found.sort_by_key(|receipt| {
-            let item = &receipt.message;
-            (
-                item.due_at.instant(),
-                item.created_at.instant(),
-                item.id.clone(),
-            )
-        });
-        let total = found.len();
-        found.truncate(limit);
-        Ok(Found {
-            receipts: found,
-            total,
-            missed,
-        })
     }
 }

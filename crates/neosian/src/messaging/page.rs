@@ -18,7 +18,8 @@ const DATES: usize = 15;
 /// What a list was asked for.
 #[derive(Clone, Copy, Default)]
 pub struct Asked<'a> {
-    pub finished: bool,
+    /// Which ones, where it was said.
+    pub status: Option<&'a str>,
     pub text: Option<&'a str>,
 }
 
@@ -164,17 +165,9 @@ impl Page<'_> {
             ),
             (
                 "Notes",
-                items
-                    .iter()
-                    .filter(open)
-                    .filter(|i| !dated(i))
-                    .rev()
-                    .collect(),
+                items.iter().filter(open).filter(|i| !dated(i)).collect(),
             ),
-            (
-                "Finished",
-                items.iter().filter(|i| !open(i)).rev().collect(),
-            ),
+            ("Finished", items.iter().filter(|i| !open(i)).collect()),
         ];
         for (group, items) in &groups {
             if items.is_empty() {
@@ -190,14 +183,17 @@ impl Page<'_> {
         }
         let first = groups.iter().find_map(|(_, items)| items.first().copied());
         if items.is_empty() {
-            let none = match (asked.text, asked.finished) {
+            let none = match (asked.text, asked.status) {
                 (Some(text), _) => format!("No message has \u{201c}{text}\u{201d} in it."),
-                (None, true) => "Nothing is finished yet.".into(),
-                (None, false) => "No reminders and no notes.".into(),
+                (None, Some("closed")) => "Nothing is finished yet.".into(),
+                (None, Some("scheduled")) => "Nothing comes later.".into(),
+                (None, Some("unread")) => "Nothing is unread.".into(),
+                (None, Some("open")) => "Nothing is due, and there are no notes.".into(),
+                (None, _) => "No reminders and no notes.".into(),
             };
             view.line(&none)?;
         }
-        self.end(answer, first, asked.finished, &mut view)
+        self.end(answer, first, asked, &mut view)
     }
 
     /// What is missing, what was cut, and the commands for more.
@@ -205,7 +201,7 @@ impl Page<'_> {
         &self,
         answer: &Value,
         first: Option<&Value>,
-        finished: bool,
+        asked: Asked,
         view: &mut View<W>,
     ) -> io::Result<()> {
         let missed = answer["missed"].as_array().map_or(&[][..], Vec::as_slice);
@@ -215,6 +211,7 @@ impl Page<'_> {
         for missed in missed.iter().filter_map(Value::as_str) {
             view.mark(Mark::Warn, missed)?;
         }
+        let finished = asked.status == Some("closed");
         if first.is_some() || !finished {
             view.gap()?;
         }
@@ -391,7 +388,7 @@ mod tests {
     fn an_empty_list_says_what_was_looked_for() {
         let none = json!({"items": [], "total": 0});
         let finished = Asked {
-            finished: true,
+            status: Some("closed"),
             ..Asked::default()
         };
         assert_eq!(
@@ -399,7 +396,7 @@ mod tests {
             "Nothing is finished yet.\n"
         );
         let words = Asked {
-            finished: true,
+            status: Some("closed"),
             text: Some("rent"),
         };
         assert_eq!(

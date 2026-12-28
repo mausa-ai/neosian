@@ -18,15 +18,21 @@ fn around(text: &str, words: &[String]) -> String {
     if chars.len() <= CUT {
         return text;
     }
-    let low: String = chars.iter().flat_map(|c| c.to_lowercase()).collect();
+    // Lower case can be longer: each of its bytes knows the character it is of.
+    let (mut low, mut of) = (String::new(), Vec::new());
+    for (n, c) in chars.iter().enumerate() {
+        low.extend(c.to_lowercase());
+        of.resize(low.len(), n);
+    }
     let first = words
         .iter()
         .filter_map(|word| low.find(word.as_str()))
         .min();
-    let first = first.map_or(0, |at| low[..at].chars().count());
-    // Some of what stands before it, from the start of a word.
+    let first = first.map_or(0, |at| of[at]);
+    // Some of what stands before it, from the start of a word that is near.
     let mut from = if first + 20 < CUT { 0 } else { first - CUT / 4 };
-    while from > 0 && chars[from - 1] != ' ' {
+    let near = from.saturating_sub(20);
+    while from > near && chars[from - 1] != ' ' {
         from -= 1;
     }
     let mut to = (from + CUT).min(chars.len());
@@ -176,6 +182,9 @@ mod tests {
             cut.contains("needle") && cut.chars().count() <= CUT + 4,
             "{cut}"
         );
+        // Far behind letters that are longer in lower case, and with no space near.
+        let grown = format!("{}needle tail", "\u{130}".repeat(400));
+        assert!(around(&grown, &words).ends_with("needle tail"));
         assert!(around(&"x".repeat(500), &words).chars().count() <= CUT + 4);
         assert!(around(&"\u{130}".repeat(500), &words).chars().count() <= CUT + 4);
     }

@@ -40,7 +40,7 @@ impl Style {
         } else {
             None
         };
-        Self::detect(tty, columns, Self::refused())
+        Self::detect(tty, columns, Self::refused() || page::unwanted())
     }
 
     /// Whether the environment asks for no colour.
@@ -157,7 +157,8 @@ impl<W: Write> View<W> {
         if self.written {
             writeln!(self.out)?;
         }
-        writeln!(self.out, "{}", self.style.paint("1", title))?;
+        let title_line = clean(title, 4096, false);
+        writeln!(self.out, "{}", self.style.paint("1", &title_line))?;
         self.step = Some(title.to_owned());
         self.written = true;
         Ok(())

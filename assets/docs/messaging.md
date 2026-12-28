@@ -211,7 +211,11 @@ neosian messages open                            # the reminders page of neosian
 The name is the start of the ID and the occurrence. Reading takes any part of the ID
 that means one message. A change takes at least eight characters and the occurrence,
 and refuses when a project could not be read, since another message may have that
-name. At a terminal a person needs no `--session`; an agent names its own.
+name. At a terminal a person needs no `--session`, and sees and finishes also what is
+addressed to one conversation; an agent names its own session.
+
+A list for a person has what is due first, then what comes later, then the newest
+notes, so a list that was cut never leaves out something due.
 
 The CLI exposes the same commands and lifecycle to programs. With `--json`, `data` is
 an object, and `list` keeps its defaults: 50 unread ones.

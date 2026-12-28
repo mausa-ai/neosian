@@ -215,7 +215,8 @@ pub fn unticked(home: &Path) -> Vec<String> {
 
 /// An agent that was left unticked in setup, and that nothing has connected since.
 pub fn declined(left: &[String], row: &serde_json::Value) -> bool {
-    row["mcp_registered"] != true && left.iter().any(|client| row["client"] == client.as_str())
+    let nothing = row["mcp_registered"] != true && row["hooks_present"] != true;
+    nothing && left.iter().any(|client| row["client"] == client.as_str())
 }
 
 /// Keep what was left unticked of the `offered`; what is connected, by whichever

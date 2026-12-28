@@ -53,6 +53,30 @@ def test_a_cut_list_says_how_many_there_are(binary: Binary) -> None:
     assert "2 of 3 are shown." in listed.stdout and "2 of 3" in listed.stderr
 
 
+def test_a_cut_list_keeps_what_is_due(binary: Binary) -> None:
+    for number in range(3):
+        send(binary, f"note {number}")
+    due = ("--due-at", "2026-01-02T09:00:00Z", "--for", "user")
+    send(binary, "Renew", "--due-at", "2045-01-02T09:00:00Z", "--for", "user")
+    send(binary, "Pay the rent", *due)
+    assert "Pay the rent" in messages(binary, "list", "--limit", "1").stdout
+    two = messages(binary, "list", "--limit", "3").stdout
+    assert "Renew" in two and "note 2" in two and "note 1" not in two
+
+
+def test_an_empty_list_says_what_there_is_none_of(binary: Binary) -> None:
+    send(binary, "Renew", "--due-at", "2045-01-02T09:00:00Z", "--for", "user")
+    for status, said in (
+        ("unread", "Nothing is unread."),
+        ("open", "Nothing is due, and there are no notes."),
+        ("closed", "Nothing is finished yet."),
+    ):
+        assert messages(binary, "list", "--status", status).stdout.startswith(said)
+    for command in ("mute", "wake-on", "open", "send"):
+        named = messages(binary, command, "12345678")
+        assert named.returncode == 2 and "takes no message name" in named.stderr
+
+
 def test_a_short_name_finds_one_message(binary: Binary) -> None:
     body = "First line\n\n[neosian] | not neosian's own"
     mine = send(binary, body, "--target", "me")

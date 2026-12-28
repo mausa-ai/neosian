@@ -86,6 +86,9 @@ fn preview<W: Write>(outcome: &Outcome, view: &mut View<W>) -> io::Result<()> {
             if row["client"] == "codex" && !told(before) && (asks("hooks") || asks("chat")) {
                 view.quiet(pad + 4, &say("next_codex_hooks"))?;
             }
+            for note in notes(row) {
+                view.quiet(pad + 4, &note)?;
+            }
         } else {
             view.pair(label(row), pad, "it cannot be connected as it is:")?;
             reasons(&refused, pad + 4, view)?;
@@ -99,6 +102,19 @@ fn preview<W: Write>(outcome: &Outcome, view: &mut View<W>) -> io::Result<()> {
 /// Whether both hooks that Codex asks about are there already.
 fn told(before: &Value) -> bool {
     before["hooks_present"] == true && before["chat"]["enabled"] == true
+}
+
+/// What setup found beside the registration, such as another file that wins over it.
+fn notes(row: &Value) -> Vec<String> {
+    let mut said: Vec<String> = Vec::new();
+    said.extend(row["mcp"]["note"].as_str().map(str::to_owned));
+    let shadow = row["mcp"]["mcp_shadowed_by"].as_str();
+    if let Some(file) = shadow.filter(|_| row["client"] == "muse-code") {
+        said.push(format!(
+            "{file} stays, and Muse Code uses it instead of yours"
+        ));
+    }
+    said
 }
 
 fn refusals(row: &Value) -> impl Iterator<Item = &Value> {
@@ -178,6 +194,12 @@ fn written<W: Write>(outcome: &Outcome, view: &mut View<W>) -> io::Result<()> {
             view.gap()?;
             view.say(&format!("{} was not connected because:", label(row)))?;
             reasons(&refused, 4, view)?;
+        }
+    }
+    for row in &outcome.rows {
+        for note in notes(row) {
+            view.gap()?;
+            view.mark(Mark::Warn, &format!("{}: {note}", label(row)))?;
         }
     }
     if !next.is_empty() {

@@ -114,7 +114,7 @@ impl Mailbox<'_> {
     /// One lifecycle move by this session, written against the version
     /// read; a conflict is read again, twice. An addressed message is
     /// only a recipient's or a successor's, except that its sender may
-    /// withdraw it.
+    /// withdraw it and the person may do with it what they like.
     pub fn update(
         &self,
         scope: &str,
@@ -143,6 +143,7 @@ impl Mailbox<'_> {
             let receipt = self.view(scope, id)?;
             let item = &receipt.message;
             if let Some(conversation) = &item.conversation
+                && !self.person
                 && !self.lineage(scope)?.contains(conversation)
                 && (action != Action::Cancel || item.source.as_deref() != Some(session))
             {

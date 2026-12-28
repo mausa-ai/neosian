@@ -7,7 +7,7 @@ use std::path::Path;
 use clap::Args;
 use serde_json::{Value, json};
 
-use super::dispatch::{AUDIENCES, COMMANDS, DELIVERIES, STATUSES, dispatch, scope_of};
+use super::dispatch::{AUDIENCES, Asker, COMMANDS, DELIVERIES, STATUSES, answer, scope_of};
 use super::handle::{self, Handle};
 use super::mailbox::Mailbox;
 use super::page::{self, Asked, Page};
@@ -121,6 +121,10 @@ const OWN: [&str; 5] = ["mute", "unmute", "wake-on", "wake-off", "open"];
 
 pub fn run(args: &Messages, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
     let flags = &args.flags;
+    if let Some(command) = Some(&args.command).filter(|c| args.name.is_some() && takes_none(c)) {
+        let message = format!("messages {command} takes no message name");
+        return usage(flags.json, &message, out, err);
+    }
     if OWN.contains(&args.command.as_str()) {
         let home = crate::home::home()?;
         if args.command == "open" {
@@ -182,10 +186,6 @@ pub fn run(args: &Messages, out: &mut impl Write, err: &mut impl Write) -> io::R
     if args.matching.is_some() && args.command != "list" {
         return usage(flags.json, "--match belongs to messages list", out, err);
     }
-    if let Some(command) = Some(&args.command).filter(|c| args.name.is_some() && takes_none(c)) {
-        let message = format!("messages {command} takes no message name");
-        return usage(flags.json, &message, out, err);
-    }
     let target = args.target.clone().or_else(|| {
         (args.command != "list" && handle.is_none()).then(|| {
             let project = mounts.iter().find(|mount| mount.path == "project");
@@ -195,10 +195,12 @@ pub fn run(args: &Messages, out: &mut impl Write, err: &mut impl Write) -> io::R
     let status = args.status.as_deref();
     // A person asks what there is; a program's answer stays what it was.
     let whole = args.command == "list" && !flags.json && status.is_none();
+    let by_hand = args.session.is_none() && person();
+    let changes = !takes_none(&args.command);
     let mut arguments = json!({
         "command": args.command,
         "scope": target,
-        "session": args.session.as_deref().or_else(|| person().then_some(PERSON)),
+        "session": args.session.as_deref().or((by_hand && changes).then_some(PERSON)),
         "message_id": args.message_id,
         "body": args.body,
         "conversation": args.conversation,
@@ -256,7 +258,12 @@ pub fn run(args: &Messages, out: &mut impl Write, err: &mut impl Write) -> io::R
             arguments["occurrence"] = json!(handle.occurrence);
         }
     }
-    let outcome = dispatch(&memory, arguments.as_object().expect("argument object"));
+    let asker = Asker {
+        person: by_hand,
+        page: !flags.json,
+    };
+    let arguments = arguments.as_object().expect("argument object");
+    let outcome = answer(&memory, arguments, asker);
     let page = Page {
         mounts: &memory.mounts,
         clock: Clock::here(),
@@ -266,8 +273,8 @@ pub fn run(args: &Messages, out: &mut impl Write, err: &mut impl Write) -> io::R
         writeln!(out, "{}", envelope(&outcome, data))?;
         return Ok(u8::from(outcome.result.is_err()));
     }
-    let answer = outcome.result.as_deref().ok();
-    let Some(found) = answer.and_then(|text| serde_json::from_str::<Value>(text).ok()) else {
+    let text = outcome.result.as_deref().ok();
+    let Some(found) = text.and_then(|text| serde_json::from_str::<Value>(text).ok()) else {
         return render(&outcome, false, out, err);
     };
     match args.command.as_str() {
@@ -289,7 +296,7 @@ pub fn run(args: &Messages, out: &mut impl Write, err: &mut impl Write) -> io::R
 impl Messages {
     fn asked(&self) -> Asked<'_> {
         Asked {
-            finished: self.status.as_deref() == Some("closed"),
+            status: self.status.as_deref(),
             text: self.matching.as_deref(),
         }
     }

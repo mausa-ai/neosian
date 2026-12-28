@@ -63,9 +63,10 @@ database schema. See `neosian docs stores` for privileges and downgrade.
 
 `status`, `doctor`, `setup`, `profile show`, `memory search` and `messages` answer in
 short text. The last lines name what was left out and the command that shows it:
-`--verbose` for `status`, `setup` and `memory search`, `--json` for `doctor`,
-`profile show` and `messages`. Errors and warnings are never shortened. The text may
-change with any release; a program should read `--json`, whose fields stay.
+`--verbose` for `status`, `setup` and `memory search`, `--json` for `profile show` and
+`messages`. `doctor --json` has the exact name and code of each check. Errors and
+warnings are never shortened. The text may change with any release; a program should
+read `--json`, whose fields stay.
 
 Colours appear only on a terminal, and not under `NO_COLOR`, `TERM=dumb`, `--plain`,
 `NEOSIAN_PLAIN=1` or an agent. A list that was cut says so, such as `20 of 62 are

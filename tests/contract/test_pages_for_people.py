@@ -112,6 +112,25 @@ def test_a_person_finishes_a_message_by_its_name_and_an_agent_says_who(
     assert "Pay the rent" not in messages(binary, "list").stdout
 
 
+@unix
+def test_a_person_sees_and_finishes_what_is_for_one_session(binary: Binary) -> None:
+    sent = send(binary, "Only for you", "--conversation", "w-one")
+    name = f"{sent['id'][:8]}.1"
+    store = ["--root", str(binary.home), *STORE]
+    listed = ["messages", "list", *store]
+    agent = {"CLAUDECODE": "1"}
+    assert "Only for you" not in terminal(binary, listed, agent, [])[1]
+    assert "Only for you" in terminal(binary, listed, {}, [])[1]
+    # Who asks is no argument: a session cannot take the person's place by its name.
+    withdraw = ["messages", "cancel", name, *store]
+    code, shown = terminal(binary, [*withdraw, "--session", "person"], agent, [])
+    assert code == 1 and "not a recipient" in shown
+    code, shown = terminal(binary, withdraw, {}, [])
+    assert code == 0 and f"{name} is cancelled" in shown, shown
+    by_hand = ["messages", "send", "--body", "x", "--json", *store]
+    assert '"source":null' in terminal(binary, by_hand, {}, [])[1]
+
+
 def test_the_page_of_the_reminders_needs_neosian_cloud(binary: Binary) -> None:
     none = binary.run("messages", "open")
     assert none.returncode == 1 and "not signed in" in none.stderr

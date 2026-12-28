@@ -364,6 +364,20 @@ def test_a_partial_setup_failure_names_the_agent(binary: Binary) -> None:
 
 
 @unix
+@pytest.mark.parametrize("plain", [True, False])
+def test_a_login_has_no_colours_where_nobody_wants_them(
+    binary: Binary, plain: bool
+) -> None:
+    env = {**BEARER, **clients(binary, False), "TERM": "xterm-256color"}
+    env |= {"NO_COLOR": ""} | ({} if plain else {"NEOSIAN_PLAIN": "1"})
+    with login_host() as (_, url):
+        argv = ["login", "--host", url, "--workspace", "none", "--no-agents"]
+        argv = ["--plain", *argv] if plain else argv
+        code, raw = terminal(binary, argv, env, [])
+    assert code == 0 and not ANSI.search(raw), raw
+
+
+@unix
 def test_a_login_can_leave_the_agents_alone(binary: Binary) -> None:
     env = {**BEARER, **clients(binary, False)}
     with login_host() as (_, url):

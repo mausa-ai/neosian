@@ -64,6 +64,8 @@ def test_a_dry_run_changes_nothing_and_an_install_keeps_everything_else(
     assert preview.returncode == 0, preview.stdout + preview.stderr
     # Both record since A1b and A1c (test_record_agy.py, test_record_vibe.py).
     assert "not yet available" not in preview.stdout
+    trust = client == "vibe" and level == "project"
+    assert ("only in a folder" in preview.stdout) == trust
     assert homes(machine) == before
 
     first = setup(machine, client, level, "--write", "--json")
