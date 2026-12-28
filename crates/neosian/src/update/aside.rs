@@ -107,6 +107,15 @@ mod tests {
         assert!(make_way(&dir.join("missing.exe")).is_err());
     }
 
+    /// What the next test starts: a system program does not work as a copy.
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "a program that waits, not a test"]
+    fn a_program_that_waits() {
+        println!("\nready");
+        io::stdin().read_line(&mut String::new()).unwrap();
+    }
+
     /// Only Windows refuses to write or remove the file of a program that runs.
     #[cfg(windows)]
     #[test]
@@ -116,23 +125,20 @@ mod tests {
 
         let scratch = Scratch::new("update-running");
         scratch.plant("bin/keep", "");
-        let system = std::env::var("SystemRoot").unwrap();
-        let source = Path::new(&system).join("System32/cmd.exe");
-        let program = scratch.path().join("bin/cmd.exe");
-        fs::copy(source, &program).unwrap();
+        let program = scratch.path().join("bin/neosian.exe");
+        fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+        let waits = concat!(module_path!(), "::a_program_that_waits");
+        let (_, waits) = waits.split_once("::").unwrap();
         let mut running: Vec<_> = (0..2)
             .map(|_| {
                 let mut child = Command::new(&program)
-                    .args(["/d", "/c", "echo ready& set /p x="])
+                    .args([waits, "--exact", "--ignored", "--nocapture"])
                     .stdin(Stdio::piped())
                     .stdout(Stdio::piped())
                     .spawn()
                     .unwrap();
-                let mut line = String::new();
-                BufReader::new(child.stdout.as_mut().unwrap())
-                    .read_line(&mut line)
-                    .unwrap();
-                assert_eq!(line.trim(), "ready");
+                let mut said = BufReader::new(child.stdout.as_mut().unwrap()).lines();
+                assert!(said.any(|line| line.unwrap() == "ready"));
                 assert!(fs::write(&program, "newer").is_err(), "it is in use");
                 make_way(&program).unwrap();
                 fs::write(&program, fs::read(aside(&program, 0)).unwrap()).unwrap();
