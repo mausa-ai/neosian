@@ -291,7 +291,10 @@ The canonical format-1 body is the `Mailbox` definition in
 `assets/contracts/state-v1.schema.json` (source tree and contracts artifact).
 It includes the destination and provenance, due time, occurrence, status,
 read receipt, claim lease and wake reservation, and, where they are used, `for`,
-`repeat`, `woken_at` and `wake_checked`: a message without them keeps the form it had. A stored
+`repeat`, `woken_at` and `wake_checked`: a message without them keeps the form it had.
+A later version may add optional fields under format 1, so a reader ignores a field it
+does not know; it refuses a `format` other than 1. The schema is closed because it
+describes what this version writes. A stored
 `repeat` is the state at the last change; a reader works out the current date from
 it. The surrounding memory document has its own version; an occurrence is a separate lifecycle fence.
 `make test-contract` exercises all ten CLI operations, stale occurrence
