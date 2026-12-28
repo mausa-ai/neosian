@@ -601,9 +601,10 @@ def _document(text: str) -> tuple[Any, str]:
 
 
 def _listed(executable: Path, *verb: str) -> list[str]:
-    """The subcommands a `--help` lists under `Commands:`."""
+    """The subcommands a help page lists under `Commands:`, all of them."""
+    asked = (*verb, "--help") if verb else ("help", "--all")
     help_text = subprocess.run(
-        [str(executable), *verb, "--help"], capture_output=True, text=True, check=True
+        [str(executable), *asked], capture_output=True, text=True, check=True
     ).stdout
     listed: list[str] = []
     listing = False
@@ -619,7 +620,7 @@ def _listed(executable: Path, *verb: str) -> list[str]:
 
 
 def binary_verbs(executable: Path) -> frozenset[str]:
-    """The verbs the binary's `--help` lists, a verb with subcommands by
+    """The verbs the binary's `help --all` lists, a verb with subcommands by
     each of them."""
     verbs: set[str] = set()
     for verb in _listed(executable):
