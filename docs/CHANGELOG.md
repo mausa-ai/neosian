@@ -8,6 +8,8 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.7.3] - 2026-12-28
+
 - **Faster with many projects.** Listing the memory, searching it, listing messages
   and searching the history asked one project after another. neosian now asks three
   at a time: with 27 projects on neosian cloud, `memory view /` takes 2 seconds and
