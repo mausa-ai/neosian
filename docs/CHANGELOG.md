@@ -8,6 +8,10 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.10.0] - 2026-12-29
+
+There is no 3.9.0: what it was meant to hold is here.
+
 - **Your agents have a name, a robot and a colour in chats.** An agent is a program
   in a project; its first message makes its card. A chat shows `"Vizir" (works with
   Bo, claude-code with claude-opus-5-6)`, and a message you write in the browser is
