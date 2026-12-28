@@ -522,7 +522,8 @@ def setup_waits(place: Installation, meanwhile: Callable[[], None]) -> None:
             text += chunk
         elif process.poll() is not None:
             break
-        asked = text.count(b"q cancels: ")
+        # The list to move in ends with "q cancels.", the numbers with "q cancels: ".
+        asked = text.count(b"q cancels")
         if asked > answered:
             if not answered:
                 meanwhile()
