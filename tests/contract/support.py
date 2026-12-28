@@ -91,6 +91,11 @@ class Binary:
             LOGNAME="contract",
             NO_COLOR="1",
         )
+        # The list of agents takes keys on a named terminal, and typed numbers on
+        # another: a test must not depend on where it runs.
+        env.pop("TERM", None)
+        if os.name != "nt":
+            env["TERM"] = "xterm-256color"
         return env
 
     def run(self, *args: str, stdin: str = "") -> subprocess.CompletedProcess[str]:
