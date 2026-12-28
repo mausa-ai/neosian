@@ -81,7 +81,8 @@ jobs:
 
   # What failed, on the run's first page; skipped when nothing did.
   what-failed:
-    if: failure()
+    # A job that GitHub gave no machine, or stopped for its time, counts as cancelled.
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     needs: [archives, channels]
     runs-on: ubuntu-24.04
     steps:

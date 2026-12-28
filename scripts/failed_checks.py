@@ -33,6 +33,7 @@ CAUSES = (
 )
 RUST_TEST = re.compile(r"^test (.+) \.\.\. FAILED$")
 AFTER = re.compile(r"note: |stack backtrace:|thread '|---- |failures:|test |#")
+FAILED = ("failure", "timed_out", "startup_failure", "cancelled")
 SHOWN = 5
 WIDTH = 600
 
@@ -122,8 +123,9 @@ def reason(step: list[str], number: int) -> str:
 
 
 def failures(jobs: list[dict[str, Any]]) -> Iterator[str]:
-    for job in jobs:
-        if job["conclusion"] not in ("failure", "timed_out", "startup_failure"):
+    # Cancelled ones last: another failure may have stopped them.
+    for job in sorted(jobs, key=lambda job: job["conclusion"] == "cancelled"):
+        if job["conclusion"] not in FAILED:
             continue
         step = next((s for s in job["steps"] if s["conclusion"] == "failure"), None)
         yield f"### [{job['name']}]({job['html_url']})\n"

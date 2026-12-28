@@ -100,6 +100,7 @@ def test_a_job_without_a_machine_and_one_whose_log_is_gone(
     jobs = [
         {"name": name, "id": 1, "html_url": "u", "conclusion": end, "steps": steps}
         for name, end, steps in (
+            ("stopped", "cancelled", []),
             ("waited", "failure", []),
             ("tested", "failure", [step]),
             ("fine", "success", [step]),
@@ -109,10 +110,13 @@ def test_a_job_without_a_machine_and_one_whose_log_is_gone(
     assert "[waited](u)" in report and "no machine" in report
     assert "Step: `Run make test`" in report and "timed out" in report
     assert "fine" not in report
+    assert report.index("[tested]") < report.index("[stopped]")
 
 
 @pytest.mark.parametrize("name", ["ci", "publish-core", "verify-release"])
 def test_the_summary_waits_for_every_job_of_its_workflow(name: str) -> None:
     jobs = yaml.safe_load((WORKFLOWS / f"{name}.yml").read_text())["jobs"]
     last = jobs.pop("what-failed")
-    assert last["if"] == "failure()" and set(last["needs"]) == set(jobs)
+    assert set(last["needs"]) == set(jobs)
+    # A job without a machine counts as cancelled, and failure() does not see it.
+    assert "'failure'" in last["if"] and "'cancelled'" in last["if"]
