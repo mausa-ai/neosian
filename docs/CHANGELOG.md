@@ -24,6 +24,8 @@ phase close names the version.
 - **You see what your agents do.** neosian cloud and `chat sessions` say whether an
   agent works, waits for you, is idle, or when it was last there. Claude Code says all
   three; Codex, OpenCode and Pi say when they work.
+- An agent keeps its name in a second working tree of the same repository
+  (`git worktree add`); it goes by the main checkout.
 - Older versions read and answer the same chats; they show no names.
 - **Questions with options.** When an agent needs a clear answer, `ask` puts a
   question with two to four options to one agent. The first answer closes it, and

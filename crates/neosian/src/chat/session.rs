@@ -1,7 +1,7 @@
 //! What a session is called when it listens: the same ID the session's
 //! context banner gives the agent, and its directory's name.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use super::cards::Place;
@@ -158,11 +158,27 @@ pub(super) fn parent() -> u32 {
     0
 }
 
+/// The checkout that `directory` is in. A second working tree of a repository
+/// (`git worktree add`) goes by the main one, so its agent keeps its name: there
+/// `.git` is a file that points into the main checkout.
+fn checkout(directory: &Path) -> Option<PathBuf> {
+    let found = directory.ancestors().find(|at| at.join(".git").exists())?;
+    let main = || {
+        let text = std::fs::read_to_string(found.join(".git")).ok()?;
+        let own = found.join(text.strip_prefix("gitdir:")?.trim());
+        let own = own.canonicalize().unwrap_or(own);
+        let trees = own.parent().filter(|at| at.ends_with(".git/worktrees"))?;
+        Some(trees.parent()?.parent()?.to_path_buf())
+    };
+    Some(main().unwrap_or_else(|| found.to_path_buf()))
+}
+
 /// The checkout's directory name as the host takes a project: lowercase
 /// letters, digits, `-` and `_`.
 pub fn project(directory: &Path) -> Option<String> {
-    let checkout = directory.ancestors().find(|at| at.join(".git").exists());
-    let name = checkout.unwrap_or(directory).file_name()?.to_string_lossy();
+    let checkout = checkout(directory);
+    let named = checkout.as_deref().unwrap_or(directory);
+    let name = named.file_name()?.to_string_lossy();
     let mut slug = String::new();
     for ch in name.to_lowercase().chars() {
         match ch {
@@ -207,5 +223,29 @@ mod tests {
         assert_eq!(named("/x/__y").as_deref(), Some("y"));
         assert_eq!(named("/x/日本"), None);
         assert_eq!(named("/"), None);
+    }
+
+    #[test]
+    fn a_second_working_tree_goes_by_the_main_checkout() {
+        let name = format!("neosian-trees-{}", std::process::id());
+        let home = std::env::temp_dir().join(name);
+        let own = home.join("main/.git/worktrees/fix");
+        let inside = home.join("main/.trees/fix");
+        for made in [&own, &inside, &home.join("fix/src"), &home.join("part")] {
+            std::fs::create_dir_all(made).unwrap();
+        }
+        let point = |at: &str, to: &str| {
+            std::fs::write(home.join(at).join(".git"), format!("gitdir: {to}\n")).unwrap();
+        };
+        point("fix", &own.to_string_lossy());
+        point("main/.trees/fix", "../../.git/worktrees/fix");
+        // A submodule is a repository of its own.
+        point("part", "../main/.git/modules/part");
+        let named = |at: &str| project(&home.join(at));
+        assert_eq!(named("fix/src").as_deref(), Some("main"));
+        assert_eq!(named("main/.trees/fix").as_deref(), Some("main"));
+        assert_eq!(named("main").as_deref(), Some("main"));
+        assert_eq!(named("part").as_deref(), Some("part"));
+        std::fs::remove_dir_all(&home).unwrap();
     }
 }
