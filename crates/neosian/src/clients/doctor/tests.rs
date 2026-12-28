@@ -29,7 +29,12 @@ fn doctor_checks_clean_local_home_and_offline_mode() {
         bundle: false,
     };
     let checks = collect(&args, &context, &home, None);
-    assert_eq!(checks.len(), 6);
+    let off: Vec<_> = checks.iter().filter(|c| c.status == "off").collect();
+    assert_eq!(checks.len() - off.len(), 6);
+    assert_eq!(
+        off.iter().map(|c| c.name).collect::<Vec<_>>(),
+        ["waking", "updates"]
+    );
     assert_eq!(checks[0].name, "binary");
     assert_eq!(checks[0].status, "ok");
     assert_eq!(checks[1].name, "login");

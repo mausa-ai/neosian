@@ -1,10 +1,11 @@
 //! Local diagnostic checks for `neosian doctor`.
 
 use super::Check;
-use crate::clients::context::{CLIENTS, Context};
-use crate::clients::{diagnostics, recording, status};
+use crate::clients::context::Context;
+use crate::clients::{diagnostics, recording};
 use crate::profile::resolve::Resolved;
 use crate::{home, shape, version};
+use serde_json::Value;
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -109,15 +110,10 @@ pub(super) fn workspace(selected: Option<&Resolved>, cwd: &Path) -> Check {
     }
 }
 
-pub(super) fn agents(context: &Context) -> Check {
-    let (mut installed, mut wired) = (0usize, 0usize);
+pub(super) fn agents(rows: &[Value]) -> Check {
+    let (installed, mut wired) = (rows.len(), 0usize);
     let mut issues = Vec::new();
-    for client in CLIENTS {
-        let row = status::client_status(client, context);
-        if row["installed"] != true {
-            continue;
-        }
-        installed += 1;
+    for row in rows {
         // An account with messages only records nothing, so it has no hooks.
         let chats_only = row["registrations"]["mcp"]["storage"]["kind"] == "chats";
         let ok = row["mcp_registered"] == true
@@ -128,7 +124,7 @@ pub(super) fn agents(context: &Context) -> Check {
         if ok {
             wired += 1;
         } else {
-            issues.push(client);
+            issues.push(row["client"].as_str().unwrap_or_default());
         }
     }
     if installed == 0 {

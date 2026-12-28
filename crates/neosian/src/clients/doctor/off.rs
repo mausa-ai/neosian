@@ -1,0 +1,115 @@
+//! What is switched off on this machine, by a person or by default. None of it is
+//! a fault. But someone who set neosian up by hand, or long ago, otherwise only
+//! notices that nothing happens.
+
+use super::Check;
+use crate::chat::machine;
+use crate::messaging::{glance, waking};
+use serde_json::Value;
+use std::path::Path;
+
+fn off(
+    name: &'static str,
+    summary: impl Into<String>,
+    code: &str,
+    hint: impl Into<String>,
+) -> Check {
+    Check {
+        name,
+        status: "off",
+        summary: summary.into(),
+        latency_ms: None,
+        code: Some(code.into()),
+        hint: Some(hint.into()),
+    }
+}
+
+pub(super) fn checks(rows: &[Value], home: &Path, offline: bool) -> Vec<Check> {
+    let mut found = vec![];
+    // An account with messages only has no reminders of its own.
+    if !machine::messages_only(home) {
+        if glance::muted(home) {
+            found.push(off(
+                "reminders",
+                "due reminders are not shown to sessions",
+                "reminders_muted",
+                "neosian messages unmute shows them again",
+            ));
+        }
+        if waking::refused(home) {
+            found.push(off(
+                "waking",
+                "reminders start no turn, on all your machines",
+                "waking_refused",
+                "the switch is on the reminders page in the web app",
+            ));
+        } else if waking::Switch::of(home) == waking::Switch::Off {
+            found.push(off(
+                "waking",
+                "reminders are shown, but start no turn by themselves",
+                "waking_off",
+                "neosian messages wake-on allows it on this machine",
+            ));
+        }
+    }
+    found.extend(rows.iter().filter_map(recording));
+    if machine::offered(home) {
+        if offline || machine::allowed(home) {
+            found.extend(rows.iter().filter_map(notices));
+        } else {
+            found.push(off(
+                "messages",
+                "this machine cannot read your chats",
+                "chats_not_allowed",
+                "neosian chat connect asks you to allow it",
+            ));
+        }
+    }
+    if crate::update::mode(home) == "off" {
+        found.push(off(
+            "updates",
+            "neosian does not look for a newer version by itself",
+            "updates_off",
+            "neosian update looks once; neosian update --mode notify tells you in neosian status",
+        ));
+    }
+    found
+}
+
+fn label(row: &Value) -> &str {
+    row["label"].as_str().unwrap_or_default()
+}
+
+fn recording(row: &Value) -> Option<Check> {
+    let storage = &row["registrations"]["hooks"]["storage"];
+    (row["hooks_present"] == true && storage["capture"] == "off").then(|| {
+        let profile = storage["profile"]["profile"].as_str().unwrap_or("-");
+        off(
+            "recording",
+            format!(
+                "{} records no conversations (profile {profile})",
+                label(row)
+            ),
+            "capture_off",
+            "neosian docs profiles, under History and capture, says how to turn it on",
+        )
+    })
+}
+
+fn notices(row: &Value) -> Option<Check> {
+    let told = row["chat"].is_null() || row["chat"]["enabled"] == true;
+    (row["mcp_registered"] == true && !told).then(|| {
+        let client = row["client"].as_str().unwrap_or_default();
+        let own = if client == "claude-code" {
+            ", except in sessions started with --plugin-dir"
+        } else {
+            ""
+        };
+        off(
+            "messages",
+            format!("{} is not told of chat messages{own}", label(row)),
+            "notices_off",
+            format!("neosian setup --client {client} --chat on --write turns it on"),
+        )
+    })
+}

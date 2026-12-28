@@ -113,11 +113,16 @@ the old group no longer applies to it. It writes a symlinked file at its target
 and keeps the file's mode, and because you asked for it, it replaces a file
 even when the file is read-only. `--binary PATH` chooses the registered
 executable. `status --json` reports paths and registrations without provider
-credentials. `neosian update` installs an available stable release through this
+credentials. `neosian doctor` checks the installation, the login and the agents,
+and lists as `off` what is switched off on this machine, with the command that
+turns it on. `neosian update` installs an available stable release through this
 native installation's updater and verifies the installed version. It runs
 the installed release's `setup --refresh` after an install and when the binary
 is already current. This retries client repairs after an interrupted update.
-Restart the clients the refresh names. `--check` previews the install
+Restart the clients the refresh names. On Windows the running program is moved
+aside to `neosian.previous-0.exe` while sessions use it, and a later update
+removes it; versions up to 3.7.1 could not do that, so close all agents and run
+`neosian-update.exe` beside `neosian.exe` once. `--check` previews the install
 without installing or refreshing. `--write` remains accepted for existing scripts.
 Those two flags cannot be combined. The command refuses a major-version jump:
 it installs and refreshes nothing and names the command to run yourself, for

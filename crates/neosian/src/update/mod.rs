@@ -1,5 +1,6 @@
 //! Binary updates use published GitHub Releases and cargo-dist's sibling updater (§39.5).
 
+mod aside;
 mod check;
 #[cfg(test)]
 mod command_tests;
@@ -41,7 +42,7 @@ pub struct Update {
     mode: Option<String>,
 }
 
-fn mode(root: &Path) -> String {
+pub fn mode(root: &Path) -> String {
     config::read(&root.join("config.toml"))
         .ok()
         .and_then(|doc| doc.get("update")?.get("mode")?.as_str().map(str::to_string))
@@ -79,6 +80,9 @@ fn apply_and_verify(
     context: &Context,
     err: &mut impl Write,
 ) -> io::Result<u8> {
+    if cfg!(windows) {
+        aside::make_way(Path::new(&context.executable))?;
+    }
     let code = apply(&decision.argv, err)?;
     if code != 0 {
         return Ok(code);

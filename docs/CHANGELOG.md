@@ -8,6 +8,17 @@ phase close names the version.
 
 ## [Unreleased]
 
+- **Fixed, Windows:** `neosian update` never worked there. Windows does not let a
+  running program be overwritten, and the update runs from the file it replaces, so
+  every update ended with "being used by another process" and the old version stayed.
+  neosian now moves itself aside first, also while sessions are open. **Versions up
+  to 3.7.1 cannot do this yet:** close your agents once and run
+  `%USERPROFILE%\.neosian\bin\neosian-update.exe`, then `neosian setup --refresh`.
+- **`neosian doctor` names what is switched off** on the machine, by you or by
+  default, and the command that turns it on: reminders, turns they may start,
+  recording, message notices for each agent, and the check for newer versions. Until
+  now it said that all was well.
+
 ## [3.7.1] - 2026-12-27
 
 - **Fixed, Linux:** an update that ran while another neosian was busy, such as a

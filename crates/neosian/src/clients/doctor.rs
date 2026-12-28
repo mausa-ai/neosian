@@ -2,10 +2,12 @@
 
 mod checks;
 mod net;
+mod off;
 #[cfg(test)]
 mod tests;
 
-use super::context::Context;
+use super::context::{CLIENTS, Context};
+use super::status;
 use crate::profile::resolve::Resolved;
 use crate::{home, shape, version};
 use clap::Args;
@@ -108,14 +110,21 @@ pub(crate) fn collect(
     home: &Path,
     selected: Option<&Resolved>,
 ) -> Vec<Check> {
-    vec![
+    let rows: Vec<_> = CLIENTS
+        .into_iter()
+        .map(|client| status::client_status(client, context))
+        .filter(|row| row["installed"] == true)
+        .collect();
+    let mut checks = vec![
         checks::binary(context),
         checks::login(home),
         net::endpoint(home, selected, args.offline),
         checks::workspace(selected, &context.cwd),
-        checks::agents(context),
+        checks::agents(&rows),
         checks::spool(home, selected),
-    ]
+    ];
+    checks.extend(off::checks(&rows, home, args.offline));
+    checks
 }
 
 pub(crate) fn render_bundle(
