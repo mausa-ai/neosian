@@ -51,6 +51,17 @@ pub fn fail(
     Ok(1)
 }
 
+/// A document as it is stored, for a file or another program.
+pub fn raw(memory: &Memory, path: &str, out: &mut impl Write) -> Result<u8, Error> {
+    let (mount, document) = document_at(memory, path)?;
+    let found = memory.store.read(&mount.scope, document)?;
+    let found = found
+        .filter(|found| !found.envelope.redacted)
+        .ok_or_else(|| MemoryError::not_found(&mount.scope, document))?;
+    write!(out, "{}", found.content)?;
+    Ok(0)
+}
+
 /// A document's version rows, newest first. The text form is the audit
 /// trail without content; `--json` carries every row's content, which is
 /// how a point-in-time read is made. No rows is an answer, not an error.

@@ -206,9 +206,7 @@ def test_mailbox_references_preserve_existing_claim_fences(binary: Binary) -> No
     ][-1]
 
     def command(action: str, *args: str) -> dict[str, Any]:
-        result: dict[str, Any] = json.loads(
-            binary.json("messages", action, *flags, *args)["data"]
-        )
+        result: dict[str, Any] = binary.json("messages", action, *flags, *args)["data"]
         return result
 
     sent = command(

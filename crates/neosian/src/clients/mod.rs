@@ -1,6 +1,7 @@
 //! Client registration and discovery (`shared/client_config.py`, §22.6).
 
 pub mod agent;
+mod agent_state;
 mod agy;
 mod agy_hooks;
 mod cache_bridge;
@@ -39,8 +40,10 @@ mod settings;
 pub mod setup;
 mod setup_check;
 pub mod setup_outcome;
+mod setup_page;
 pub mod setup_text;
 pub mod status;
+mod status_page;
 mod status_render;
 mod status_session;
 pub mod statusline;

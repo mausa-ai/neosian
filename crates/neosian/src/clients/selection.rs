@@ -2,6 +2,7 @@
 //! numbers elsewhere. Only Enter by itself connects. An agent left unticked stays
 //! unticked at the next setup.
 
+use crate::look::{Style, page};
 use crate::store::fileio::{atomic_write, private_mkdir};
 use console::{Key, Term};
 use std::io::{self, BufRead, Write};
@@ -9,8 +10,15 @@ use std::path::{Path, PathBuf};
 
 const KEYS: &str = "  Arrows move, Space ticks, Enter connects, q cancels.";
 
+/// One agent of the list: its name, what is connected, and whether that needs a repair.
+pub struct Row {
+    pub label: &'static str,
+    pub state: String,
+    pub wrong: bool,
+}
+
 struct List<'a> {
-    labels: &'a [&'a str],
+    offered: &'a [Row],
     ticked: Vec<bool>,
     at: usize,
 }
@@ -24,7 +32,7 @@ enum Pressed {
 
 impl List<'_> {
     fn press(&mut self, key: &Key) -> Pressed {
-        let count = self.labels.len();
+        let count = self.offered.len();
         match key {
             Key::ArrowUp => self.at = (self.at + count - 1) % count,
             Key::ArrowDown => self.at = (self.at + 1) % count,
@@ -44,19 +52,30 @@ impl List<'_> {
         Pressed::More
     }
 
-    fn row(&self, index: usize) -> String {
+    fn row(&self, index: usize, style: Style, here: bool) -> String {
+        let row = &self.offered[index];
         let tick = if self.ticked[index] { "x" } else { " " };
-        format!("{}. [{tick}] {}", index + 1, self.labels[index])
+        let widest = self.offered.iter().map(|row| row.label.len()).max();
+        let pad = widest.unwrap_or(0);
+        let name = format!("[{tick}] {:<pad$}", row.label);
+        let name = if here { style.name(&name) } else { name };
+        let state = if row.wrong {
+            style.late(&row.state)
+        } else {
+            style.quiet(&row.state)
+        };
+        format!("{name}   {state}")
     }
 
-    fn rows(&self, asking: bool) -> Vec<String> {
-        let mut rows: Vec<String> = (0..self.labels.len())
+    fn rows(&self, asking: bool, style: Style) -> Vec<String> {
+        let mut rows: Vec<String> = (0..self.offered.len())
             .map(|index| {
-                let here = if asking && index == self.at { ">" } else { " " };
-                format!("  {here} {}", self.row(index))
+                let here = asking && index == self.at;
+                let mark = if here { style.name(">") } else { " ".into() };
+                format!("  {mark} {}", self.row(index, style, here))
             })
             .collect();
-        rows.extend(asking.then(|| KEYS.to_owned()));
+        rows.extend(asking.then(|| style.quiet(KEYS)));
         rows
     }
 
@@ -69,15 +88,16 @@ impl List<'_> {
 /// Draw the list and follow the keys; None where the person cancels.
 fn keys(
     mut list: List,
+    style: Style,
     mut read: impl FnMut() -> io::Result<Key>,
     mut draw: impl FnMut(&[String]) -> io::Result<()>,
 ) -> io::Result<Option<Vec<usize>>> {
     loop {
-        draw(&list.rows(true))?;
+        draw(&list.rows(true, style))?;
         match list.press(&read()?) {
             Pressed::More => {}
             Pressed::Enter => {
-                draw(&list.rows(false))?;
+                draw(&list.rows(false, style))?;
                 return Ok(Some(list.picked()));
             }
             Pressed::Cancel => return Ok(None),
@@ -95,19 +115,20 @@ fn movable() -> bool {
 }
 
 fn select(
-    labels: &[&str],
+    offered: &[Row],
     ticked: Vec<bool>,
     input: &mut impl BufRead,
     out: &mut impl Write,
 ) -> io::Result<Option<Vec<usize>>> {
     let mut list = List {
-        labels,
+        offered,
         ticked,
         at: 0,
     };
     loop {
-        for index in 0..labels.len() {
-            writeln!(out, "  {}", list.row(index))?;
+        for index in 0..offered.len() {
+            let row = list.row(index, Style::PLAIN, false);
+            writeln!(out, "  {}. {row}", index + 1)?;
         }
         write!(out, "Numbers toggle; Enter confirms; q cancels: ")?;
         out.flush()?;
@@ -127,7 +148,7 @@ fn select(
         match numbers {
             Ok(mut numbers)
                 if !numbers.is_empty()
-                    && numbers.iter().all(|i| (1..=labels.len()).contains(i)) =>
+                    && numbers.iter().all(|i| (1..=offered.len()).contains(i)) =>
             {
                 numbers.sort_unstable();
                 numbers.dedup();
@@ -144,16 +165,17 @@ fn select(
 pub fn choose(
     home: &Path,
     clients: &[String],
-    labels: &[&str],
+    offered: &[Row],
     out: &mut impl Write,
 ) -> io::Result<Option<Vec<String>>> {
     let left = unticked(home);
     let ticked: Vec<bool> = clients.iter().map(|c| !left.contains(c)).collect();
-    writeln!(out, "Connect clients")?;
+    page(&mut *out).step("Connect your agents")?;
+    writeln!(out)?;
     out.flush()?;
     let answer = if movable() {
         let list = List {
-            labels,
+            offered,
             ticked: ticked.clone(),
             at: 0,
         };
@@ -161,6 +183,7 @@ pub fn choose(
         let width = usize::from(term.size().1).saturating_sub(1).max(20);
         keys(
             list,
+            Style::stdout(),
             || term.read_key_raw(),
             |rows| {
                 term.clear_last_lines(drawn)?;
@@ -175,7 +198,7 @@ pub fn choose(
     let picked = match answer {
         Ok(picked) => picked,
         // No keys here after all: the numbers ask again.
-        Err(_) => select(labels, ticked, &mut io::stdin().lock(), out)?,
+        Err(_) => select(offered, ticked, &mut io::stdin().lock(), out)?,
     };
     Ok(picked.map(|picked| picked.into_iter().map(|i| clients[i].clone()).collect()))
 }
@@ -188,6 +211,11 @@ fn file(home: &Path) -> PathBuf {
 pub fn unticked(home: &Path) -> Vec<String> {
     let text = std::fs::read_to_string(file(home)).unwrap_or_default();
     text.lines().map(str::to_owned).collect()
+}
+
+/// An agent that was left unticked in setup, and that nothing has connected since.
+pub fn declined(left: &[String], row: &serde_json::Value) -> bool {
+    row["mcp_registered"] != true && left.iter().any(|client| row["client"] == client.as_str())
 }
 
 /// Keep what was left unticked of the `offered`; what is connected, by whichever

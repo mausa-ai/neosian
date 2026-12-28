@@ -42,6 +42,9 @@ pub struct Search {
     /// Review policy; a selected profile may require a stricter policy.
     #[arg(long, value_enum, default_value = "all")]
     knowledge_policy: crate::knowledge::governance::Policy,
+    /// Show each hit's version, score, scope, actor and whole passages.
+    #[arg(short = 'v', long)]
+    verbose: bool,
 }
 
 impl Search {
@@ -78,6 +81,9 @@ impl Search {
                 "{}",
                 serde_json::to_string(&page).expect("search page serializes")
             )?;
+        } else if !self.verbose {
+            let clock = crate::look::when::Clock::here();
+            super::page::render(&page, &self.query, self.limit as usize, &clock, out)?;
         } else {
             writeln!(out, "order: {}", page.order.unwrap_or(Order::Path).name())?;
             if let Some(reason) = &page.fallback {

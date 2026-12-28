@@ -3,7 +3,7 @@
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use super::files::{Binding, Endpoint, Project};
 use super::model::CaptureMode;
@@ -41,7 +41,7 @@ pub enum Command {
         name: Option<String>,
         #[arg(long)]
         project: Option<PathBuf>,
-        /// JSON, as without it today; a later release prints text without it.
+        /// Every ID and setting, as one JSON object.
         #[arg(long)]
         json: bool,
     },
@@ -203,7 +203,23 @@ fn install(name: &str, profile: Profile, edit: &Edit) -> Result<Value, String> {
     )
 }
 
+fn shown(name: Option<&str>, project: Option<&Path>) -> Result<resolve::Resolved, String> {
+    let cwd = std::env::current_dir().map_err(|_| "cannot read working directory")?;
+    resolve::selected(name, project.unwrap_or(&cwd))?.ok_or("no selected profile".into())
+}
+
 pub fn run(command: &Command, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
+    if let Command::Show {
+        name,
+        project,
+        json: false,
+    } = command
+    {
+        return match shown(name.as_deref(), project.as_deref()) {
+            Ok(profile) => super::page::render(&profile, out).map(|()| 0),
+            Err(message) => crate::cli::usage(false, &message, out, err),
+        };
+    }
     let answer = (|| match command {
         Command::Init { name, edit } => install(name, Profile::new(name.clone()), edit),
         Command::Import { name, file, edit } => {
@@ -215,10 +231,7 @@ pub fn run(command: &Command, out: &mut impl Write, err: &mut impl Write) -> io:
             Ok(Value::String(super::encode(&p)?))
         }
         Command::Show { name, project, .. } => {
-            let cwd = std::env::current_dir().map_err(|_| "cannot read working directory")?;
-            let resolved = resolve::selected(name.as_deref(), project.as_deref().unwrap_or(&cwd))?
-                .ok_or("no selected profile")?;
-            Ok(resolved.report())
+            Ok(shown(name.as_deref(), project.as_deref())?.report())
         }
         Command::Bind(b) => bind(b),
     })();

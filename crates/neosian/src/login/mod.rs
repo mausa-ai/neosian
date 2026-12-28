@@ -9,11 +9,11 @@ pub(crate) mod directories;
 pub(crate) mod host;
 pub(crate) mod import;
 pub(crate) mod local;
-mod output;
+pub mod output;
 mod project;
 mod redo;
 mod retire;
-mod steps;
+pub mod steps;
 pub(crate) mod terminal;
 mod unblock;
 #[cfg(windows)]

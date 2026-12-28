@@ -30,6 +30,8 @@ pub enum ListStatus {
     Scheduled,
     Closed,
     All,
+    /// Every open one, due or not: what the command shows a person.
+    Waiting,
 }
 
 impl ListStatus {
@@ -48,11 +50,13 @@ impl ListStatus {
             Self::Scheduled => "scheduled",
             Self::Closed => "closed",
             Self::All => "all",
+            Self::Waiting => "waiting",
         }
     }
 
     pub fn parse(text: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|status| status.as_str() == text)
+        let mut known = Self::ALL.into_iter().chain([Self::Waiting]);
+        known.find(|status| status.as_str() == text)
     }
 }
 
@@ -81,6 +85,9 @@ impl Reach {
         }
     }
 }
+
+/// The scope and ID of messages, and a sentence for each scope that refused.
+type Named = (Vec<(String, String)>, Vec<String>);
 
 /// What a listing found.
 #[derive(Default)]
@@ -242,15 +249,9 @@ impl<'a> Mailbox<'a> {
             .collect()
     }
 
-    /// `reached`, for a caller that has no way to say what is missing.
-    pub fn all(&self, scope: Option<&str>) -> Result<Vec<Receipt>, Error> {
-        self.reached(scope)?.whole()
-    }
-
-    /// Every live message of one scope, or of every scope reached, by
-    /// creation then id; one deleted between the listing and its read is
-    /// skipped. A scope that refused while others answered is named instead.
-    pub fn reached(&self, scope: Option<&str>) -> Result<Found, Error> {
+    /// The scope and ID of every message in `scope`, or in every scope reached, closed
+    /// ones included, and a sentence for each scope that refused.
+    pub fn named(&self, scope: Option<&str>) -> Result<Named, Error> {
         let one = scope.map(|scope| self.mounted(scope, false)).transpose()?;
         let reach = one.map_or(self.reach.as_slice(), std::slice::from_ref);
         let listed = several::answered(self.store.at_once(), reach, |reach| {
@@ -263,11 +264,24 @@ impl<'a> Mailbox<'a> {
                     entries
                         .into_iter()
                         .filter(|entry| !entry.redacted)
-                        .map(|entry| (&reach.scope, entry.path[PREFIX.len()..].to_owned())),
+                        .map(|entry| (reach.scope.clone(), entry.path[PREFIX.len()..].to_owned())),
                 ),
                 Err(error) => missed.push(index::missed(reach.name(), error)),
             }
         }
+        Ok((named, missed))
+    }
+
+    /// `reached`, for a caller that has no way to say what is missing.
+    pub fn all(&self, scope: Option<&str>) -> Result<Vec<Receipt>, Error> {
+        self.reached(scope)?.whole()
+    }
+
+    /// Every live message of one scope, or of every scope reached, by
+    /// creation then id; one deleted between the listing and its read is
+    /// skipped. A scope that refused while others answered is named instead.
+    pub fn reached(&self, scope: Option<&str>) -> Result<Found, Error> {
+        let (named, missed) = self.named(scope)?;
         let read = several::each(self.store.at_once(), &named, |(scope, id)| {
             match self.view(scope, id) {
                 Err(Error::Memory(error)) if error.code == "memory_document_not_found" => Ok(None),
@@ -380,14 +394,14 @@ impl<'a> Mailbox<'a> {
         addressed: bool,
         wake_only: bool,
     ) -> Result<Vec<Receipt>, Error> {
-        self.listed(scope, status, limit, addressed, wake_only)?
+        self.listed(scope, status, limit, addressed, wake_only, None)?
             .whole()
     }
 
     /// The messages a listing answers with, the earliest due first, at
     /// most `limit`: an addressed message only through lineage, and under
-    /// `wake_only` the wake deliveries still pending. With them, the scopes
-    /// that refused.
+    /// `wake_only` the wake deliveries still pending. `text` has to be in the
+    /// body, in any case of letters. With them, the scopes that refused.
     pub fn listed(
         &self,
         scope: Option<&str>,
@@ -395,11 +409,13 @@ impl<'a> Mailbox<'a> {
         limit: usize,
         addressed: bool,
         wake_only: bool,
+        text: Option<&str>,
     ) -> Result<Found, Error> {
         if !(1..=LIST_MAX).contains(&limit) {
             return Err(Error::Value("limit must be between 1 and 500".to_string()));
         }
         let now = self.now();
+        let text = text.map(str::to_lowercase);
         let mut lineage: HashMap<String, HashSet<String>> = HashMap::new();
         let mut found = Vec::new();
         let Found {
@@ -434,8 +450,10 @@ impl<'a> Mailbox<'a> {
                     item.status == "open" && item.due_at.instant() > now.instant()
                 }
                 ListStatus::Closed => item.status != "open",
+                ListStatus::Waiting => item.status == "open",
             };
-            if matches {
+            let said = |text: &String| item.body.to_lowercase().contains(text);
+            if matches && text.as_ref().is_none_or(said) {
                 found.push(receipt);
             }
         }

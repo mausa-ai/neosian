@@ -197,7 +197,24 @@ an aware ISO-8601 `due_at` or positive `delay_seconds`, never both. Times are
 stored in UTC, and relative delays start at the operation's clock. There are
 no cron expressions.
 
-The CLI exposes the same commands and lifecycle:
+For a person, the command line lists what is due, what comes later and the notes,
+twenty at a time, each with a short name:
+
+```sh
+neosian messages list                            # every open one
+neosian messages list --match invoice            # with this text anywhere in it
+neosian messages view 4c1f09ae.3                 # one in full
+neosian messages complete 4c1f09ae.3 --outcome "Paid"
+neosian messages open                            # the reminders page of neosian cloud
+```
+
+The name is the start of the ID and the occurrence. Reading takes any part of the ID
+that means one message. A change takes at least eight characters and the occurrence,
+and refuses when a project could not be read, since another message may have that
+name. At a terminal a person needs no `--session`; an agent names its own.
+
+The CLI exposes the same commands and lifecycle to programs. With `--json`, `data` is
+an object, and `list` keeps its defaults: 50 unread ones.
 
 ```sh
 neosian messages send --target /project --body "Check upstream issue #123" --delay-seconds 1296000 --for agent --json

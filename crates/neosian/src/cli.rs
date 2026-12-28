@@ -9,25 +9,21 @@ use clap::{CommandFactory, Parser, Subcommand};
 use serde_json::json;
 
 use crate::conversation::{cli_continue, cli_recall, cli_search};
+use crate::help::{self, Asked};
 use crate::screen::Screen;
 use crate::{clients, docs, mcp, memory, messaging, operator, record, serve, update, version};
-
-const AFTER_HELP: &str = "\
-Quick start:
-  neosian login       Connect this machine to neosian cloud
-  neosian setup       Wire your agents (Claude Code, Codex, Cursor, ...)
-  neosian status      Inspect connection, workspace and wired agents
-  neosian doctor      Check setup, endpoint reachability and spool health";
 
 #[derive(Parser)]
 #[command(
     name = "neosian",
     version = version::VERSION,
     about = "The memory and context core for LLM agents",
-    after_help = AFTER_HELP,
     disable_help_subcommand = true
 )]
 struct Cli {
+    /// Text without colour, as in a pipe.
+    #[arg(long, global = true, hide_short_help = true)]
+    plain: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -176,15 +172,23 @@ pub fn run<I>(args: I) -> ExitCode
 where
     I: IntoIterator<Item = OsString>,
 {
-    let args: Vec<OsString> = args.into_iter().collect();
+    let mut args: Vec<OsString> = args.into_iter().collect();
     let stdout = io::stdout();
     let stderr = io::stderr();
     let (mut out, mut err) = (Screen::of(&stdout), stderr.lock());
-    if args.len() == 1 {
-        return finish(
-            writeln!(out, "{}", Cli::command().render_help()).map(|()| 0),
-            &mut err,
-        );
+    match help::asked(&args) {
+        Some(Asked::Everyday) => {
+            let command = Cli::command();
+            let shown = command.get_subcommands().filter(|c| !c.is_hide_set());
+            let known: Vec<_> = shown.map(|c| c.get_name().to_owned()).collect();
+            return finish(help::everyday(&known, &mut out).map(|()| 0), &mut err);
+        }
+        Some(Asked::All) => {
+            let all = Cli::command().render_help();
+            return finish(writeln!(out, "{all}").map(|()| 0), &mut err);
+        }
+        Some(Asked::Of(command)) => args = command,
+        None => {}
     }
     let cli = match Cli::try_parse_from(&args) {
         Ok(cli) => cli,
@@ -198,6 +202,9 @@ where
             error.exit()
         }
     };
+    if cli.plain {
+        crate::look::plain();
+    }
     let verb = match &cli.command {
         Command::Status(_) => "status",
         _ => "",

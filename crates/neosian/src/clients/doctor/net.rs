@@ -74,13 +74,19 @@ pub(super) fn probe_http(url: &str, token: Option<&str>, host: &str) -> Check {
             let ms = started.elapsed().as_millis() as u64;
             let code = response.status().as_u16();
             let mut check = match code {
-                200 => Check::ok("endpoint", format!("{host} reachable ({ms} ms)")),
+                200 => Check::ok("endpoint", format!("{host} reachable ({ms} ms)")).shown(format!(
+                    "{host} answers in {}.{} seconds",
+                    ms / 1000,
+                    ms % 1000 / 100
+                )),
                 401 | 403 => Check::fail(
                     "endpoint",
                     format!("{host} rejected credential (HTTP {code})"),
                     format!("http_{code}"),
                     "run neosian login",
-                ),
+                )
+                .shown(format!("{host} does not accept this machine's sign-in"))
+                .run("neosian login"),
                 _ => Check::fail(
                     "endpoint",
                     format!("{host} returned HTTP {code}"),
@@ -107,7 +113,7 @@ pub(super) fn probe_http(url: &str, token: Option<&str>, host: &str) -> Check {
 
 pub(super) fn endpoint(home: &Path, selected: Option<&Resolved>, offline: bool) -> Check {
     if offline {
-        return Check::skip("endpoint", "skipped (--offline)");
+        return Check::skip("endpoint", "skipped (--offline)").shown("not tried (--offline)");
     }
     let Some((url, token, host)) = probe_target(home, selected) else {
         return Check::skip("endpoint", "local FileStore (no remote endpoint)");

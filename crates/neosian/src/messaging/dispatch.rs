@@ -75,6 +75,14 @@ pub fn dispatch(memory: &Memory, arguments: &Map<String, Value>) -> Outcome {
     outcome
 }
 
+/// The scope that `target` names: a mount's path, or a scope as it is.
+pub fn scope_of<'a>(memory: &'a Memory, target: &'a str) -> &'a str {
+    let mut mounts = memory.mounts.iter();
+    mounts
+        .find(|mount| target == mount.path || target == format!("/{}", mount.path))
+        .map_or(target, |mount| mount.scope.as_str())
+}
+
 fn perform(memory: &Memory, arguments: &Map<String, Value>, command: &str) -> Outcome {
     let mailbox = Mailbox::of_mounts(
         memory.store.as_ref(),
@@ -88,19 +96,14 @@ fn perform(memory: &Memory, arguments: &Map<String, Value>, command: &str) -> Ou
     let checked = doubt.is_none() && memory.store.profile().is_some();
     let mailbox = mailbox.with_actor(memory.actor.clone()).checked(checked);
     let scope = text(arguments, "scope");
-    let selected = scope.map(|scope| {
-        memory
-            .mounts
-            .iter()
-            .find(|mount| scope == mount.path || scope == format!("/{}", mount.path))
-            .map_or(scope, |mount| mount.scope.as_str())
-    });
+    let selected = scope.map(|scope| scope_of(memory, scope));
     let status = ListStatus::parse(text(arguments, "status").unwrap_or("unread"))
         .unwrap_or(ListStatus::Unread);
     let limit = integer(arguments, "limit").unwrap_or(50);
     if command == "list" {
         let limit = usize::try_from(limit).unwrap_or(0);
-        return match mailbox.listed(selected, status, limit, true, false) {
+        let matching = text(arguments, "match");
+        return match mailbox.listed(selected, status, limit, true, false, matching) {
             Ok(found) => {
                 let items: Vec<Value> = found
                     .receipts

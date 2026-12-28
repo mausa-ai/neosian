@@ -53,6 +53,9 @@ neosian memory search 'deploy' --scope user:demo --order path --updated-since 20
 neosian memory search 'blue' --scope user:demo --field metadata --metadata-key tags
 ```
 
+Without `--json`, the command line prints each document, when it last changed and the
+passages with your words. `--verbose` adds scores, versions, scopes and actors.
+
 The default fields are `path` and `content`; repeat `--field` to select
 `path`, `content` and/or `metadata`. MCP accepts a `fields` array. A query
 term matches where it occurs as a substring in the selected fields; terms may

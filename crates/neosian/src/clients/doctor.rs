@@ -3,6 +3,7 @@
 mod checks;
 mod net;
 mod off;
+mod page;
 #[cfg(test)]
 mod tests;
 
@@ -46,6 +47,12 @@ pub(crate) struct Check {
     pub code: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// The sentence for a person, where it differs from the summary; not in `--json`.
+    #[serde(skip)]
+    pub shown: Option<String>,
+    /// The commands that repair it or switch it on, alone on their lines.
+    #[serde(skip)]
+    pub run: Vec<String>,
 }
 
 impl Check {
@@ -57,6 +64,8 @@ impl Check {
             latency_ms: None,
             code: None,
             hint: None,
+            shown: None,
+            run: vec![],
         }
     }
 
@@ -73,6 +82,8 @@ impl Check {
             latency_ms: None,
             code: Some(code.into()),
             hint: Some(hint.into()),
+            shown: None,
+            run: vec![],
         }
     }
 
@@ -89,7 +100,25 @@ impl Check {
             latency_ms: None,
             code: Some(code.into()),
             hint: Some(hint.into()),
+            shown: None,
+            run: vec![],
         }
+    }
+
+    /// What a person reads instead of the summary.
+    pub(super) fn shown(mut self, text: impl Into<String>) -> Self {
+        self.shown = Some(text.into());
+        self
+    }
+
+    /// A command that a person can copy.
+    pub(super) fn run(mut self, command: impl Into<String>) -> Self {
+        self.run.push(command.into());
+        self
+    }
+
+    pub(super) fn said(&self) -> &str {
+        self.shown.as_deref().unwrap_or(&self.summary)
     }
 
     pub(super) fn skip(name: &'static str, summary: impl Into<String>) -> Self {
@@ -100,6 +129,8 @@ impl Check {
             latency_ms: None,
             code: None,
             hint: None,
+            shown: None,
+            run: vec![],
         }
     }
 }
@@ -118,7 +149,7 @@ pub(crate) fn collect(
     // An agent the person left out needs no attention; what is off names it.
     let left = super::selection::unticked(home);
     let mut wanted = rows.clone();
-    wanted.retain(|row| !off::declined(&left, row));
+    wanted.retain(|row| !super::selection::declined(&left, row));
     let mut checks = vec![
         checks::binary(context),
         checks::login(home),
@@ -162,17 +193,6 @@ pub(crate) fn render_bundle(
     writeln!(out, "--- end bundle ---")
 }
 
-fn render_text(checks: &[Check], out: &mut impl Write) -> io::Result<()> {
-    writeln!(out, "neosian doctor (v{})", version::VERSION)?;
-    for c in checks {
-        writeln!(out, "  [{:<4}] {:<10} {}", c.status, c.name, c.summary)?;
-        if let Some(hint) = &c.hint {
-            writeln!(out, "         hint: {hint}")?;
-        }
-    }
-    Ok(())
-}
-
 pub fn run(args: &Doctor, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
     let mut context = Context::new()?;
     if let Err(message) = context.locations(&args.at) {
@@ -199,7 +219,7 @@ pub fn run(args: &Doctor, out: &mut impl Write, err: &mut impl Write) -> io::Res
     } else if args.bundle {
         render_bundle(&checks, shape_kind, args.offline, out)?;
     } else {
-        render_text(&checks, out)?;
+        page::render(&checks, out)?;
     }
     Ok(u8::from(!ok))
 }

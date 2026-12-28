@@ -85,7 +85,10 @@ def test_cli_ranks_by_default_and_keeps_explicit_orders(binary: Binary) -> None:
     assert page["order"] == "relevance" and page["next_cursor"] is None
     assert [(h["path"], h["score"]) for h in page["hits"]] == SCORES
     assert page["hits"][0]["reference"] == "/memories/notes/review"
-    human = binary.run("memory", "search", "deploy REVIEW", "--scope", "user:demo")
+    command = ("memory", "search", "deploy REVIEW", "--scope", "user:demo")
+    first = binary.run(*command).stdout.splitlines()[0]
+    assert first.startswith("3 documents") and first.endswith("best first")
+    human = binary.run(*command, "--verbose")
     assert human.stdout.splitlines()[0] == "order: relevance"
     assert "score=1348537" in human.stdout.splitlines()[1]
     path = search(binary, "deploy", "--scope", "user:demo", "--order", "path")

@@ -207,7 +207,7 @@ fn finish_notes(ui: &mut View<impl Write>, notes: &[u8]) -> io::Result<()> {
     ui.nested().write_all(notes)
 }
 
-fn outcome_lines(
+pub fn outcome_lines(
     outcome: &Outcome,
     ui: &mut View<impl Write>,
     next: &mut Vec<String>,

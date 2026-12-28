@@ -1,5 +1,6 @@
-//! Standalone `setup`'s report of a run: JSON, or the full text with each
-//! client's paths, commands and notes (login shows it under `--verbose`).
+//! Standalone `setup`'s report of a run: JSON, the short page (`setup_page`), or with
+//! `--verbose` the full text with each client's paths, commands and notes (login shows
+//! it under its own `--verbose`).
 
 use super::{
     context::CLIENTS,
@@ -65,6 +66,7 @@ fn line(kind: &str, envelope: &Value, write: bool) -> String {
 pub fn report(
     ran: Ran,
     json_output: bool,
+    verbose: bool,
     url: bool,
     out: &mut impl Write,
     err: &mut impl Write,
@@ -104,8 +106,10 @@ pub fn report(
             json!({"written": outcome.write, "level": outcome.level, "clients": outcome.rows,
                 "searched": outcome.searched, "installation":outcome.installation,"storage":outcome.storage})
         )?;
-    } else {
+    } else if verbose {
         full(&outcome, out, err)?;
+    } else {
+        super::setup_page::render(&outcome, out)?;
     }
     if url {
         writeln!(

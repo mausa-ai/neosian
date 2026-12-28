@@ -68,7 +68,7 @@ def test_the_two_server_checks_count_a_commented_jsonc(host: Machine) -> None:
     status = json.loads(host.run("status", "--json").stdout)
     [row] = [c for c in status["clients"] if c["client"] == "opencode"]
     assert row["two_servers"][0]["old"] == f"{path} /mcp/{FORMER}"
-    assert "on neosian and neosian-memory at once" in host.run("status").stdout
+    assert "neosian is connected twice, under two names" in host.run("status").stdout
     assert host.run("setup", "--check").returncode == 1
 
 

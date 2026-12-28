@@ -3030,13 +3030,40 @@
     "decision": "#485"
   },
   {
+    "case": "messages args 0 text",
+    "at": [
+      "output",
+      1
+    ],
+    "literal": "  ok  Note <NAME> is saved\n  About  in this project\n",
+    "decision": "#486"
+  },
+  {
+    "case": "messages args 1 text",
+    "at": [
+      "output",
+      1
+    ],
+    "literal": "  ok  Reminder <NAME> is saved\n  Due    <WHEN>\n  About  in this project\n",
+    "decision": "#486"
+  },
+  {
     "case": "messages args 11 text",
     "at": [
       "output",
       1
     ],
-    "literal": "{\"items\": [{\"version\": 1, \"format\": 1, \"id\": \"<ID>\", \"scope\": \"user:reference/proj:demo\", \"conversation\": null, \"turn\": null, \"source\": null, \"about\": null, \"about_turn\": null, \"actor\": \"cli:local\", \"body\": \"Check upstream issue #123\", \"created_at\": \"<TS>\", \"due_at\": \"<TS>\", \"delivery\": \"next_activity\", \"actionable\": false, \"occurrence\": 1, \"status\": \"open\", \"read_by\": null, \"read_at\": null, \"owner\": null, \"claim_token\": null, \"claim_until\": null, \"outcome\": null, \"wake_owner\": null, \"wake_token\": null, \"wake_until\": null, \"wake_accepted\": false}], \"total\": 1}\n",
-    "decision": "#485"
+    "literal": "Notes\n  <WHEN>  Check upstream issue #123\n                   from the command line, in this project  <NAME>\n\nRead one: neosian messages view <NAME>\nFinished ones: neosian messages list --status closed\n",
+    "decision": "#486"
+  },
+  {
+    "case": "messages args 12 text",
+    "at": [
+      "output",
+      1
+    ],
+    "literal": "Nothing is finished yet.\n",
+    "decision": "#486"
   },
   {
     "case": "messages args 11 json",
@@ -3047,15 +3074,6 @@
       "data"
     ],
     "literal": "{\"items\": [{\"version\": 1, \"format\": 1, \"id\": \"<ID>\", \"scope\": \"user:reference/proj:demo\", \"conversation\": null, \"turn\": null, \"source\": null, \"about\": null, \"about_turn\": null, \"actor\": \"cli:local\", \"body\": \"Check upstream issue #123\", \"created_at\": \"<TS>\", \"due_at\": \"<TS>\", \"delivery\": \"next_activity\", \"actionable\": false, \"occurrence\": 1, \"status\": \"open\", \"read_by\": null, \"read_at\": null, \"owner\": null, \"claim_token\": null, \"claim_until\": null, \"outcome\": null, \"wake_owner\": null, \"wake_token\": null, \"wake_until\": null, \"wake_accepted\": false}], \"total\": 1}",
-    "decision": "#485"
-  },
-  {
-    "case": "messages args 12 text",
-    "at": [
-      "output",
-      1
-    ],
-    "literal": "{\"items\": [], \"total\": 0}\n",
     "decision": "#485"
   },
   {

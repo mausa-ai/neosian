@@ -535,9 +535,11 @@ def test_workspace_creation_preserves_manual_bindings(binary: Binary) -> None:
         assert headless(binary, host).returncode == 0
         assert not (binary.home / "profiles/created.toml").exists()
         assert (
-            json.loads(binary.run("profile", "show", "--project", str(project)).stdout)[
-                "profile"
-            ]
+            json.loads(
+                binary.run(
+                    "profile", "show", "--json", "--project", str(project)
+                ).stdout
+            )["profile"]
             == "mine"
         )
 
@@ -604,7 +606,9 @@ def test_redo_finishes_credential_and_assignments(binary: Binary) -> None:
             ]["backend"]
             == "file"
         )
-        assert json.loads(binary.run("profile", "show", "manual").stdout)["ready"]
+        assert json.loads(binary.run("profile", "show", "manual", "--json").stdout)[
+            "ready"
+        ]
         assert json.loads(binary.run("status", "--json").stdout)["login"]["connected"]
         assert run(binary, "memory", "view", "/project", env=TRUST).returncode == 0
 

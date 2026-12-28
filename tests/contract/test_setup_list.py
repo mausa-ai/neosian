@@ -56,7 +56,7 @@ def test_arrows_and_space_choose_what_is_connected_and_it_is_remembered(
     # The next list starts from there, and Enter by itself keeps it.
     code, shown = pick(agents, ENTER)
     assert code == 0, shown
-    boxes = re.findall(r"\d\. \[([ x])\] (\w+)", shown)[: len(NAMES)]
+    boxes = re.findall(r"\[([ x])\] (\w+)", shown)[: len(NAMES)]
     assert boxes == [("x", "OpenCode"), (" ", "Cursor"), ("x", "Pi")]
     assert not (agents.directory / ".cursor/mcp.json").exists()
     # Naming it connects it, and it is ticked from then on.

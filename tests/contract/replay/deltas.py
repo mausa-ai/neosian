@@ -14,7 +14,8 @@ and schema are listed. #471: Muse Code refuses hook output that starts with
 for word. #472: `messages` asks for a body that makes sense alone, and says
 who is told of a due reminder. #473: it also says whom a reminder is for and how
 it repeats, with five new fields. #485: a list of messages says in `total` how many
-there are, and the text of `limit` says so. The replay comparison first compares each listed
+there are, and the text of `limit` says so. #486: without `--json`, `messages`
+answers in text for a person. The replay comparison first compares each listed
 value with its literal as written, then replaces exactly these values and
 nothing else, so any other difference fails it. `test_deltas.py` allows an
 entry only on the cases and paths it names.
@@ -29,7 +30,7 @@ from typing import Any
 
 HERE = Path(__file__).parent
 DELTAS: list[dict[str, Any]] = json.loads((HERE / "deltas.json").read_text())
-DECISIONS = frozenset({"#448", "#471", "#485"})
+DECISIONS = frozenset({"#448", "#471", "#485", "#486"})
 
 
 def located(value: Any, path: list[Any]) -> tuple[Any, Any]:

@@ -483,6 +483,20 @@ def _cursors_decoded(value: Any) -> Any:
     return shaped
 
 
+# On a page for a person, a date is said from today and a message by its short name.
+_MOMENT = re.compile(
+    r"\b(?:(?:today|yesterday|tomorrow)|(?:[A-Z][a-z]{2} )?\d{1,2} [A-Z][a-z]{2}(?: \d{4})?)"
+    r"(?:,? \d{2}:\d{2})?(?: {2,})?"
+)
+_NAME = re.compile(r"\b[0-9a-f]{8}\.\d+\b")
+
+
+def message_answer(stdout: str) -> str:
+    """The page of `neosian messages`, without what changes from day to day."""
+    moment = _MOMENT.sub(lambda m: "<WHEN>" + "  " * m[0].endswith("  "), stdout)
+    return _NAME.sub("<NAME>", moment)
+
+
 def shape_of_output(
     case: Case, outcome: Outcome, space: Workspace, *, keep: frozenset[str]
 ) -> Any:
@@ -516,7 +530,14 @@ def shape_of_output(
                 assert report["upgrade"] == upgrades[report["shape"]]
                 report["shape"] = "<INSTALLATION>"
                 report["upgrade"] = "<UPGRADE>"
+        for answer in parsed:
+            # #486: the data of a message is an object, not a text that holds one.
+            # It is written out as before, so that every byte still compares.
+            if case.verb == "messages" and isinstance(answer.get("data"), dict):
+                answer["data"] = json.dumps(answer["data"])
         return (outcome.code, parsed, stderr)
+    if case.verb == "messages":
+        stdout = message_answer(stdout)
     return (outcome.code, stdout, stderr)
 
 

@@ -1,4 +1,5 @@
-//! Text rendering for `neosian status` (compact by default, detailed with `--verbose`).
+//! `neosian status --verbose`: every file, ID, level and registration (`status_page`
+//! has the short answer).
 
 use crate::version;
 use serde_json::Value;
@@ -20,11 +21,7 @@ fn format_scopes(status: &Value) -> String {
         .unwrap_or_else(|| string(status, "scopes_error").into())
 }
 
-fn short_conversation(id: &str) -> String {
-    crate::record::held::short_handle(id).map_or_else(|| id.to_string(), str::to_string)
-}
-
-fn client_cells(client: &Value, verbose: bool) -> Vec<String> {
+fn client_cells(client: &Value) -> Vec<String> {
     let flag = |k: &str, on: &str, off: &str| if client[k] == true { on } else { off }.to_string();
     let mut cells = vec![
         flag("mcp_registered", "mcp ok", "mcp -"),
@@ -48,18 +45,7 @@ fn client_cells(client: &Value, verbose: bool) -> Vec<String> {
             string(client, "mcp_shadowed_by")
         ));
     }
-    if !verbose {
-        let storage = match &client["registrations"]["hooks"]["storage"] {
-            v if !v.is_null() => v,
-            _ => &client["registrations"]["mcp"]["storage"],
-        };
-        if let Some(capture) = storage["capture"].as_str() {
-            cells.push(format!("capture {capture}"));
-        }
-        if storage["ready"] == false {
-            cells.push("storage not ready".into());
-        }
-    } else if let Some(delivery) = client["message_delivery"]
+    if let Some(delivery) = client["message_delivery"]
         .as_array()
         .filter(|d| !d.is_empty())
     {
@@ -71,7 +57,7 @@ fn client_cells(client: &Value, verbose: bool) -> Vec<String> {
         cells.push(format!("messages {joined}"));
     }
     match client["interpreter_resolves"].as_bool() {
-        Some(true) if verbose => cells.push(format!("{} ok", string(client, "executable_kind"))),
+        Some(true) => cells.push(format!("{} ok", string(client, "executable_kind"))),
         Some(false) => cells.push(format!(
             "{} missing: {}",
             string(client, "executable_kind"),
@@ -82,44 +68,24 @@ fn client_cells(client: &Value, verbose: bool) -> Vec<String> {
     cells
 }
 
-fn render_login(login: &Value, verbose: bool, out: &mut impl Write) -> io::Result<()> {
-    let state = if login["connected"] == true {
-        "connected"
-    } else {
-        "disconnected"
-    };
-    if verbose {
-        writeln!(
-            out,
-            "login     {}  {}  {}  credential from {}  connected {}",
-            string(login, "name"),
-            string(&login["account"], "email"),
-            string(login, "state_url"),
-            string(login, "credential_source"),
-            login["connected"]
-        )?;
-        if let Some(name) = login["device"]["name"].as_str() {
-            writeln!(out, "device    {name}  {}", string(&login["device"], "id"))?;
-        }
-        writeln!(out, "refreshed {}", string(login, "refreshed_at"))?;
-        if let Some(expiry) = login["expires_at"].as_str() {
-            writeln!(out, "expires   {expiry}")?;
-        } else if login["token_name"].is_string() {
-            writeln!(out, "expires   never")?;
-        }
-    } else {
-        writeln!(
-            out,
-            "login     {}  {}  ({state})",
-            string(login, "name"),
-            string(&login["account"], "email")
-        )?;
-        if let Some(name) = login["device"]["name"]
-            .as_str()
-            .or(login["token_name"].as_str())
-        {
-            writeln!(out, "machine   {name}")?;
-        }
+fn render_login(login: &Value, out: &mut impl Write) -> io::Result<()> {
+    writeln!(
+        out,
+        "login     {}  {}  {}  credential from {}  connected {}",
+        string(login, "name"),
+        string(&login["account"], "email"),
+        string(login, "state_url"),
+        string(login, "credential_source"),
+        login["connected"]
+    )?;
+    if let Some(name) = login["device"]["name"].as_str() {
+        writeln!(out, "device    {name}  {}", string(&login["device"], "id"))?;
+    }
+    writeln!(out, "refreshed {}", string(login, "refreshed_at"))?;
+    if let Some(expiry) = login["expires_at"].as_str() {
+        writeln!(out, "expires   {expiry}")?;
+    } else if login["token_name"].is_string() {
+        writeln!(out, "expires   never")?;
     }
     if login["expires_soon"] == true {
         writeln!(
@@ -130,34 +96,17 @@ fn render_login(login: &Value, verbose: bool, out: &mut impl Write) -> io::Resul
     Ok(())
 }
 
-fn render_header(status: &Value, verbose: bool, out: &mut impl Write) -> io::Result<()> {
-    let running = status["installation"]["running"].as_str().unwrap_or("-");
-    if verbose {
-        writeln!(
-            out,
-            "neosian {}  {}  upgrade: {}",
-            version::VERSION,
-            string(status, "shape"),
-            string(status, "upgrade")
-        )?;
-        super::setup_check::render_installation(&status["installation"], out)?;
-    } else {
-        writeln!(
-            out,
-            "neosian {}  {}  running {running}",
-            version::VERSION,
-            string(status, "shape")
-        )?;
-        for warning in status["installation"]["warnings"]
-            .as_array()
-            .into_iter()
-            .flatten()
-        {
-            writeln!(out, "note      {}", warning.as_str().unwrap_or(""))?;
-        }
-    }
+fn render_header(status: &Value, out: &mut impl Write) -> io::Result<()> {
+    writeln!(
+        out,
+        "neosian {}  {}  upgrade: {}",
+        version::VERSION,
+        string(status, "shape"),
+        string(status, "upgrade")
+    )?;
+    super::setup_check::render_installation(&status["installation"], out)?;
     if let Some(login) = status.get("login") {
-        render_login(login, verbose, out)?;
+        render_login(login, out)?;
     }
     if let Some(profile) = status.get("profile") {
         let ready = if profile["ready"] == true {
@@ -182,81 +131,50 @@ fn render_header(status: &Value, verbose: bool, out: &mut impl Write) -> io::Res
             "missing"
         }
     };
-    if verbose || (status.get("login").is_none() && status.get("profile").is_none()) {
-        writeln!(
-            out,
-            "home      {}  ({})",
-            string(status, "home"),
-            exists("home_exists")
-        )?;
-    }
-    if verbose || status["config_error"].is_string() {
-        writeln!(
-            out,
-            "config    {}  ({})",
-            string(status, "config_path"),
-            status["config_error"]
-                .as_str()
-                .unwrap_or(exists("config_exists"))
-        )?;
-    }
+    writeln!(
+        out,
+        "home      {}  ({})",
+        string(status, "home"),
+        exists("home_exists")
+    )?;
+    writeln!(
+        out,
+        "config    {}  ({})",
+        string(status, "config_path"),
+        status["config_error"]
+            .as_str()
+            .unwrap_or(exists("config_exists"))
+    )?;
     writeln!(out, "scopes    {}", format_scopes(status))
 }
 
-fn render_clients(status: &Value, verbose: bool, out: &mut impl Write) -> io::Result<()> {
+fn render_clients(status: &Value, out: &mut impl Write) -> io::Result<()> {
     writeln!(out, "clients")?;
     let clients = status["clients"].as_array().map_or(&[][..], Vec::as_slice);
-    let mut installed = 0usize;
-    let mut omitted = 0usize;
     for client in clients {
         let name = string(client, "client");
         if client["installed"] != true {
-            if verbose {
-                writeln!(
-                    out,
-                    "  {name:<12}not installed; searched {}",
-                    string(client, "searched_directory")
-                )?;
-            } else {
-                omitted += 1;
-            }
+            writeln!(
+                out,
+                "  {name:<12}not installed; searched {}",
+                string(client, "searched_directory")
+            )?;
             continue;
         }
-        installed += 1;
-        let cells = client_cells(client, verbose);
+        let cells = client_cells(client);
         writeln!(out, "  {name:<12}{}", cells.join("  "))?;
         for line in client["two_servers_text"].as_array().into_iter().flatten() {
             writeln!(out, "  {:<12}{}", "", line.as_str().unwrap_or(""))?;
         }
-        if verbose {
-            super::setup_check::render_registrations(client, out)?;
-        }
-    }
-    if !verbose {
-        if installed == 0 {
-            writeln!(
-                out,
-                "  none detected (run neosian setup --write, or pass --verbose for searched paths)"
-            )?;
-        } else if omitted > 0 {
-            writeln!(
-                out,
-                "  ({omitted} other clients not installed; pass --verbose for full details)"
-            )?;
-        }
+        super::setup_check::render_registrations(client, out)?;
     }
     Ok(())
 }
 
-fn render_session(status: &Value, verbose: bool, out: &mut impl Write) -> io::Result<()> {
+fn render_session(status: &Value, out: &mut impl Write) -> io::Result<()> {
     let s = &status["last_session"];
     let has_profile = status.get("profile").is_some();
     if s.is_object() {
-        let conv = if verbose || !has_profile {
-            string(s, "conversation").to_string()
-        } else {
-            short_conversation(string(s, "conversation"))
-        };
         let suffix = if has_profile {
             String::new()
         } else {
@@ -266,7 +184,7 @@ fn render_session(status: &Value, verbose: bool, out: &mut impl Write) -> io::Re
             out,
             "session   {} {}  {}{suffix}",
             string(s, "agent"),
-            conv,
+            string(s, "conversation"),
             string(s, "updated_at")
         );
     }
@@ -278,10 +196,10 @@ fn render_session(status: &Value, verbose: bool, out: &mut impl Write) -> io::Re
     writeln!(out, "session   {msg}")
 }
 
-pub fn render(status: &Value, verbose: bool, out: &mut impl Write) -> io::Result<()> {
-    render_header(status, verbose, out)?;
-    render_clients(status, verbose, out)?;
-    render_session(status, verbose, out)?;
+pub fn render(status: &Value, out: &mut impl Write) -> io::Result<()> {
+    render_header(status, out)?;
+    render_clients(status, out)?;
+    render_session(status, out)?;
     super::recording::render(status, out)?;
     for note in status["double_fire"]
         .as_array()

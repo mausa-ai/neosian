@@ -208,59 +208,96 @@ fn kept(pending: &Value, held: &Value, limit_bytes: &Value) -> Option<String> {
     Some(format!("kept on this machine: {}", parts.join("; ")))
 }
 
-/// The recording lines of `status`'s text, from its `recording` object.
-pub fn render(status: &Value, out: &mut impl Write) -> io::Result<()> {
-    let Some(recording) = status.get("recording") else {
-        return Ok(());
-    };
-    let places = recording["destinations"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
+/// One thing to say about the recording: of a destination, by its host, or of all.
+pub struct Line {
+    pub host: Option<String>,
+    /// The destination's `state`; `dropped` and `loose` have no destination.
+    pub state: String,
+    pub text: String,
+    pub below: Vec<String>,
+}
+
+/// What `status` says, from its `recording` object.
+pub fn lines(recording: &Value) -> Vec<Line> {
+    let places = recording["destinations"].as_array();
+    let places = places.map_or(&[][..], Vec::as_slice);
     let mut hosts: BTreeMap<String, usize> = BTreeMap::new();
-    for place in &places {
+    for place in places {
         *hosts.entry(text(&place["host"])).or_default() += 1;
     }
-    for place in &places {
+    let mut said = Vec::new();
+    for place in places {
         let host = text(&place["host"]);
-        let shown = match (hosts[&host], place["detail"].as_str()) {
+        let host = match (hosts[&host], place["detail"].as_str()) {
             (2.., Some(detail)) => format!("{host} ({})", text(&json!(detail))),
             _ => host,
         };
-        writeln!(out, "recording  {shown}  {}", phrase(place))?;
-        if let Some(kept) = kept(&place["pending"], &place["held"], &recording["limit_bytes"]) {
-            writeln!(out, "{INDENT}{kept}")?;
-        }
+        let mut below = Vec::new();
+        below.extend(kept(
+            &place["pending"],
+            &place["held"],
+            &recording["limit_bytes"],
+        ));
         if place["served"] == false && place["state"] != "unserved" {
-            writeln!(
-                out,
-                "{INDENT}not served by this environment: a hook whose environment records there sends its turns"
-            )?;
+            below.push("not served by this environment: a hook whose environment records there sends its turns".into());
         }
+        said.push(Line {
+            host: Some(host),
+            state: text(&place["state"]),
+            text: phrase(place),
+            below,
+        });
     }
     let loose = &recording["unattributed"];
     if let Some(kept) = kept(&loose["pending"], &loose["held"], &Value::Null) {
-        writeln!(out, "recording  {kept}, with no destination")?;
+        said.push(Line {
+            host: None,
+            state: "loose".into(),
+            text: format!("{kept}, with no destination"),
+            below: vec![],
+        });
     }
+    said.extend(dropped(recording));
+    said
+}
+
+/// Turns deleted here to stay within the limit.
+fn dropped(recording: &Value) -> Option<Line> {
     let dropped = &recording["dropped"];
-    if dropped.is_object() {
-        let (deleted, bytes) = turns(dropped);
-        let noun = if deleted == 1 { "turn" } else { "turns" };
-        let day = |key: &str| when(&dropped[key]).chars().take(10).collect::<String>();
-        let (first, last) = (day("first"), day("last"));
-        let days = match first == last {
-            true => first,
-            false => format!("{first} to {last}"),
-        };
-        let within = match recording["limit_bytes"].as_u64() {
-            Some(bytes) => format!(" of {}", limit(bytes)),
-            None => String::new(),
-        };
-        writeln!(
-            out,
-            "recording  deleted to stay within the limit{within}: {deleted} {noun}, {} ({days})",
+    if !dropped.is_object() {
+        return None;
+    }
+    let (deleted, bytes) = turns(dropped);
+    let noun = if deleted == 1 { "turn" } else { "turns" };
+    let day = |key: &str| when(&dropped[key]).chars().take(10).collect::<String>();
+    let (first, last) = (day("first"), day("last"));
+    let days = match first == last {
+        true => first,
+        false => format!("{first} to {last}"),
+    };
+    let within = match recording["limit_bytes"].as_u64() {
+        Some(bytes) => format!(" of {}", limit(bytes)),
+        None => String::new(),
+    };
+    Some(Line {
+        host: None,
+        state: "dropped".into(),
+        text: format!(
+            "deleted to stay within the limit{within}: {deleted} {noun}, {} ({days})",
             size(bytes)
-        )?;
+        ),
+        below: vec![],
+    })
+}
+
+/// The recording lines of `status --verbose`.
+pub fn render(status: &Value, out: &mut impl Write) -> io::Result<()> {
+    for line in status.get("recording").map(lines).into_iter().flatten() {
+        let host = line.host.map_or(String::new(), |host| format!("{host}  "));
+        writeln!(out, "recording  {host}{}", line.text)?;
+        for more in line.below {
+            writeln!(out, "{INDENT}{more}")?;
+        }
     }
     Ok(())
 }

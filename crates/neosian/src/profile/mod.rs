@@ -5,6 +5,7 @@ pub mod context;
 pub(crate) mod files;
 pub mod filter;
 pub mod model;
+mod page;
 pub mod resolve;
 mod routing;
 pub(crate) mod validate;

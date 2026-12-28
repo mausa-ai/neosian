@@ -158,7 +158,7 @@ def test_auto_policy_at_status_refreshes_before_status_runs(binary: Binary) -> N
     )
     assert notes.index("Refreshing") < notes.index("OpenCode: updated")
     assert "refreshes the user-level registrations" not in status
-    assert "opencode" in status and "update    mode auto" in status
+    assert "Agents" in status and "OpenCode" in status
     assert "__NEOSIAN_RECORD_ARGV__" not in plugin.read_text()
     assert "an earlier neosian adapter" not in plugin.read_text()
     check = host.run("setup", "--check", "--client=opencode", "--client=pi")
@@ -219,7 +219,7 @@ def test_status_still_runs_after_a_refresh_that_did_not_finish(
         host.project,
     )
     assert code == 0, status + notes
-    assert "update    mode auto" in status
+    assert "Claude Code" in status and "status --verbose" in status
     log = (host.root / "installed-release.log").read_text()
     assert log == "setup --refresh\nstatus\n"
     if outcome == "failed":

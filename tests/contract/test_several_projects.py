@@ -155,7 +155,9 @@ READS = (
 def test_a_few_are_asked_at_the_same_time(
     binary: Binary, way: Far, command: tuple[str, ...]
 ) -> None:
-    answer = ask(binary, *command)
+    # A person's list of messages has the newest first; the answer itself does not.
+    plain = ("--json",) if command[0] == "messages" else ()
+    answer = ask(binary, *command, *plain)
     assert answer.returncode == 0, answer.stderr
     # neosian cloud takes four from an account; one stays for its other sessions.
     assert way.most == 3

@@ -156,9 +156,9 @@ def test_stdio_start_refreshes_clients_without_session_start(binary: Binary) -> 
             '"1"',
         ]
         assert (
-            json.loads(run(binary, "profile", "show", "personal", env=ENV).stdout)[
-                "definition"
-            ]["name"]
+            json.loads(
+                run(binary, "profile", "show", "personal", "--json", env=ENV).stdout
+            )["definition"]["name"]
             == host.label
         )
 

@@ -33,6 +33,15 @@ pub fn endpoint(origin: &str, url: &str, allow_query: bool) -> Result<()> {
     Ok(())
 }
 
+/// A page of the web app beside the host's document: the same origin, that path.
+pub fn page(host: &str, path: &str) -> String {
+    let start = host.find("://").map_or(0, |at| at + 3);
+    let end = host[start..]
+        .find(['/', '?'])
+        .map_or(host.len(), |at| start + at);
+    format!("{}{path}", &host[..end])
+}
+
 pub fn agent(seconds: u64) -> Result<ureq::Agent> {
     Ok(ureq::Agent::config_builder()
         .http_status_as_error(false)

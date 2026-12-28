@@ -142,7 +142,7 @@ def test_the_chooser_lists_initialized_client_directories(binary: Binary) -> Non
     assert process.wait(timeout=60) == 0
     os.close(primary)
     shown = b"".join(chunks).decode().replace("\r\n", "\n")
-    assert "1. [x] Antigravity CLI\n    2. [x] Mistral Vibe\n" in shown
+    assert "[x] Antigravity CLI   not connected yet\n    [x] Mistral Vibe " in shown
     assert machine.entry("agy") and machine.entry("vibe")
 
 

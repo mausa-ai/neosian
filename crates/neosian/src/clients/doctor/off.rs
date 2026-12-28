@@ -22,6 +22,8 @@ fn off(
         latency_ms: None,
         code: Some(code.into()),
         hint: Some(hint.into()),
+        shown: None,
+        run: vec![],
     }
 }
 
@@ -30,42 +32,61 @@ pub(super) fn checks(rows: &[Value], home: &Path, offline: bool) -> Vec<Check> {
     // An account with messages only has no reminders of its own.
     if !machine::messages_only(home) {
         if glance::muted(home) {
-            found.push(off(
-                "reminders",
-                "due reminders are not shown to sessions",
-                "reminders_muted",
-                "neosian messages unmute shows them again",
-            ));
+            found.push(
+                off(
+                    "reminders",
+                    "due reminders are not shown to sessions",
+                    "reminders_muted",
+                    "neosian messages unmute shows them again",
+                )
+                .shown("Due reminders are not shown in sessions")
+                .run("neosian messages unmute"),
+            );
         }
         if waking::refused(home) {
-            found.push(off(
-                "waking",
-                "reminders start no turn, on all your machines",
-                "waking_refused",
-                "the switch is on the reminders page in the web app",
-            ));
+            found.push(
+                off(
+                    "waking",
+                    "reminders start no turn, on all your machines",
+                    "waking_refused",
+                    "the switch is on the reminders page in the web app",
+                )
+                .shown("Reminders do not start a turn, on all your machines"),
+            );
         } else if waking::Switch::of(home) == waking::Switch::Off {
-            found.push(off(
-                "waking",
-                "reminders are shown, but start no turn by themselves",
-                "waking_off",
-                "neosian messages wake-on allows it on this machine",
-            ));
+            found.push(
+                off(
+                    "waking",
+                    "reminders are shown, but start no turn by themselves",
+                    "waking_off",
+                    "neosian messages wake-on allows it on this machine",
+                )
+                .shown("Reminders do not start a turn by themselves")
+                .run("neosian messages wake-on"),
+            );
         }
     }
     let left = selection::unticked(home);
-    found.extend(rows.iter().filter(|row| declined(&left, row)).map(agent));
+    found.extend(
+        rows.iter()
+            .filter(|row| selection::declined(&left, row))
+            .map(agent),
+    );
     found.extend(rows.iter().filter_map(recording));
     if machine::offered(home) {
         if offline || machine::allowed(home) {
             found.extend(rows.iter().filter_map(notices));
         } else {
-            found.push(off(
-                "messages",
-                "this machine cannot read your chats",
-                "chats_not_allowed",
-                "neosian chat connect asks you to allow it",
-            ));
+            found.push(
+                off(
+                    "messages",
+                    "this machine cannot read your chats",
+                    "chats_not_allowed",
+                    "neosian chat connect asks you to allow it",
+                )
+                .shown("This computer cannot read your chats")
+                .run("neosian chat connect"),
+            );
         }
     }
     if crate::update::mode(home) == "off" {
@@ -74,14 +95,11 @@ pub(super) fn checks(rows: &[Value], home: &Path, offline: bool) -> Vec<Check> {
             "neosian does not look for a newer version by itself",
             "updates_off",
             "neosian update looks once; neosian update --mode notify tells you in neosian status",
-        ));
+        )
+        .shown("neosian does not look for new versions")
+        .run("neosian update --mode notify"));
     }
     found
-}
-
-/// An agent that was left unticked in setup, and that nothing has connected since.
-pub(super) fn declined(left: &[String], row: &Value) -> bool {
-    row["mcp_registered"] != true && left.iter().any(|client| row["client"] == client.as_str())
 }
 
 fn agent(row: &Value) -> Check {
@@ -92,6 +110,8 @@ fn agent(row: &Value) -> Check {
         "agent_unticked",
         format!("neosian setup --client {client} --write connects it"),
     )
+    .shown(format!("{} was left out in setup", label(row)))
+    .run(format!("neosian setup --client {client} --write"))
 }
 
 fn label(row: &Value) -> &str {
@@ -111,6 +131,7 @@ fn recording(row: &Value) -> Option<Check> {
             "capture_off",
             "neosian docs profiles, under History and capture, says how to turn it on",
         )
+        .shown(format!("{} records no conversations", label(row)))
     })
 }
 
@@ -129,5 +150,6 @@ fn notices(row: &Value) -> Option<Check> {
             "notices_off",
             format!("neosian setup --client {client} --chat on --write turns it on"),
         )
+        .run(format!("neosian setup --client {client} --chat on --write"))
     })
 }

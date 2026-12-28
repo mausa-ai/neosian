@@ -1,4 +1,4 @@
-"""The delta list stays small, reviewed and exact (owner ruling on #448; #471, #473, #485).
+"""The delta list stays small, reviewed and exact (owner ruling on #448; #471, #473, #485, #486).
 
 Each entry names a frozen case and a path that `APPROVED` names, a literal
 that differs from the frozen value there, and its decision. A tool entry
@@ -36,10 +36,10 @@ APPROVED: dict[tuple[str, tuple[Any, ...]], str | None] = {
     ("mcp recalls", ("output", 1, 13, *_TEXT)): None,
     ("mcp mailbox", ("output", 1, 5, *_TEXT)): None,
     ("messages list json", ("output", 1, 0, "data")): None,
-    ("messages args 11 text", ("output", 1)): None,
     ("messages args 11 json", ("output", 1, 0, "data")): None,
-    ("messages args 12 text", ("output", 1)): None,
     ("messages args 12 json", ("output", 1, 0, "data")): None,
+    # What `messages` tells a person.
+    **{(f"messages args {n} text", ("output", 1)): None for n in (0, 1, 11, 12)},
     **{
         (case, (*at, *_TOOLS, index)): tool
         for case, at in (

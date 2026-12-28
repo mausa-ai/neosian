@@ -252,7 +252,7 @@ def test_status_reports_separate_registration_choices(binary: Binary) -> None:
     for registration in client["registrations"].values():
         assert registration["executable"]["matches_selected"] is True
         assert registration["storage"]["kind"] == "files"
-    text = binary.run("status", *options[2:4])
+    text = binary.run("status", *options[2:4], "--verbose")
     assert text.returncode == 0
     assert "running" in text.stdout and "capture enabled" in text.stdout
 

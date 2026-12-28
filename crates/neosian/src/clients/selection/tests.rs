@@ -1,15 +1,28 @@
 use super::*;
 
+fn offered() -> Vec<Row> {
+    let row = |label, state: &str, wrong| Row {
+        label,
+        state: state.into(),
+        wrong,
+    };
+    vec![
+        row("Claude Code", "connected", false),
+        row("Codex", "recording is not connected", true),
+        row("Cursor", "not connected yet", false),
+    ]
+}
+
 /// The list after these keys, and how it was drawn last.
 fn after(ticked: &[bool], pressed: &[Key]) -> (Option<Vec<usize>>, Vec<String>) {
     let list = List {
-        labels: &["Claude Code", "Codex", "Cursor"],
+        offered: &offered(),
         ticked: ticked.to_vec(),
         at: 0,
     };
     let (mut pressed, mut last) = (pressed.iter().cloned(), Vec::new());
     let read = || pressed.next().ok_or(io::ErrorKind::UnexpectedEof.into());
-    let answer = keys(list, read, |rows| {
+    let answer = keys(list, Style::PLAIN, read, |rows| {
         last = rows.to_vec();
         Ok(())
     });
@@ -22,9 +35,9 @@ fn arrows_and_space_tick_the_line_they_stand_on() {
     let (picked, shown) = after(&all, &[Key::ArrowDown, Key::Char(' '), Key::Enter]);
     assert_eq!(picked, Some(vec![0, 2]));
     let left = [
-        "    1. [x] Claude Code",
-        "    2. [ ] Codex",
-        "    3. [x] Cursor",
+        "    [x] Claude Code   connected",
+        "    [ ] Codex         recording is not connected",
+        "    [x] Cursor        not connected yet",
     ];
     assert_eq!(shown, left, "what stays has no cursor and no keys");
     // Space and then Enter unticks the first; it used to connect all of them.
@@ -54,25 +67,25 @@ fn leaving_the_list_connects_nothing() {
     for key in [Key::Escape, Key::CtrlC, Key::Char('q'), Key::Char('\u{4}')] {
         let (picked, shown) = after(&[true; 3], &[Key::Char(' '), key]);
         assert_eq!(picked, None);
-        assert_eq!(shown[0], "  > 1. [ ] Claude Code");
+        assert_eq!(shown[0], "  > [ ] Claude Code   connected");
         assert_eq!(shown[3], KEYS);
     }
 }
 
 #[test]
 fn typed_numbers_are_a_set_and_only_an_empty_line_confirms() {
-    let typed = |labels: &[&str], text: &str| {
+    let typed = |count: usize, text: &str| {
         let mut shown = Vec::new();
-        let ticked = vec![true; labels.len()];
-        let answer = select(labels, ticked, &mut text.as_bytes(), &mut shown).unwrap();
+        let rows = &offered()[..count];
+        let answer = select(rows, vec![true; count], &mut text.as_bytes(), &mut shown).unwrap();
         (answer, String::from_utf8(shown).unwrap())
     };
-    assert_eq!(typed(&["a", "b"], "1,1\n\n").0, Some(vec![1]));
-    assert_eq!(typed(&["a", "b"], "1 2\r\n\r\n").0, Some(vec![]));
-    assert_eq!(typed(&["a"], "9\nq\n").0, None);
-    assert_eq!(typed(&["a"], "").0, None);
+    assert_eq!(typed(2, "1,1\n\n").0, Some(vec![1]));
+    assert_eq!(typed(2, "1 2\r\n\r\n").0, Some(vec![]));
+    assert_eq!(typed(1, "9\nq\n").0, None);
+    assert_eq!(typed(1, "").0, None);
     for unclear in [" \n", "\x1b[B\n", ",\n", "0\n"] {
-        let (picked, shown) = typed(&["a"], &format!("{unclear}q\n"));
+        let (picked, shown) = typed(1, &format!("{unclear}q\n"));
         assert_eq!(picked, None, "{unclear:?} is no answer");
         assert!(shown.contains("Enter numbers from the list."));
     }

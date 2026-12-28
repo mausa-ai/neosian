@@ -24,7 +24,7 @@ def test_mailbox_lifecycle(binary: Binary) -> None:
             *args,
         )
         assert envelope["success"] is True
-        result: dict[str, Any] = json.loads(envelope["data"])
+        result: dict[str, Any] = envelope["data"]
         if "id" in result:
             validate(
                 "Mailbox",

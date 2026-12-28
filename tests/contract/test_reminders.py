@@ -39,7 +39,7 @@ def messages(
     assert done.returncode == 0, done.stderr
     answer = json.loads(done.stdout)
     assert answer["success"] is True, answer
-    return json.loads(answer["data"])
+    return answer["data"]
 
 
 def send(

@@ -97,7 +97,7 @@ fn help_is_clean_and_lists_doctor() {
     assert!(output.status.success());
     let help = String::from_utf8(output.stdout).unwrap();
     assert!(help.contains("doctor"), "{help}");
-    assert!(help.contains("Quick start:"), "{help}");
+    assert!(help.contains("neosian help --all"), "{help}");
     assert!(!help.contains("DESIGN §"), "{help}");
     assert!(!help.contains("(§"), "{help}");
 }

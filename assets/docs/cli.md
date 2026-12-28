@@ -5,7 +5,9 @@ summary: Versioned docs, setup, storage, memory, history and operator commands
 
 # The command line
 
-Bare `neosian` prints help. `neosian version` prints the installed version;
+Bare `neosian` prints the commands of every day and `neosian help --all` every
+command; `neosian help COMMAND` is the same as `neosian COMMAND --help`.
+`neosian version` prints the installed version;
 `neosian docs` lists shipped topics and `neosian docs TOPIC` prints a page.
 `neosian COMMAND --help` is the authoritative argument grammar. Data goes to
 stdout, guidance to stderr. Exit 0 is success, 1 an operation failure, 2 an
@@ -57,6 +59,22 @@ version 1 installation SQL. `--version 1` selects the same script.
 so agent-written turns can be folded. Use `--schema NAME` to select the
 database schema. See `neosian docs stores` for privileges and downgrade.
 
+## Text for people, JSON for programs
+
+`status`, `doctor`, `setup`, `profile show`, `memory search` and `messages` answer in
+short text. The last lines name what was left out and the command that shows it:
+`--verbose` for `status`, `setup` and `memory search`, `--json` for `doctor`,
+`profile show` and `messages`. Errors and warnings are never shortened. The text may
+change with any release; a program should read `--json`, whose fields stay.
+
+Colours appear only on a terminal, and not under `NO_COLOR`, `TERM=dumb`, `--plain`,
+`NEOSIAN_PLAIN=1` or an agent. A list that was cut says so, such as `20 of 62 are
+shown.`, and in a pipe also on stderr. Text that someone stored has `|` before each
+line where neosian shows it in full, so that it cannot pose as neosian's own.
+
+`neosian memory view PATH` adds a heading and numbers the lines. `--raw` gives the
+document alone, byte for byte: `neosian memory view --raw /me/profile > profile.md`.
+
 ## Store selection and mounts
 
 `--profile NAME` selects portable sources for changes, upkeep, skill, knowledge, memory, messages, search,
@@ -65,7 +83,8 @@ and local checkout bindings provide defaults, followed by the logged-in machine 
 combined with legacy store/scope selectors. Whole-store operators refuse an
 active profile; run them against an explicit legacy store from an unbound
 directory. See `neosian docs profiles` for import/export, authority and capture.
-Profile management returns JSON, except `profile export`, which prints TOML.
+Profile management returns JSON, except `profile show`, which prints text without
+`--json`, and `profile export`, which prints TOML.
 
 The following selection rules apply without a profile.
 

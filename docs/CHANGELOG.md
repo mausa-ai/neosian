@@ -8,6 +8,23 @@ phase close names the version.
 
 ## [Unreleased]
 
+- **Commands you can read.** `status`, `doctor`, `setup`, `profile show`, `memory
+  search` and `messages` print short text in one look: what is well, what needs you
+  and the next command. What was left out is named in the last lines and shown by
+  `--verbose` or `--json`. `neosian` by itself lists twelve commands; `neosian help
+  --all` has the rest.
+- **Reminders by a short name.** `messages list` shows what is due, what comes later
+  and the notes. `messages view 4c1f09ae.3` opens one, `messages complete
+  4c1f09ae.3` finishes it. `--match TEXT` finds a message by its words, and
+  `messages open` opens the reminders page of neosian cloud.
+- The list of agents in `setup --write` says beside each what is connected now.
+- `memory view --raw` gives a document back byte for byte.
+- `--plain` and `NEOSIAN_PLAIN` turn colours off. Agents and pipes get none anyway.
+- **Changed for scripts:** without `--json`, `profile show`, `messages` and `memory
+  search` print the new text. With `--json`, `data` of `messages` is an object and no
+  longer a text that holds JSON, so a script decodes it once and not twice. Nothing
+  changes for agents: their tools answer as before.
+
 ## [3.7.3] - 2026-12-28
 
 - **Faster with many projects.** Listing the memory, searching it, listing messages

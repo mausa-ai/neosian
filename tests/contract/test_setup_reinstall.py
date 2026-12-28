@@ -142,7 +142,7 @@ def test_the_refresh_moves_every_client_when_nothing_blocks(host: Machine) -> No
     assert stat.S_IMODE(run.stat().st_mode) == 0o700
     copies = list((run / "files").iterdir())
     assert copies and all(stat.S_IMODE(c.stat().st_mode) == 0o600 for c in copies)
-    text = host.run("status").stdout
+    text = host.run("status", "--verbose").stdout
     assert "on neosian" in text and "on neosian-memory" not in text
 
 

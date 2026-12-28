@@ -25,10 +25,9 @@ pub struct Target {
     pub trust: Option<String>,
 }
 
-pub fn mcp(client: &str, context: &Context, level: &str) -> Target {
-    let base = context.directory(client);
-    let project = level == "project";
-    let label = match client {
+/// The client's name as people write it.
+pub fn label(client: &str) -> Option<&'static str> {
+    Some(match client {
         "claude-code" => "Claude Code",
         "claude-desktop" => "Claude Desktop",
         "codex" => "Codex",
@@ -37,8 +36,14 @@ pub fn mcp(client: &str, context: &Context, level: &str) -> Target {
         "cursor" => "Cursor",
         "pi" => "Pi",
         "agy" | "vibe" => super::owned::label(client),
-        _ => unreachable!(),
-    };
+        _ => return None,
+    })
+}
+
+pub fn mcp(client: &str, context: &Context, level: &str) -> Target {
+    let base = context.directory(client);
+    let project = level == "project";
+    let label = label(client).expect("a client of ours");
     let mut target = Target {
         client: client.into(),
         label,

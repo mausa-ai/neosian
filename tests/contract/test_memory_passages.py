@@ -36,7 +36,9 @@ def test_agent_doors_return_three_passages_by_default(binary: Binary) -> None:
     assert found == [(268, "Guide"), (594, "Release"), (925, "Release")]
     none = search(binary, "deploy review", "--scope", "user:demo", "--passages", "0")
     assert "passages" not in none["hits"][0]
-    human = binary.run("memory", "search", "deploy review", "--scope", "user:demo")
+    command = ("memory", "search", "deploy review", "--scope", "user:demo")
+    assert "\n  Release: " in binary.run(*command).stdout
+    human = binary.run(*command, "--verbose")
     assert "  passage 594 (Release): " in human.stdout
     answers = mcp(
         binary,

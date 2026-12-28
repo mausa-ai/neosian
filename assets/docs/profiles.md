@@ -88,7 +88,7 @@ and optional `--schema NAME`; it opens an already provisioned schema and
 never applies DDL. A file binding uses `--root DIR`. All sources must be bound.
 Manually bound credentials are read from the client's environment at use, never copied into
 exports, setup output or registrations. Muse/Cursor forward the variable
-names; a custom `NEOSIAN_HOME` is forwarded too. `profile show` and `status`
+names; a custom `NEOSIAN_HOME` is forwarded too. `profile show --json` and `status`
 report missing variable names and configuration readiness without connecting;
 authorization is checked by the backend when used.
 

@@ -295,7 +295,8 @@ def test_a_first_login_in_a_terminal_reads_as_steps(binary: Binary) -> None:
     assert "  Code  BCDF-GHJK\n" in text
     assert "  none  changes nothing here; an unbound directory uses the default" in text
     # Setup's own checklist chose the agents; each has one line.
-    assert "  Connect clients\n  > 1. [x] Codex\n    2. [x] Cursor\n" in text
+    listed = "  Connect your agents\n\n  > [x] Codex    not connected yet\n"
+    assert listed + "    [x] Cursor   not connected yet\n" in text
     assert "  ok  Codex\n  ok  Cursor\n" in text
     assert (
         "  1. Restart your agents. Run neosian status or neosian doctor anytime to check\n     your setup.\n"
@@ -347,7 +348,7 @@ def test_a_partial_setup_failure_names_the_agent(binary: Binary) -> None:
             "  1. Restart your agents. Run neosian status or neosian doctor anytime to check\n"
             "     your setup.\n"
             "  2. In Codex, open /hooks and approve the new hook.\n"
-            "  3. See what Codex needs with neosian setup --client codex.\n"
+            "  3. See what Codex needs with neosian setup --client codex --verbose.\n"
         )
         host.etag = '"verbose"'
         code, verbose = terminal(
@@ -375,7 +376,8 @@ def test_a_login_can_leave_the_agents_alone(binary: Binary) -> None:
 
 def test_standalone_setup_keeps_its_own_report(binary: Binary) -> None:
     (binary.directory / ".cursor").mkdir()
-    result = run(binary, "setup", "--write", "--client", "cursor", env={"PATH": ""})
+    command = ("setup", "--write", "--client", "cursor", "--verbose")
+    result = run(binary, *command, env={"PATH": ""})
     assert result.returncode == 0, result.stderr
     assert result.stdout.startswith("running   ")
     assert (

@@ -7,7 +7,7 @@
 use std::env;
 use std::io::{self, Write};
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::dispatch::{Call, Memory, Outcome, dispatch};
 use super::grammar::Command;
@@ -19,6 +19,18 @@ pub const DSN_ENV: &str = "NEOSIAN_POSTGRES_DSN";
 
 /// A command's answer on the streams: the envelope under `--json`, else
 /// the data on stdout and the guidance on stderr.
+/// The `--json` answer, its data as `data` makes it.
+pub(crate) fn envelope(outcome: &Outcome, data: impl FnOnce(&str) -> Value) -> Value {
+    let mut envelope = match &outcome.result {
+        Ok(text) => json!({"success": true, "data": data(text)}),
+        Err(error) => json!({"success": false, "error": error}),
+    };
+    if let Some(hint) = outcome.reminder.as_deref().filter(|hint| !hint.is_empty()) {
+        envelope["system_reminder"] = hint.into();
+    }
+    envelope
+}
+
 pub(crate) fn render(
     outcome: &Outcome,
     json: bool,
@@ -27,14 +39,7 @@ pub(crate) fn render(
 ) -> io::Result<u8> {
     let hint = outcome.reminder.as_deref().filter(|hint| !hint.is_empty());
     if json {
-        let mut envelope = match &outcome.result {
-            Ok(data) => json!({"success": true, "data": data}),
-            Err(error) => json!({"success": false, "error": error}),
-        };
-        if let Some(hint) = hint {
-            envelope["system_reminder"] = hint.into();
-        }
-        writeln!(out, "{envelope}")?;
+        writeln!(out, "{}", envelope(outcome, |data| data.into()))?;
     } else {
         match &outcome.result {
             Ok(data) if data.is_empty() => {}
@@ -111,6 +116,9 @@ pub fn run(command: &Command, out: &mut impl Write, err: &mut impl Write) -> io:
             };
             return operate::settle(answered, json, out, err);
         }
+        Command::View {
+            path, raw: true, ..
+        } => return operate::settle(operate::raw(&memory, path, out), json, out, err),
         Command::View {
             path, view_range, ..
         } => {

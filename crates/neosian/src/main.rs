@@ -19,10 +19,12 @@ mod exchange;
 // are tested everywhere.
 #[cfg_attr(not(unix), allow(dead_code, unused_imports))]
 mod harness;
+mod help;
 mod home;
 mod knowledge;
 mod limits;
 mod login;
+mod look;
 mod mcp;
 mod memory;
 mod messaging;

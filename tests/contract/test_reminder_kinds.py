@@ -182,7 +182,7 @@ def test_claimed_work_is_told_again_after_a_compaction(binary: Binary) -> None:
     session = identity(said(binary, START))
     at = ("--message-id", message, "--occurrence", "1", "--session", session)
     claimed = run(binary, "messages", "claim", "--profile", "portable", "--json", *at)
-    token = json.loads(json.loads(claimed.stdout)["data"])["claim_token"]
+    token = json.loads(claimed.stdout)["data"]["claim_token"]
     assert "Clean the disk" not in said(binary, PROMPT, prompt="Go on")
     text = said(binary, START, source="compact")
     assert "Clean the disk" in text and token in text

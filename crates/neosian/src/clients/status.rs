@@ -3,7 +3,7 @@
 use super::{
     chat_notices,
     context::{CLIENTS, Context},
-    diagnostics, hooks, runner, status_render, status_session, targets,
+    diagnostics, hooks, runner, status_page, status_render, status_session, targets,
 };
 use crate::{config, home, memory::mounts::Refusal, shape, version};
 use clap::Args;
@@ -239,8 +239,10 @@ pub fn run(args: &Status, out: &mut impl Write, err: &mut impl Write) -> io::Res
     }
     if args.json {
         writeln!(out, "{status}")?;
+    } else if args.verbose {
+        status_render::render(&status, out)?;
     } else {
-        status_render::render(&status, args.verbose, out)?;
+        status_page::render(&status, &root, out)?;
     }
     Ok(0)
 }

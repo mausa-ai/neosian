@@ -151,7 +151,7 @@ def test_doctor_names_each_thing_that_is_off_until_it_is_on(
     (binary.directory / SETTINGS).write_text(text)
     assert "portable" in command and off(binary).keys() == {"notices_off"}
     text = run(binary, "doctor", env=TRUST).stdout
-    assert "[off ] messages" in text and "--chat on --write" in text
+    assert "Switched off\n" in text and "--chat on --write\n" in text
 
 
 def test_a_machine_that_may_not_read_chats_says_so(binary: Binary) -> None:

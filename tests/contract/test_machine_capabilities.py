@@ -120,7 +120,7 @@ def test_a_changed_value_fetches_the_document_without_the_old_etag(
                 VALUE,
                 etag,
             )
-            shown = run(binary, "profile", "show", "personal", env=ENV)
+            shown = run(binary, "profile", "show", "personal", "--json", env=ENV)
             assert json.loads(shown.stdout)["definition"]["name"] == host.label
             again = run(binary, "login", "--refresh", "--json", env=ENV)
             assert json.loads(again.stdout)["updated"] is False

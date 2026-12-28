@@ -22,6 +22,7 @@ The exact Rust toolchain is pinned in `rust-toolchain.toml`.
 | `SSL_CERT_FILE` | Additional PEM trust bundle for HTTPS clients | Built-in public roots |
 | `NEOSIAN_INSTALL=container` | Container installation identity | Installation shape derives from the executable |
 | `NO_COLOR` | Disable terminal colour | Normal terminal detection |
+| `NEOSIAN_PLAIN` | Print without colour or terminal control, as `--plain` does | Plain in a pipe, with `TERM=dumb` and for agents |
 
 Bulk operation budgets are configured with `NEOSIAN_KNOWLEDGE_MAX_DOCUMENTS`
 (default 10,000; maximum 100,000), `NEOSIAN_KNOWLEDGE_MAX_BYTES` (256 MiB; 2 GiB),

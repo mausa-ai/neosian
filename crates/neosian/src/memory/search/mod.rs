@@ -5,6 +5,7 @@ pub mod cli;
 mod headings;
 pub(crate) mod matching;
 mod mounted_rank;
+mod page;
 mod passages;
 pub(crate) mod rank;
 mod scan;

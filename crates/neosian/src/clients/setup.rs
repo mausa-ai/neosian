@@ -34,6 +34,9 @@ pub struct Setup {
     undo_rename: Option<String>,
     #[arg(long)]
     json: bool,
+    /// Show every file, command and setting.
+    #[arg(short = 'v', long)]
+    verbose: bool,
     #[arg(long, default_value = "user", value_parser = ["user", "project"])]
     pub level: String,
     #[arg(long)]
@@ -291,7 +294,7 @@ fn install_pair(args: &Setup, context: &Context, client: &str) -> Value {
 pub fn run(args: &Setup, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
     let ran = apply(args, out, err)?;
     let url = args.url.as_ref().is_some_and(|value| !value.is_empty());
-    super::setup_text::report(ran, args.json, url, out, err)
+    super::setup_text::report(ran, args.json, args.verbose, url, out, err)
 }
 
 impl Setup {
@@ -387,11 +390,8 @@ pub fn apply(args: &Setup, out: &mut impl Write, err: &mut impl Write) -> io::Re
     if args.write {
         let offered = if ask { clients.clone() } else { vec![] };
         if ask {
-            let labels: Vec<_> = clients
-                .iter()
-                .map(|c| targets::mcp(c, &context, "user").label)
-                .collect();
-            let picked = selection::choose(&login_home, &clients, &labels, out)?;
+            let offered = super::setup_page::offered(&login_home, &clients, &context);
+            let picked = selection::choose(&login_home, &clients, &offered, out)?;
             let Some(picked) = picked else {
                 return Ok(Ran::Cancelled);
             };
@@ -405,6 +405,22 @@ pub fn apply(args: &Setup, out: &mut impl Write, err: &mut impl Write) -> io::Re
         }
     }
 
+    let mut before = Vec::new();
+    if !args.write {
+        before.extend(
+            clients
+                .iter()
+                .map(|c| super::status::client_status(c, &context)),
+        );
+    }
+    let mut left_out = selection::unticked(&login_home);
+    // Named on the command line, or connected since: that is the newer word.
+    left_out.retain(|c| {
+        args.client.is_empty()
+            && before
+                .iter()
+                .any(|row| row["client"] == *c && row["mcp_registered"] != true)
+    });
     let rows: Vec<_> = clients
         .iter()
         .map(|client| install_pair(args, &context, client))
@@ -415,13 +431,16 @@ pub fn apply(args: &Setup, out: &mut impl Write, err: &mut impl Write) -> io::Re
                 && (row[k]["success"] != true || (args.write && row[k]["applied"] != true))
         })
     });
-    Ok(Ran::Done(Outcome {
+    Ok(Ran::Done(Box::new(Outcome {
         write: args.write,
+        asked: ask,
         level: args.level.clone(),
         rows,
+        before,
+        left_out,
         searched,
         installation,
         storage,
         failed,
-    }))
+    })))
 }

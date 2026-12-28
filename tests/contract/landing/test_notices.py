@@ -136,7 +136,8 @@ def start(binary: Binary, url: str) -> tuple[list[str], str]:
 
 
 def status(binary: Binary, token: bool = True) -> tuple[Any, list[str]]:
-    """`status --json`'s `recording` and the recording lines of `status`."""
+    """`status --json`'s `recording` and the recording lines of `status --verbose`,
+    whose every sentence the short page has too."""
     env = environment(binary) if token else binary.environment()
 
     def call(*args: str) -> str:
@@ -151,7 +152,7 @@ def status(binary: Binary, token: bool = True) -> tuple[Any, list[str]]:
         )
         return done.stdout
 
-    lines = call().splitlines()
+    lines = call("--verbose").splitlines()
     first = next(
         (i for i, line in enumerate(lines) if line.startswith("recording")), None
     )
@@ -160,6 +161,9 @@ def status(binary: Binary, token: bool = True) -> tuple[Any, list[str]]:
         if not line.startswith(("recording", INDENT)):
             break
         picked.append(line)
+    short = " ".join(call().split())
+    for line in picked:
+        assert " ".join(line.split("  ")[-1].split()) in short, (line, short)
     return json.loads(call("--json")).get("recording"), picked
 
 
@@ -516,7 +520,7 @@ def test_a_profile_records_clear_and_pi_starts_tell_only_at_session_start(
             served=None,
         )
     ]
-    lines = run(binary, "status", env=env).stdout.splitlines()
+    lines = run(binary, "status", "--verbose", env=env).stdout.splitlines()
     assert f"recording  {history}  nothing waiting" in lines
     drops(binary, 3, 3072, "2026-11-20T09:00:00.000000Z", "2026-11-20T09:00:00.000000Z")
     with slots_held(binary.home):

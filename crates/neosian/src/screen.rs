@@ -3,7 +3,30 @@
 //! direction-changing characters) is left out; in a pipe every byte stays.
 
 use crate::login::terminal::clean;
+use std::cell::Cell;
 use std::io::{self, IsTerminal, Stdout, StdoutLock, Write};
+
+thread_local! {
+    /// Set while `Drawn` writes: what it brings is neosian's own drawing.
+    static DRAWN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Lines that `look` drew: its colours reach the terminal. Each text in them was
+/// cleaned when the line was made.
+pub struct Drawn<W: Write>(pub W);
+
+impl<W: Write> Write for Drawn<W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let before = DRAWN.replace(true);
+        let written = self.0.write(bytes);
+        DRAWN.set(before);
+        written
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.0.flush()
+    }
+}
 
 pub struct Screen<W: Write> {
     out: W,
@@ -51,6 +74,10 @@ impl<W: Write> Write for Screen<W> {
         if !self.terminal {
             return self.out.write(bytes);
         }
+        if DRAWN.get() {
+            self.emit()?;
+            return self.out.write(bytes);
+        }
         for part in bytes.split_inclusive(|byte| *byte == b'\n') {
             self.line.extend_from_slice(part);
             if part.ends_with(b"\n") {
@@ -84,6 +111,19 @@ mod tests {
         }
         drop(screen);
         String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn a_drawn_line_keeps_its_colour_and_what_follows_is_cleaned_again() {
+        let mut out = Vec::new();
+        let mut screen = Screen::new(&mut out, true);
+        screen.write_all(b"open ").unwrap();
+        Drawn(&mut screen)
+            .write_all(b"\x1b[1mbold\x1b[0m\n")
+            .unwrap();
+        screen.write_all(b"\x1b[1mstored\x1b[0m\n").unwrap();
+        drop(screen);
+        assert_eq!(out, b"open \x1b[1mbold\x1b[0m\nstored\n");
     }
 
     #[test]

@@ -30,6 +30,37 @@ pub fn installation(context: &Context) -> Value {
         "selected":selected,"path_executables":paths,"warnings":warnings})
 }
 
+/// For a person: which copy runs, where it is not the one that `neosian` starts, and
+/// that there are several.
+pub fn copies(installation: &Value) -> Vec<String> {
+    let paths: Vec<_> = installation["path_executables"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let Some((first, others)) = paths.split_first() else {
+        return vec![];
+    };
+    let mut said = Vec::new();
+    if installation["warnings"]
+        .as_array()
+        .is_some_and(|w| !w.is_empty())
+    {
+        let running = installation["running"].as_str().unwrap_or("-");
+        said.push(format!(
+            "This is {running}, but typing neosian starts {first}."
+        ));
+    }
+    if !others.is_empty() {
+        said.push(format!(
+            "There are more copies than the one in use, {first}: {}.",
+            others.join(", ")
+        ));
+    }
+    said
+}
+
 fn flag<'a>(argv: &'a [String], name: &str) -> Option<&'a str> {
     argv.iter().enumerate().find_map(|(i, arg)| {
         if arg == name {

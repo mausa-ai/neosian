@@ -93,6 +93,9 @@ pub enum Command {
         /// 1-based inclusive line range; END -1 means end of document
         #[arg(long, num_args = 2, value_names = ["START", "END"], allow_negative_numbers = true)]
         view_range: Option<Vec<i64>>,
+        /// only the document, byte for byte: no heading and no line numbers
+        #[arg(long, conflicts_with_all = ["view_range", "json"])]
+        raw: bool,
         #[command(flatten)]
         flags: Flags,
     },

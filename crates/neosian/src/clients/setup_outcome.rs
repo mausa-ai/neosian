@@ -12,14 +12,20 @@ pub enum Ran {
     Cancelled,
     /// The checklist confirmed no client; nothing was written.
     NoneSelected,
-    Done(Outcome),
+    Done(Box<Outcome>),
 }
 
 /// The selected clients' results, as `setup --json` reports them.
 pub struct Outcome {
     pub write: bool,
+    /// Whether the list of agents was shown and answered.
+    pub asked: bool,
     pub level: String,
     pub rows: Vec<Value>,
+    /// `status`'s row of each client before; only for a preview.
+    pub before: Vec<Value>,
+    /// The clients left unticked at an earlier setup.
+    pub left_out: Vec<String>,
     pub searched: Vec<Value>,
     pub installation: Value,
     pub storage: Value,
@@ -137,8 +143,11 @@ mod tests {
     fn outcome(rows: Vec<Value>) -> Outcome {
         Outcome {
             write: true,
+            asked: false,
             level: "user".into(),
             rows,
+            before: vec![],
+            left_out: vec![],
             searched: vec![],
             installation: Value::Null,
             storage: Value::Null,
