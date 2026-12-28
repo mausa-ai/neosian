@@ -107,31 +107,33 @@ mod tests {
         assert!(make_way(&dir.join("missing.exe")).is_err());
     }
 
-    /// A program that runs can be moved aside twice, also where its file cannot be
-    /// written or removed.
+    /// Only Windows refuses to write or remove the file of a program that runs.
+    #[cfg(windows)]
     #[test]
     fn a_running_program_makes_way_more_than_once() {
+        use std::io::{BufRead, BufReader};
+        use std::process::{Command, Stdio};
+
         let scratch = Scratch::new("update-running");
         scratch.plant("bin/keep", "");
-        let shell = if cfg!(windows) { "cmd.exe" } else { "sh" };
-        let (source, wait): (PathBuf, &[&str]) = if cfg!(windows) {
-            let system = std::env::var("SystemRoot").unwrap();
-            (
-                Path::new(&system).join("System32/cmd.exe"),
-                &["/d", "/c", "set /p x="],
-            )
-        } else {
-            ("/bin/sh".into(), &["-c", "read x"])
-        };
-        let program = scratch.path().join("bin").join(shell);
+        let system = std::env::var("SystemRoot").unwrap();
+        let source = Path::new(&system).join("System32/cmd.exe");
+        let program = scratch.path().join("bin/cmd.exe");
         fs::copy(source, &program).unwrap();
         let mut running: Vec<_> = (0..2)
             .map(|_| {
-                let child = std::process::Command::new(&program)
-                    .args(wait)
-                    .stdin(std::process::Stdio::piped())
+                let mut child = Command::new(&program)
+                    .args(["/d", "/c", "echo ready& set /p x="])
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::piped())
                     .spawn()
                     .unwrap();
+                let mut line = String::new();
+                BufReader::new(child.stdout.as_mut().unwrap())
+                    .read_line(&mut line)
+                    .unwrap();
+                assert_eq!(line.trim(), "ready");
+                assert!(fs::write(&program, "newer").is_err(), "it is in use");
                 make_way(&program).unwrap();
                 fs::write(&program, fs::read(aside(&program, 0)).unwrap()).unwrap();
                 child

@@ -126,7 +126,10 @@ fn doctor_json_and_bundle_run_cleanly_offline() {
             "endpoint",
             "workspace",
             "agents",
-            "spool"
+            "spool",
+            // Off until someone turns them on, which is no fault.
+            "waking",
+            "updates"
         ]
     );
 
