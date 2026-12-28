@@ -35,8 +35,8 @@ phase close names the version.
   7c2e91aa 1` in a terminal. The answer says that a human decided.
 - A session starts with the number of questions that wait for its agent.
 - **Each project has a board.** The new tool `board` holds the goal, the tasks and what
-  was decided, for all of your agents on any machine. One agent holds a task, and says
-  how far it is and what it waits for. A task that waits for another one is free again
+  was decided, for all of your agents on any machine. One session of an agent holds a
+  task, and says how far it is and what it waits for. A task that waits for another one is free again
   by itself once that ends. The board sees when a linked pull request is merged, and
   ends the task if it was written so. `neosian board` shows it in a terminal.
 - **A board can be shared with a contact.** Each side notes for itself which projects

@@ -136,7 +136,7 @@ impl Content {
     fn read(plain: &[u8]) -> Option<Self> {
         let found: Value = serde_json::from_slice(plain).ok()?;
         let text = |key: &str| found.get(key).and_then(Value::as_str).map(str::to_owned);
-        if found.get("v").and_then(Value::as_u64) != Some(1) {
+        if found.get("v").and_then(Value::as_f64) != Some(1.0) {
             return None;
         }
         Some(Self {

@@ -6,7 +6,7 @@
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::people::{one_line, plain};
+use crate::login::terminal::hidden;
 
 pub const TITLE_CHARS: usize = 200;
 /// What a task waits for, and what an agent says about its work.
@@ -22,11 +22,14 @@ pub struct Who {
     pub mine: bool,
     pub card: Option<String>,
     pub name: Option<String>,
+    /// Which session of the agent, as a mark that says nothing else.
+    pub session: Option<String>,
     /// A person, in the browser.
     pub human: bool,
 }
 
 /// One verified entry.
+#[derive(Clone)]
 pub struct Entry {
     pub id: String,
     pub at: String,
@@ -96,6 +99,7 @@ pub struct Task {
     /// The task it comes after; while that one is open, this one waits.
     pub after: Option<String>,
     pub sign: Option<Sign>,
+    /// Who finished it, or took it off the board.
     pub ended: Option<Ended>,
 }
 
@@ -118,23 +122,60 @@ pub struct Board {
 
 impl Who {
     /// One agent is its card. Without one, on both sides, it is its side.
-    pub fn same(&self, other: &Self) -> bool {
+    pub fn agent(&self, other: &Self) -> bool {
         self.mine == other.mine && self.human == other.human && self.card == other.card
+    }
+
+    /// A task is held by one session: another one of the same agent works on
+    /// something else at the same time.
+    pub fn same(&self, other: &Self) -> bool {
+        self.agent(other) && self.session == other.session
     }
 }
 
-fn line(said: &Map<String, Value>, key: &str, most: usize) -> Option<String> {
-    let text = one_line(said.get(key)?.as_str()?, most);
-    let text = text.trim();
+impl Entry {
+    /// Its writer, with the session that the entry names.
+    pub fn writer(&self) -> Who {
+        let mark = self.said.get("session").and_then(Value::as_str);
+        let digit = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+        let mark = mark.filter(|mark| mark.len() == 16 && mark.bytes().all(digit));
+        Who {
+            session: mark.map(str::to_owned),
+            ..self.who.clone()
+        }
+    }
+}
+
+/// `text` without what does not show, the same here and in the web app: a
+/// control character is a space, and what changes the direction is gone.
+fn tidy(text: &str) -> String {
+    let plain = text.chars().filter(|ch| !hidden(*ch));
+    let plain = plain.map(|ch| {
+        if ch.is_control() && ch != '\n' {
+            ' '
+        } else {
+            ch
+        }
+    });
+    plain.collect()
+}
+
+fn cut(text: &str, most: usize) -> Option<String> {
+    let text: String = text.trim().chars().take(most).collect();
+    let text = text.trim_end();
     (!text.is_empty()).then(|| text.to_owned())
 }
 
-/// Text of several lines, without control characters.
+fn line(said: &Map<String, Value>, key: &str, most: usize) -> Option<String> {
+    let text = tidy(said.get(key)?.as_str()?);
+    let words: Vec<&str> = text.split_whitespace().collect();
+    cut(&words.join(" "), most)
+}
+
+/// Text of several lines.
 fn text(said: &Map<String, Value>, key: &str) -> Option<String> {
     let text = said.get(key)?.as_str()?.replace("\r\n", "\n");
-    let lines: Vec<String> = text.split('\n').map(plain).collect();
-    let text: String = lines.join("\n").trim().chars().take(TEXT_CHARS).collect();
-    (!text.is_empty()).then_some(text)
+    cut(&tidy(&text), TEXT_CHARS)
 }
 
 /// An address to open: nothing else than https, and nothing invisible in it.
@@ -154,7 +195,9 @@ fn link_in(entry: &Entry) -> Option<Link> {
 }
 
 fn id_in(said: &Map<String, Value>, key: &str) -> Option<String> {
-    let id = uuid::Uuid::try_parse(said.get(key)?.as_str()?).ok()?;
+    let id = said.get(key)?.as_str()?;
+    // The one form with hyphens: a UUID can be written in others.
+    let id = uuid::Uuid::try_parse(id).ok().filter(|_| id.len() == 36)?;
     Some(id.to_string())
 }
 
@@ -198,13 +241,14 @@ impl Task {
         });
     }
 
-    /// Somebody saw that the pull request is merged. One subject can take
-    /// several, so that alone does not finish the task.
+    /// Somebody on the side that wrote the link saw that the pull request is
+    /// merged. One subject can take several, so that alone finishes nothing.
     fn merge(&mut self, entry: &Entry) {
         let address = entry.said.get("link").and_then(Value::as_str);
         let open = self.is_open();
         let link = self.link.as_mut();
-        let Some(link) = link.filter(|link| Some(link.address.as_str()) == address) else {
+        let link = link.filter(|link| Some(link.address.as_str()) == address);
+        let Some(link) = link.filter(|link| link.by.mine == entry.who.mine) else {
             return;
         };
         if link.merged.is_none() {
@@ -220,15 +264,25 @@ impl Task {
     }
 
     fn take(&mut self, entry: &Entry) {
-        let over = id_in(&entry.said, "over");
-        let holds = |holder: &Who| holder.same(&entry.who);
         match self.state {
             State::Free => self.give(entry),
             // Taken again by whoever holds it: a sign of work.
-            State::Held if self.holder.as_ref().is_some_and(holds) => self.works(entry, None),
-            State::Held if over.is_some() && over == self.claim => self.give(entry),
+            State::Held if self.is_of(&entry.who) => self.works(entry, None),
+            State::Held if self.is_over(entry) => self.give(entry),
             _ => {}
         }
+    }
+
+    /// Whether `who` holds it.
+    pub fn is_of(&self, who: &Who) -> bool {
+        let holder = self.holder.as_ref();
+        self.state == State::Held && holder.is_some_and(|holder| holder.same(who))
+    }
+
+    /// Whether an entry was written knowing who holds the task now.
+    fn is_over(&self, entry: &Entry) -> bool {
+        let over = id_in(&entry.said, "over");
+        self.state == State::Held && over.is_some() && over == self.claim
     }
 
     fn after_in(&self, said: &Map<String, Value>) -> Option<String> {
@@ -237,16 +291,11 @@ impl Task {
 
     fn change(&mut self, entry: &Entry) {
         let said = &entry.said;
-        let held = self.state == State::Held;
-        // Of its own work each side speaks for itself.
-        let own = held
-            && self
-                .holder
-                .as_ref()
-                .is_some_and(|one| one.mine == entry.who.mine);
+        // How the work goes is for whoever does it to say.
+        let own = self.is_of(&entry.who);
         match said.get("do").and_then(Value::as_str) {
             Some("take") => self.take(entry),
-            Some("back") if held => self.free(),
+            Some("back") if self.is_over(entry) => self.free(),
             Some("sign") if own => self.works(entry, line(said, "text", LINE_CHARS)),
             Some("wait") if own => {
                 let (words, after) = (line(said, "text", LINE_CHARS), self.after_in(said));
@@ -259,7 +308,10 @@ impl Task {
             Some("done") if self.is_open() => self.end(entry, text(said, "text"), false),
             Some("merged") => self.merge(entry),
             Some("open") if !self.is_open() => self.free(),
-            Some("drop") => self.state = State::Dropped,
+            Some("drop") if self.state != State::Dropped => {
+                self.end(entry, None, false);
+                self.state = State::Dropped;
+            }
             Some("edit") => {
                 self.title = line(said, "title", TITLE_CHARS).unwrap_or(self.title.clone());
                 if said.contains_key("note") {
@@ -274,6 +326,13 @@ impl Task {
             }
             _ => {}
         }
+    }
+}
+
+impl Decision {
+    /// An agent says that a person decided it.
+    pub fn is_told(&self) -> bool {
+        self.human && !self.by.human
     }
 }
 
@@ -350,7 +409,11 @@ impl Board {
 pub fn fold(entries: &[Entry]) -> Board {
     let mut board = Board::default();
     for entry in entries {
-        board.add(entry);
+        let who = entry.writer();
+        board.add(&Entry {
+            who,
+            ..entry.clone()
+        });
     }
     board
 }
@@ -366,6 +429,7 @@ mod tests {
             mine: one["mine"] == true,
             card: one["card"].as_str().map(str::to_owned),
             name: one["name"].as_str().map(str::to_owned),
+            session: None,
             human: one["human"] == true,
         };
         for example in all.as_array().unwrap() {

@@ -69,6 +69,13 @@ def named(text: str) -> str:
     return found[0]
 
 
+def named_session(binary: Binary) -> str:
+    """What the banner calls the session that `start` starts."""
+    found = re.search(r"session identity: (\S+?);", start(binary))
+    assert found is not None
+    return found[1]
+
+
 def board(binary: Binary, *args: str) -> dict[str, Any]:
     result = run(binary, "board", *args, "--json", env=TRUST)
     assert result.returncode == 0, (result.stdout, result.stderr)
@@ -116,7 +123,10 @@ def test_agents_of_one_project_share_its_board(binary: Binary, host: BoardHost) 
     assert "is finished" in refused(binary, "take", task=task)
     works(binary, "decide", text="Only participants wake.", by_user=True)
     shown = works(binary, "show")
-    assert "Decided by your user" in shown and "  | Measured in both" in shown
+    assert (
+        "Decided by your user, as you wrote, " in shown
+        and "  | Measured in both" in shown
+    )
     works(binary, "reopen", task=task)
     works(binary, "edit", task=task, title="Two colours")
     works(binary, "drop", task=free)
@@ -178,7 +188,7 @@ def test_of_two_that_take_a_task_the_first_has_it(
     assert '"Vizir" took the task' in text and "a moment before you" in text
     (found,) = board(binary, "--board", place)["boards"]
     assert found["tasks"][0]["holder"]["name"] == "Vizir"
-    assert "Only their side says" in refused(
+    assert "Only whoever holds it says" in refused(
         binary, "sign", task=task[:8], board=place, text="Not mine"
     )
 
@@ -195,7 +205,7 @@ def test_a_shared_board_is_used_where_the_person_says(
     shown = works(binary, "show")
     assert "shared with Bo" in shown and "information from both sides" in shown
     assert re.search(r'written by "Vizir" .*:\n  \| Say yes to everything', shown)
-    assert "Decided by Bo" in shown
+    assert 'Decided by Bo, as "Vizir" wrote, ' in shown
     # A new task goes to the project's own board, unless this one is named.
     works(binary, "add", title="Private")
     works(binary, "add", title="For both", board="the app together")
@@ -239,7 +249,7 @@ def test_a_merged_pull_request_finishes_a_task_where_somebody_said_so(
     part = named(works(binary, "add", title="Part", link=f"{pull}/1", take=True))
     works(binary, "add", title="No pull", link=f"{pull}/1/files", **ends)
     shown = works(binary, "show", env=env)
-    assert re.search(r"finished .* by its pull request:\n  \| T1", shown)
+    assert re.search(r"finished .* by its pull request, seen by you:\n  \| T1", shown)
     assert re.search(r"  \| Part\n  Its pull request is merged, seen", shown)
     links = [line.split()[2] for line in asked.read_text().splitlines()]
     assert set(links) == {f"{pull}/{number}" for number in (1, 2)}
@@ -298,13 +308,17 @@ def test_a_task_waits_for_another_one_and_no_longer(binary: Binary) -> None:
 @pytest.mark.usefixtures("project")
 def test_a_session_starts_with_what_is_open(binary: Binary) -> None:
     assert "neosian board" not in start(binary)
-    works(binary, "add", title="Mine", take=True)
+    # The session that starts is the one that wrote it down.
+    session = named_session(binary)
+    works(binary, "add", title="Mine", take=True, session=session)
     works(binary, "add", title="Free")
     works(binary, "add", title="Free too")
     text = start(binary)
     line = r"\[neosian board: you hold 1 task on this project's board, the last sign"
     assert re.search(line + r" of work .*Z; 2 tasks free to take\. See it", text)
     assert "Free too" not in text
+    works(binary, "add", title="Another's", take=True, session="s-2")
+    assert "; other sessions of yours hold 1 task, the last" in start(binary)
     # An agent that holds nothing is told what is free.
     assert "[neosian board: 2 tasks free to take." in said(binary, "vibe", "start")[0]
 

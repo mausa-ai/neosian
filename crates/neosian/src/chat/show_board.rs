@@ -12,12 +12,21 @@ use super::words::board::{fill, say};
 /// How much of what is finished is shown.
 const LATEST: usize = 8;
 
+/// Who has a task: of the agent that reads, this session or another one.
+pub fn holder(one: &Who, me: &Who, chat: &Chat) -> String {
+    let other = me.card.is_some() && one.agent(me) && !one.same(me);
+    match other {
+        true => say("other_session"),
+        false => who(one, Some(me), chat),
+    }
+}
+
 /// Who did something, for `me`; a contact's name for their agent stands in
 /// quotation marks, as in a chat.
 pub fn who(one: &Who, me: Option<&Who>, chat: &Chat) -> String {
     let person = || named(chat.name.as_deref());
     match (&one.name, one.mine) {
-        _ if me.is_some_and(|me| me.card.is_some() && one.same(me)) => say("you"),
+        _ if me.is_some_and(|me| me.card.is_some() && one.agent(me)) => say("you"),
         (_, true) if one.human => say("of_user"),
         (_, false) if one.human => person(),
         (Some(name), mine) => called(name, !mine),
@@ -86,8 +95,9 @@ impl Page<'_> {
         let name = ("task", short(&task.id));
         let since = |when: &str, who: &Who| (at(when), self.who(who));
         match (task.state, &task.holder, &task.ended) {
-            (State::Held, Some(holder), _) => {
-                let (since, who) = since(task.since.as_deref().unwrap_or_default(), holder);
+            (State::Held, Some(one), _) => {
+                let since = at(task.since.as_deref().unwrap_or_default());
+                let who = holder(one, self.me, self.chat);
                 let sign = at(task.sign.as_ref().map_or("", |sign| &sign.at));
                 let words = [name, ("who", &who), ("sign", &sign), ("at", &since)];
                 fill("task_held", &words)
@@ -97,7 +107,10 @@ impl Page<'_> {
                 let key = if *merged { "task_merged" } else { "task_done" };
                 fill(key, &[name, ("who", &who), ("at", &at)])
             }
-            (State::Dropped, ..) => fill("task_dropped", &[name]),
+            (State::Dropped, _, Some(Ended { at, by, .. })) => {
+                let (at, who) = since(at, by);
+                fill("task_dropped", &[name, ("who", &who), ("at", &at)])
+            }
             _ => {
                 let (at, who) = since(&task.at, &task.by);
                 fill("task_free", &[name, ("who", &who), ("at", &at)])
@@ -151,12 +164,17 @@ impl Page<'_> {
     }
 
     fn decision(&self, one: &Decision) -> Vec<String> {
-        let decider = Who {
-            human: one.human || one.by.human,
+        let person = Who {
+            human: true,
             ..one.by.clone()
         };
-        let words = [("who", &*self.who(&decider)), ("at", &at(&one.at))];
-        vec![fill("decided", &words), quoted(&one.text)]
+        let words = [
+            ("who", &*self.who(&one.by)),
+            ("person", &self.who(&person)),
+            ("at", &at(&one.at)),
+        ];
+        let key = if one.is_told() { "told" } else { "decided" };
+        vec![fill(key, &words), quoted(&one.text)]
     }
 }
 
@@ -203,7 +221,7 @@ pub fn board(held: &Held, me: &Who) -> String {
     }
     let mut ended: Vec<(&str, Vec<String>)> = Vec::new();
     for task in &board.tasks {
-        if let (State::Done, Some(end)) = (task.state, &task.ended) {
+        if let Some(end) = task.ended.as_ref().filter(|_| !task.is_open()) {
             ended.push((&end.at, page.task(task, false)));
         }
     }

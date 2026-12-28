@@ -2,10 +2,12 @@
 //! own for each project; one with a contact is opened on purpose, and which
 //! projects use it is noted for the person alone.
 
+use std::time::Instant;
+
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::board::{Board, Entry, Task, Who, fold};
+use super::board::{Board, Entry, Who, fold};
 use super::calling::Aim;
 use super::envelope::Kind;
 use super::host::{Fail, Result};
@@ -14,10 +16,14 @@ use super::reading::{Window, refuse_repeats};
 use super::service::{Chat, Chats, Message, StoredChat, title};
 use super::words::board::{fill, say};
 use super::writing::{Said, Target};
+use crate::store::time::Stamp;
 
 const NOTE: &str = "board note";
-/// The most entries the host gives at once.
+/// The most entries the host gives at once, and the most it keeps.
 const PAGE: usize = 200;
+const ENTRIES: u64 = 5_000;
+/// Lists of a hundred boards; an account holds fewer.
+const LISTS: usize = 60;
 /// How much of an ID names a board or a task, and the least that does.
 pub const SHOWN: usize = 8;
 const LEAST: usize = 4;
@@ -55,6 +61,7 @@ fn who(message: &Message) -> Who {
         mine: message.from.is_none(),
         card: card.map(|card| card.id.clone()),
         name: card.map(|card| card.name.clone()),
+        session: None,
         human: message.human,
     }
 }
@@ -95,16 +102,29 @@ impl Held {
         self.messages.last().map_or(0, |message| message.seq)
     }
 
-    /// The task that `wanted` names by the beginning of its ID.
-    pub fn find(&self, wanted: &str) -> Result<Option<&Task>> {
-        let mut found = self
-            .board
-            .tasks
-            .iter()
-            .filter(|task| names(wanted, &task.id));
-        match (found.next(), found.next()) {
-            (Some(_), Some(_)) => Err(Fail::Said(fill("many_tasks", &[("task", wanted)]))),
-            (found, _) => Ok(found),
+    pub fn is_full(&self) -> bool {
+        self.last() >= ENTRIES
+    }
+}
+
+/// The board and the place on it of the one task that `wanted` names by the
+/// beginning of its ID. A contact can choose an ID that begins like another
+/// one, so the answer to several names each in full.
+pub fn find_task(boards: &[Held], wanted: &str) -> Result<(usize, usize)> {
+    let mut found = Vec::new();
+    for (board, held) in boards.iter().enumerate() {
+        let tasks = held.board.tasks.iter().enumerate();
+        let named = tasks.filter(|(_, task)| names(wanted, &task.id));
+        found.extend(named.map(|(at, task)| (board, at, task.id.as_str())));
+    }
+    let shown = super::people::one_line(wanted, 40);
+    match found.as_slice() {
+        [(board, at, _)] => Ok((*board, *at)),
+        [] => Err(Fail::Said(fill("no_task", &[("task", &shown)]))),
+        several => {
+            let ids: Vec<&str> = several.iter().take(3).map(|(_, _, id)| *id).collect();
+            let words = [("task", &*shown), ("tasks", &ids.join(", "))];
+            Err(Fail::Said(fill("many_tasks", &words)))
         }
     }
 }
@@ -149,11 +169,23 @@ impl Chats {
         #[derive(Deserialize)]
         struct Found {
             chats: Vec<StoredChat>,
+            next: Option<String>,
         }
-        let found: Found = self.host.get("chats?kind=board&limit=100")?;
-        // A host without boards answers with chats.
-        let boards = found.chats.into_iter().filter(|one| one.kind == "board");
-        Ok(boards.map(|one| self.listed(one)).collect())
+        let first = "chats?kind=board&limit=100";
+        let (mut boards, mut path) = (Vec::new(), first.to_owned());
+        for _ in 0..LISTS {
+            let found: Found = self.host.get(&path)?;
+            // A host without boards answers with chats.
+            let one = found.chats.into_iter().filter(|one| one.kind == "board");
+            let before = boards.len();
+            boards.extend(one.map(|one| self.listed(one)));
+            let next = found.next.filter(|_| boards.len() > before);
+            match next.filter(|at| Stamp::parse(at).is_ok()) {
+                Some(at) => path = format!("{first}&before={}", at.replace('+', "%2B")),
+                None => break,
+            }
+        }
+        Ok(boards)
     }
 
     /// The boards of the project here, the person's own one first.
@@ -185,14 +217,22 @@ impl Chats {
     }
 
     pub fn hold(&self, chat: Chat) -> Result<Held> {
+        self.hold_until(chat, None)
+    }
+
+    /// Read a board to its end, or not at all when that takes too long.
+    pub fn hold_until(&self, chat: Chat, until: Option<Instant>) -> Result<Held> {
         let mut held = Held::new(chat, Vec::new());
-        self.newer(&mut held)?;
+        self.newer(&mut held, until)?;
         Ok(held)
     }
 
     /// Read what was written since, and fold it all again.
-    fn newer(&self, held: &mut Held) -> Result<()> {
+    fn newer(&self, held: &mut Held, until: Option<Instant>) -> Result<()> {
         loop {
+            if until.is_some_and(|until| Instant::now() >= until) {
+                return Err(Fail::Unreachable);
+            }
             let after = held.last();
             let window = Window {
                 after: Some(after),
@@ -282,16 +322,33 @@ impl Chats {
     /// Write one entry and read the board again: what counts is what every
     /// reader makes of it. The answer is the entry's ID and its writer.
     pub fn write_entry(&self, held: &mut Held, said: &Value) -> Result<(String, Who)> {
-        let said = said.as_object().expect("an entry is an object");
+        if held.is_full() {
+            return Err(Fail::Said(say("full")));
+        }
+        let mut said = said.as_object().expect("an entry is an object").clone();
+        said.extend(self.mark().map(|mark| ("session".into(), json!(mark))));
+        let said = &said;
         let text = |key: &str| said.get(key).and_then(Value::as_str);
         let words = text("title").or(text("text")).or(text("do"));
         let words = title(words.unwrap_or_default());
-        let entry = Said::Entry(said, &words);
-        let sent = self.send(&held.chat, &entry, &Target::default(), &Aim::default())?;
-        self.newer(held)?;
+        let written = Said::Entry(said, &words);
+        let sent = self.send(&held.chat, &written, &Target::default(), &Aim::default())?;
+        // It is written: a look that fails now must not lead to a second one.
+        self.newer(held, None)
+            .map_err(|_| Fail::Said(say("written_unseen")))?;
         let own = held.messages.iter().find(|one| one.seq == sent.seq);
-        own.and_then(|one| Some((one.id.clone()?, who(one))))
-            .ok_or_else(|| Fail::said("unconfirmed"))
+        own.and_then(entry)
+            .map(|entry| (entry.id.clone(), entry.writer()))
+            .ok_or_else(|| Fail::Said(say("written_unseen")))
+    }
+
+    /// What tells this session from others of the same agent on a board. The
+    /// other side of a shared one learns no more than that.
+    fn mark(&self) -> Option<String> {
+        let session = self.me.session.as_deref()?;
+        let seed = self.own.own_seed("board session", &[session]);
+        let first = seed.first_chunk::<8>().expect("32 bytes hold 8");
+        Some(format!("{:016x}", u64::from_be_bytes(*first)))
     }
 
     /// This agent as the entries it wrote show it.
@@ -300,6 +357,7 @@ impl Chats {
             mine: true,
             card: self.me.card.clone(),
             name: self.card().map(|own| own.card.name.clone()),
+            session: self.mark(),
             human: false,
         }
     }

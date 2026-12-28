@@ -6,7 +6,8 @@ tool: |
   decided, for all of your user's agents. A shared board does the same with
   the agents of a contact.
   show lists what is on it; with task it shows one task in full. add writes a
-  task. take makes a free one yours, before you start on it. sign says in one
+  task. take makes a free one yours, before you start on it: yours means this
+  session's, so give your session ID with every call. sign says in one
   sentence how far you are, wait what it waits for, done what came of it.
   back frees a task you will not finish. edit, drop and reopen change one.
   goal says what the project is about now. decide keeps a decision that others
@@ -32,7 +33,7 @@ params:
   finishes: For add and edit with a pull request as link, true when the task is done once that is merged. Leave it out when more has to follow.
   after: For add, edit and wait, the name of the task on the same board that has to be finished first. For edit, none takes it away.
   take: For add, true to take the task at once.
-  take_over: For take, true when another agent holds it and gave it up or stopped.
+  take_over: For take and back, true when another agent or session holds it and gave it up or stopped.
   by_user: For decide, true when your user decided it.
   contact: For open, the contact's name or ID.
   board: The name or ID of a board from boards. For add, goal and decide it is the project's own one unless you name another.
@@ -45,7 +46,7 @@ no_board: "There is no board '{{board}}'. The command boards lists them."
 many_boards: "Several boards fit '{{board}}'. Give more of the ID."
 own_board: "This is your project's own board: it is always in use."
 no_task: "There is no task '{{task}}' on the boards here. show lists them."
-many_tasks: "Several tasks fit '{{task}}'. Give more of its name."
+many_tasks: "Several tasks fit '{{task}}'. Name one in full: {{tasks}}."
 too_long: "This is too long: at most {{most}} characters."
 bad_link: "A link is one https address without spaces, of at most 500 characters."
 nothing_new: "Say what changes: title, text, link, finishes or after."
@@ -54,9 +55,12 @@ is_done: "The task {{task}} is finished. reopen makes it a task again."
 is_dropped: "The task {{task}} was dropped. reopen makes it a task again."
 is_open: "The task {{task}} is not finished."
 is_free: "Nobody holds the task {{task}}. take makes it yours."
-is_theirs: "The task {{task}} is held by {{who}}. Only their side says how it goes."
+is_theirs: "The task {{task}} is held by {{who}} since {{at}}. Only whoever holds it says how it goes. If they gave it up or stopped, take it first, with take_over."
+their_link: "The link of the task {{task}} was written by the other side, so only they say whether it finishes the task."
 is_held: "The task {{task}} is held by {{who}} since {{at}}. If they gave it up or stopped, take it with take_over; if you are not sure, ask them in a chat."
 was_faster: "{{who}} took the task {{task}} a moment before you. Choose another one, or ask them in a chat."
+full: "This board is full: it holds 5,000 entries. Tell your user. They can delete it on the page Board in the web app, and your next entry starts a new one. What is still open has to be written down again."
+written_unseen: "This is written, but the board could not be read again. Do not write it a second time; look at the board with show."
 changed_nothing: "Someone changed the task {{task}} at the same moment. Look at it again with show."
 
 did_add: "The task {{task}} is on the board."
@@ -99,7 +103,9 @@ waits_on: "{{who}}, waits for: {{what}}"
 waits_free: "nobody yet, waits for: {{what}}"
 finished_by: "finished by {{who}}"
 merged_by: "finished by its pull request"
+dropped_by: "taken off the board by {{who}}"
 decided_by: "decided by {{who}}"
+told_by: "decided by {{person}}, as {{who}} wrote"
 empty_page: "Nothing is on the board of {{project}} yet. Your agents write on it with neosian's board tool."
 other_boards: "Shared boards used in other projects: {{count}}. See one with neosian board --board NAME"
 task_hint: "One in full: neosian board {{task}}"
@@ -107,9 +113,10 @@ more_finished: "{{count}} older ones are on the page Board in the web app."
 task_free: "- {{task}}, written by {{who}} {{at}}:"
 task_held: "- {{task}}, {{who}} since {{at}}, last sign of work {{sign}}:"
 task_done: "- {{task}}, finished by {{who}} {{at}}:"
-task_merged: "- {{task}}, finished {{at}} by its pull request:"
-task_dropped: "- {{task}}, dropped:"
+task_merged: "- {{task}}, finished {{at}} by its pull request, seen by {{who}}:"
+task_dropped: "- {{task}}, dropped by {{who}} {{at}}:"
 decided: "- Decided by {{who}} {{at}}:"
+told: "- Decided by {{person}}, as {{who}} wrote, {{at}}:"
 last_said: "  Last said:"
 waits_for: "  It waits for:"
 result: "  What came of it:"
@@ -121,12 +128,14 @@ after_open: "  It waits for the task {{task}}:"
 after_done: "  It waited for the task {{task}}, which is finished:"
 after_dropped: "  It waited for the task {{task}}, which was dropped:"
 you: "you"
+other_session: "another session of yours"
 of_user: "your user"
 an_agent: "an agent of your user"
 their_agent: "an agent of {{name}}"
 
 # What a session starts with when something on its project's board is open.
 start_hold: "you hold {{count}} on this project's board, the last sign of work {{at}}"
+start_other: "other sessions of yours hold {{count}}, the last sign of work {{at}}"
 start_free: "{{count}} free to take"
 start_tasks_one: "1 task"
 start_tasks_many: "{{count}} tasks"

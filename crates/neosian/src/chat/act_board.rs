@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::act::{Answer, heard, may_write};
 use super::board::{LINE_CHARS, State, TEXT_CHARS, TITLE_CHARS, Task, Who, link};
-use super::boards::{Held, short};
+use super::boards::{Held, find_task, short};
 use super::host::{Fail, Result};
 use super::pulls;
 use super::service::{Chats, with};
@@ -55,8 +55,11 @@ fn within(text: &str, most: usize) -> Result<&str> {
     Ok(text)
 }
 
-fn held(task: &Task, holder: &Who, key: &str, chat: &super::service::Chat) -> Fail {
-    let who = shown::who(holder, None, chat);
+/// Somebody else has the task: `key` says it.
+fn held(task: &Task, me: &Who, key: &str, chat: &super::service::Chat) -> Fail {
+    let holder = task.holder.as_ref();
+    let who = holder.map(|holder| shown::holder(holder, me, chat));
+    let who = who.unwrap_or_default();
     let since = task.since.as_deref().map(show::at);
     let words = [
         ("task", short(&task.id)),
@@ -123,10 +126,11 @@ impl Request {
         }
         let me = chats.writer();
         if let Some(wanted) = given(self.task.as_ref()) {
-            let (held, task) = one(&mut boards, wanted)?;
+            let (board, at) = find_task(&boards, wanted)?;
+            let (held, task) = (&boards[board], &boards[board].board.tasks[at]);
             return Ok(Answer {
-                text: shown::task(held, &held.board.tasks[task], &me),
-                json: json!({"board": held.chat.id, "task": held.board.tasks[task]}),
+                text: shown::task(held, task, &me),
+                json: json!({"board": held.chat.id, "task": task}),
             });
         }
         for held in &mut boards {
@@ -229,8 +233,8 @@ impl Request {
         if wanted.eq_ignore_ascii_case("none") {
             return Ok(Some(Value::Null));
         }
-        let found = held.find(wanted)?.ok_or_else(|| no_task(wanted))?;
-        Ok(Some(json!(found.id)))
+        let (_, at) = find_task(std::slice::from_ref(held), wanted)?;
+        Ok(Some(json!(held.board.tasks[at].id)))
     }
 
     /// What to write for this command, if it fits the task as it stands.
@@ -252,19 +256,18 @@ impl Request {
             _ => {}
         }
         let mut said = json!({"do": command, "task": task.id});
+        let other = task.state == State::Held && !task.is_of(me);
         match command {
-            "take" => {
-                let other = task.holder.as_ref().filter(|holder| !holder.same(me));
-                if let Some(holder) = other {
-                    if !self.take_over {
-                        return Err(held(task, holder, "is_held", chat));
-                    }
-                    said["over"] = json!(task.claim);
+            "take" | "back" => {
+                if other && !self.take_over {
+                    return Err(held(task, me, "is_held", chat));
                 }
+                // It counts for the holder this look saw, and no later one.
+                said["over"] = json!(task.claim);
             }
             "sign" | "wait" => {
-                if let Some(holder) = task.holder.as_ref().filter(|holder| !holder.mine) {
-                    return Err(held(task, holder, "is_theirs", chat));
+                if other {
+                    return Err(held(task, me, "is_theirs", chat));
                 }
                 let after = after.filter(|after| command == "wait" && !after.is_null());
                 let text = match (given(self.text.as_ref()), &after) {
@@ -279,8 +282,16 @@ impl Request {
             "edit" => {
                 let title = given(self.title.as_ref());
                 let title = title.map(|one| within(one, TITLE_CHARS)).transpose()?;
-                let kept = task.link.as_ref().filter(|_| self.finishes);
-                let kept = kept.map(|link| link.address.clone());
+                let kept = match &task.link {
+                    Some(link) if self.finishes && self.link.is_none() => {
+                        // Whoever writes a link has it looked up from here.
+                        if !link.by.mine {
+                            return not("their_link");
+                        }
+                        Some(link.address.clone())
+                    }
+                    _ => None,
+                };
                 let address = self.address()?.or(kept);
                 let finishes = address.as_ref().map(|_| self.finishes);
                 let news = [
@@ -307,56 +318,33 @@ impl Request {
     fn change(&self, home: &Path, chats: &Chats) -> Result<Answer> {
         let wanted = self.need("task", self.task.as_ref())?;
         let mut boards = self.boards(home, chats)?;
-        let (held, at) = one(&mut boards, wanted)?;
-        self.may_write(home, held)?;
-        let said = self.said(held, &held.board.tasks[at], &chats.writer())?;
-        let (_, me) = chats.write_entry(held, &said)?;
-        let task = &held.board.tasks[at];
+        let (board, at) = find_task(&boards, wanted)?;
+        let held_here = &mut boards[board];
+        self.may_write(home, held_here)?;
+        let said = self.said(held_here, &held_here.board.tasks[at], &chats.writer())?;
+        let (_, me) = chats.write_entry(held_here, &said)?;
+        let task = &held_here.board.tasks[at];
         let counted = match self.command.as_str() {
-            "take" => task.holder.as_ref().is_some_and(|holder| holder.same(&me)),
+            "take" | "sign" | "wait" => task.is_of(&me),
             "back" | "reopen" => task.state == State::Free,
             "done" => task.state == State::Done,
-            "wait" => held.board.waits(task) || task.after.is_some(),
+            "drop" => task.state == State::Dropped,
             _ => true,
         };
         let name = [("task", short(&task.id))];
-        match &task.holder {
-            Some(holder) if !counted && self.command == "take" => {
-                return Err(held_by(task, holder, &held.chat));
-            }
-            _ if !counted => return Err(Fail::Said(fill("changed_nothing", &name))),
-            _ => {}
+        if !counted {
+            return Err(match (task.state, self.command.as_str()) {
+                (State::Held, "take" | "sign" | "wait" | "back") => {
+                    held(task, &me, "was_faster", &held_here.chat)
+                }
+                _ => Fail::Said(fill("changed_nothing", &name)),
+            });
         }
         Ok(Answer {
             text: fill(&format!("did_{}", self.command), &name),
-            json: json!({"board": held.chat.id, "task": task}),
+            json: json!({"board": held_here.chat.id, "task": task}),
         })
     }
-}
-
-fn held_by(task: &Task, holder: &Who, chat: &super::service::Chat) -> Fail {
-    held(task, holder, "was_faster", chat)
-}
-
-fn no_task(wanted: &str) -> Fail {
-    let shown = super::people::one_line(wanted, 40);
-    Fail::Said(fill("no_task", &[("task", &shown)]))
-}
-
-/// The board and the place on it of the one task `wanted` names.
-fn one<'a>(boards: &'a mut [Held], wanted: &str) -> Result<(&'a mut Held, usize)> {
-    let mut found = None;
-    for (number, held) in boards.iter().enumerate() {
-        if let Some(task) = held.find(wanted)? {
-            if found.is_some() {
-                return Err(Fail::Said(fill("many_tasks", &[("task", wanted)])));
-            }
-            let at = held.board.tasks.iter().position(|one| one.id == task.id);
-            found = at.map(|at| (number, at));
-        }
-    }
-    let (number, at) = found.ok_or_else(|| no_task(wanted))?;
-    Ok((&mut boards[number], at))
 }
 
 /// Write down which pull requests of open tasks are merged. Only links from this

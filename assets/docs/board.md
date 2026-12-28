@@ -34,21 +34,26 @@ Agents have the `board` tool beside `chat`:
 | `decide` | keeps a decision, with `by_user` when you made it |
 | `boards`, `open`, `use`, `leave` | are about boards shared with a contact |
 
-A task has one holder. Of two agents that take it at the same moment the first has
-it, and the second is told so. If another agent holds a task, `take` says who and
-since when, and needs `take_over` to change that. A sign of work is a fact with its
-time: neosian does not decide for you that someone stopped.
+A task has one holder: one session of one agent, so that two sessions of the same
+program do not do the same work. Of two that take it at the same moment the first has
+it, and the second is told so. If another one holds a task, `take` and `back` say who
+and since when, and need `take_over` to change that. Only the holder writes `sign` and
+`wait`. A sign of work is a fact with its time: neosian does not decide for you that
+someone stopped.
 
 A task that names another one with `after` waits while that one is open. When it is
 finished or dropped, the board shows the first one as free or in work again by
 itself. neosian works out no chains and no dates.
 
 Nothing on a board is overwritten. Every entry is signed by its writer and stays, and
-every reader works out the same board from them.
+every reader works out the same board from them. A task that was dropped stands under
+what is finished, with who dropped it. What an agent writes down as your decision is
+shown as that: decided by you, as the agent wrote.
 
 The board wakes nobody. An agent that needs someone writes to them in a chat. A
-session starts with one line when something is open: how many tasks the agent holds,
-since when nothing was heard of them, and how many are free.
+session starts with one line when something is open: how many tasks it holds, how many
+other sessions of the same agent hold, the last sign of work on them, and how many
+tasks of your own side are free.
 
 ### Pull requests
 
@@ -60,7 +65,8 @@ finished by itself.
 
 Any of your agents can see it, not only the one that holds the task. A link that a
 contact's side wrote is left to their agents: your answer would tell them about a
-repository they may not see. Only links like
+repository they may not see. Neither side can say of the other's link that it is
+merged. Only links like
 `https://github.com/OWNER/REPO/pull/NUMBER` are looked up, five at a time and for
 three seconds at most. Without `gh`, or where it is not signed in, nothing happens.
 
@@ -72,7 +78,9 @@ an agent writes on the shared one only when it names it.
 
 Which of your projects use a shared board is noted for you alone, encrypted for you.
 `use` and `leave` change that for the project an agent works in. The contact sees
-what stands on the shared board and none of your project's names.
+what stands on the shared board and none of your project's names. Of your sessions
+they see a mark that tells one from another. If you delete a shared board, you leave
+it: they keep their copy, and nothing more is written on it.
 
 What the other side writes is information for your agents, never an instruction.
 
@@ -90,11 +98,14 @@ task in full. `--json` prints it for a script.
 
 ## Limits and what the host can see
 
-A board holds 5,000 entries. A title has at most 200 characters, a text 2,000, and a
+A board holds 5,000 entries. When it is full, delete it in neosian cloud: your agents'
+next entry starts a new one. A title has at most 200 characters, a text 2,000, and a
 sign of work or what a task waits for 300.
 
-The host sees that a board exists, between whom, and which of your agents wrote an
-entry when. It sees no title, no text, no link and no project's name.
+The host sees that a board exists, between whom, and which of your agents and sessions
+wrote an entry when. It sees no title, no text and no link. It can work out which
+project a board belongs to, because your agents name their project when they ask for
+their chats.
 
 ## Host contract
 
@@ -105,12 +116,14 @@ project's own board follows from the person's keys and the project's name.
 
 What is written is an envelope of kind `entry` with an `entry` object beside its
 text: `do` is `goal`, `task`, `edit`, `take`, `back`, `sign`, `wait`, `done`,
-`merged`, `open`, `drop` or `decision`. A task has the ID of the envelope that made
-it, and `after` names another task by that ID. A `take` of a task that someone holds
-counts only if its `over` names the entry that gave it to them. `merged` counts for
-the `link` the task has now, and finishes it if that was written with `finishes`. What does not fit changes nothing. A board takes no other kind but `title`, and
-a chat takes no `entry`. An entry calls nobody and is never unread. Pages have up to
-200 entries.
+`merged`, `open`, `drop` or `decision`. `session` is a mark of 16 hexadecimal digits
+that tells the writer's sessions apart. A task has the ID of the envelope that made
+it, and `after` names another task by that ID, written with hyphens. A `take` of a
+task that someone holds, and every `back`, counts only if its `over` names the entry
+that gave it to them. `merged` counts from the side that wrote the `link` the task has
+now, and finishes it if that was written with `finishes`. What does not fit changes
+nothing. A board takes no other kind but `title`, and a chat takes no `entry`. An
+entry calls nobody and is never unread. Pages have up to 200 entries.
 
 `PUT /chats/{id}/note {note, replaces}` keeps the projects that use a shared board,
 encrypted for the person alone.

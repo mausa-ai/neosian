@@ -17,6 +17,12 @@ class BoardHost(ChatHost):
 
     # A host from before boards, which knows no kind of chat.
     old = False
+    # How many boards stand on one page of their list.
+    listed = 100
+    # The number that the entries of a board begin after.
+    ahead = 0
+    # Takes what is written and then answers nothing.
+    silent = False
 
     def board(self, title: str, *, own: bool = False) -> str:
         """A board that Bo opened with Ada."""
@@ -74,7 +80,13 @@ class BoardHost(ChatHost):
             wanted = query.get("kind", "chat")
             found, answer = super().chat(path, data)
             rows = [one for one in answer["chats"] if one["kind"] == wanted]
-            return found, answer | {"chats": rows}
+            if wanted == "chat":
+                return found, answer | {"chats": rows}
+            # Its times are places in the list, so that a page has a next one.
+            first = int(query["before"][17:19]) if "before" in query else 0
+            last = first + self.listed
+            after = f"2026-12-28T10:00:{last:02d}+00:00" if rows[last:] else None
+            return found, {"chats": rows[first:last], "next": after}
         kept = self.chats.get(parts[1], {}) if len(parts) > 1 else {}
         if parts[2:] == ["note"]:
             if (kept.get("note_version") or 0) != data["replaces"]:
@@ -86,7 +98,19 @@ class BoardHost(ChatHost):
             assert data["envelope"]["kind"] in kinds
             calls = ("to", "wake", "question", "answers")
             assert not kept.get("kind") or not any(data.get(key) for key in calls)
+            written = super().chat(path, data)
+            self.unheard = self.silent
+            return written
+        if parts[2:] == ["messages"] and self.unheard:
+            return 503, {"code": "unavailable", "message": "no"}
         return super().chat(path, data)
+
+    unheard = False
+
+    def stored(self, chat: str, seq: int) -> dict[str, Any]:
+        found = super().stored(chat, seq)
+        ahead = self.ahead if self.chats[chat].get("kind") else 0
+        return found | {"seq": seq + ahead}
 
 
 @contextmanager

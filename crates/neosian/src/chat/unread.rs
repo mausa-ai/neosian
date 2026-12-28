@@ -2,6 +2,7 @@
 //! names and words stay in the chats, which the agent reads as such.
 
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use super::board::State;
 use super::service::within;
@@ -30,8 +31,12 @@ pub fn line(payload: &Payload, agent: &str, session: &str) -> Option<String> {
         ..Me::default()
     };
     let me = me.noted(&home);
+    let named = Me {
+        session: Some(session.into()),
+        ..me.clone()
+    };
     let (rows, asked, board) = std::thread::scope(|scope| {
-        let board = scope.spawn(|| board(&home, &me));
+        let board = scope.spawn(|| board(&home, &named));
         let asked = scope.spawn(|| turn::asked(&home, &me).unwrap_or(0));
         let rows = turn::listed(&home, &me).unwrap_or_default();
         let asked = asked.join().unwrap_or(0);
@@ -59,32 +64,44 @@ fn counted(key: &str, count: usize) -> Option<String> {
 }
 
 /// What the board of the project here asks of this agent when a session
-/// starts: how much it holds and how much is free. It counts; what stands on
-/// the board is read there.
+/// starts: how much this session and others of the agent hold, and how much of
+/// the person's own is free. It counts; what stands on the board is read there.
 fn board(home: &Path, me: &Me) -> Option<String> {
     let line = within(home, me, turn::QUICK, |chats| {
+        // A long board is no reason for a session to start late.
+        let until = Instant::now() + Duration::from_secs(turn::QUICK);
         let mine = chats.writer();
-        let (mut held, mut free, mut last) = (0, 0, String::new());
+        let (mut held, mut other, mut free) = (0, 0, 0);
+        let (mut last, mut heard) = (String::new(), String::new());
         for one in chats.boards_here()? {
-            let board = chats.hold(one.chat)?.board;
+            let board = chats.hold_until(one.chat, Some(until))?.board;
             for task in &board.tasks {
-                let own = task.holder.as_ref().is_some_and(|one| one.same(&mine));
-                free += usize::from(task.state == State::Free && !board.waits(task));
-                if own && task.state == State::Held && mine.card.is_some() {
-                    held += 1;
-                    let sign = task.sign.as_ref().map(|sign| sign.at.clone());
-                    last = last.max(sign.unwrap_or_default());
-                }
+                let ready = task.state == State::Free && !board.waits(task);
+                free += usize::from(ready && task.by.mine);
+                let holder = task.holder.as_ref().filter(|_| task.state == State::Held);
+                let holder = holder.filter(|one| mine.card.is_some() && one.agent(&mine));
+                let Some(holder) = holder else { continue };
+                let (count, last) = match holder.same(&mine) {
+                    true => (&mut held, &mut last),
+                    false => (&mut other, &mut heard),
+                };
+                *count += 1;
+                let sign = task.sign.as_ref().map(|sign| sign.at.clone());
+                *last = sign.unwrap_or_default().max(last.clone());
             }
         }
         let tasks = |count: usize| match count {
             1 => words::say("start_tasks_one"),
             _ => words::fill("start_tasks_many", &[("count", &count.to_string())]),
         };
-        let last = at(&last);
-        let holds = [("count", &*tasks(held)), ("at", &last)];
+        let holds = |key: &str, count: usize, last: &str| {
+            let last = at(last);
+            let words = [("count", &*tasks(count)), ("at", &last)];
+            (count > 0).then(|| words::fill(key, &words))
+        };
         let parts = [
-            (held > 0).then(|| words::fill("start_hold", &holds)),
+            holds("start_hold", held, &last),
+            holds("start_other", other, &heard),
             (free > 0).then(|| words::fill("start_free", &[("count", &tasks(free))])),
         ];
         let parts: Vec<String> = parts.into_iter().flatten().collect();

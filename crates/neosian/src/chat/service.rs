@@ -298,7 +298,7 @@ impl Chats {
         }
         (message.reply_to, message.tags) = (about.reply_to, about.tags);
         (message.question, message.answer) = (about.question, about.answer);
-        message.entry = about.entry;
+        message.entry = about.entry.filter(|_| envelope.kind == Kind::Entry);
         (message, envelope.members())
     }
 

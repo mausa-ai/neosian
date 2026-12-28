@@ -7,7 +7,7 @@ use clap::Args;
 use serde_json::json;
 
 use super::board::{State, Task, Who};
-use super::boards::{Held, short};
+use super::boards::{Held, find_task, short};
 use super::cli::{Shared, failed};
 use super::host::{Fail, Result};
 use super::service::with;
@@ -92,11 +92,11 @@ impl<W: Write> Page<'_, W> {
         let before = self.held.board.before(task);
         let waits = before.map(|one| &one.title).or(task.waits.as_ref());
         let (at, about) = match (&task.state, &task.ended, waits) {
-            (State::Done, Some(end), _) => {
-                let key = if end.merged {
-                    "merged_by"
-                } else {
-                    "finished_by"
+            (State::Done | State::Dropped, Some(end), _) => {
+                let key = match task.state {
+                    State::Dropped => "dropped_by",
+                    _ if end.merged => "merged_by",
+                    _ => "finished_by",
                 };
                 (&*end.at, fill(key, &[("who", &self.who(&end.by))]))
             }
@@ -153,7 +153,7 @@ impl<W: Write> Page<'_, W> {
         self.step("work", &work)?;
         self.step("waits", &waits)?;
         let ended = |task: &&Task| task.ended.as_ref().map(|end| end.at.clone());
-        let mut done = some(&|task| task.state == State::Done);
+        let mut done = some(&|task| !task.is_open());
         done.sort_by_key(|task| std::cmp::Reverse(ended(task)));
         done.truncate(LATEST);
         if done.is_empty() && board.decisions.is_empty() {
@@ -162,11 +162,17 @@ impl<W: Write> Page<'_, W> {
         self.view.step(say("finished").trim_end_matches(':'))?;
         done.iter().try_for_each(|task| self.task(task))?;
         for one in board.decisions.iter().rev().take(LATEST) {
-            let decider = Who {
-                human: one.human || one.by.human,
+            let person = Who {
+                human: true,
                 ..one.by.clone()
             };
-            let about = fill("decided_by", &[("who", &self.who(&decider))]);
+            let words = [("who", &*self.who(&one.by)), ("person", &self.who(&person))];
+            let key = if one.is_told() {
+                "told_by"
+            } else {
+                "decided_by"
+            };
+            let about = fill(key, &words);
             self.row(&one.at, &one.text, &about, "")?;
         }
         Ok(())
@@ -206,22 +212,18 @@ fn show(
     out: &mut impl Write,
 ) -> io::Result<Option<Fail>> {
     if let Some(wanted) = &args.task {
-        for held in boards {
-            match held.find(wanted) {
-                Ok(None) => {}
-                Err(fail) => return Ok(Some(fail)),
-                Ok(Some(task)) if args.shared.json => {
-                    let row = json!({"board": held.chat.id, "task": task});
-                    return writeln!(out, "{row}").map(|()| None);
-                }
-                Ok(Some(task)) => {
-                    let (view, clock) = (page(out), Clock::here());
-                    return Page { view, clock, held }.one(task).map(|()| None);
-                }
-            }
+        let (board, at) = match find_task(boards, wanted) {
+            Ok(found) => found,
+            Err(fail) => return Ok(Some(fail)),
+        };
+        let held = &boards[board];
+        let task = &held.board.tasks[at];
+        if args.shared.json {
+            let row = json!({"board": held.chat.id, "task": task});
+            return writeln!(out, "{row}").map(|()| None);
         }
-        let wanted = super::people::one_line(wanted, 40);
-        return Ok(Some(Fail::Said(fill("no_task", &[("task", &wanted)]))));
+        let (view, clock) = (page(out), Clock::here());
+        return Page { view, clock, held }.one(task).map(|()| None);
     }
     if args.shared.json {
         let rows: Vec<_> = boards.iter().map(held).collect();
