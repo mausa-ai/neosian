@@ -1,6 +1,6 @@
-//! The boards of a person's agents on the host. The person has one of their
-//! own for each project; one with a contact is opened on purpose, and which
-//! projects use it is noted for the person alone.
+//! The boards of a person's agents on the host. One is for the person's own
+//! agents, or it belongs to a chat and to everyone in that. Which projects use
+//! it is noted for the person alone.
 
 use std::time::Instant;
 
@@ -11,7 +11,7 @@ use super::board::{Board, Entry, Who, fold};
 use super::calling::Aim;
 use super::envelope::Kind;
 use super::host::{Fail, Result};
-use super::keys::Keyring;
+use super::keys::Bundle;
 use super::reading::{Window, refuse_repeats};
 use super::service::{Chat, Chats, Message, StoredChat, title};
 use super::words::board::{fill, say};
@@ -33,16 +33,19 @@ pub struct Listed {
     pub chat: Chat,
     /// The person's projects that use it.
     pub projects: Vec<String>,
-    version: u64,
+    /// The board that it went on as, in a chat with a contact.
+    pub goes_on: Option<String>,
+    pub(super) version: u64,
     /// All that is noted, so that what a later version adds is not lost.
-    kept: Map<String, Value>,
+    pub(super) kept: Map<String, Value>,
 }
 
 /// A board that was read to its end.
 pub struct Held {
     pub chat: Chat,
     pub board: Board,
-    messages: Vec<Message>,
+    pub goes_on: Option<String>,
+    pub(super) messages: Vec<Message>,
 }
 
 fn entry(message: &Message) -> Option<Entry> {
@@ -82,16 +85,6 @@ impl Listed {
 }
 
 impl Held {
-    fn new(chat: Chat, messages: Vec<Message>) -> Self {
-        let mut held = Self {
-            chat,
-            board: Board::default(),
-            messages,
-        };
-        held.fold();
-        held
-    }
-
     fn fold(&mut self) {
         refuse_repeats(&mut self.messages);
         let entries: Vec<Entry> = self.messages.iter().filter_map(entry).collect();
@@ -129,15 +122,6 @@ pub fn find_task(boards: &[Held], wanted: &str) -> Result<(usize, usize)> {
     }
 }
 
-/// Every machine and browser of the person knows the ID of a project's own board.
-pub fn board_id(own: &Keyring, project: &str) -> String {
-    let seed = own.own_seed("board", &[project]);
-    let first = seed.first_chunk::<16>().expect("32 bytes hold 16");
-    uuid::Builder::from_random_bytes(*first)
-        .into_uuid()
-        .to_string()
-}
-
 impl Chats {
     fn listed(&self, stored: StoredChat) -> Listed {
         let version = stored.note_version;
@@ -150,16 +134,12 @@ impl Chats {
         let chat = self.shown(stored);
         let noted = kept.get("projects").and_then(Value::as_array);
         let noted = noted.into_iter().flatten().filter_map(Value::as_str);
-        let mut projects: Vec<String> = noted.map(str::to_owned).collect();
-        if chat.contact.is_none() {
-            // Its own project, whatever it is called now.
-            let known = chat.title.iter().chain(&self.me.project);
-            let own = known.filter(|name| board_id(&self.own, name) == chat.id);
-            projects = own.take(1).cloned().collect();
-        }
+        let projects = noted.map(str::to_owned).collect();
+        let goes_on = kept.get("goes_on").and_then(Value::as_str);
         Listed {
             chat,
             projects,
+            goes_on: goes_on.map(str::to_owned),
             version,
             kept,
         }
@@ -199,12 +179,15 @@ impl Chats {
         Ok(found)
     }
 
-    /// A board by the beginning of its ID or by its title.
+    /// A board by the beginning of its ID or of its chat's, or by its title.
     pub fn find_board(&self, wanted: &str) -> Result<Listed> {
         let wanted = wanted.trim();
         let called = |one: &Listed| {
             let title = one.chat.title.as_deref().unwrap_or_default();
-            names(wanted, &one.chat.id) || title.to_lowercase() == wanted.to_lowercase()
+            let of = one.chat.of.as_deref().unwrap_or_default();
+            // One that went on elsewhere is only meant where its ID is given.
+            let now = title.to_lowercase() == wanted.to_lowercase() || names(wanted, of);
+            names(wanted, &one.chat.id) || now && one.goes_on.is_none()
         };
         let mut found = self.boards()?.into_iter().filter(called);
         let words = [("board", title(wanted))];
@@ -216,13 +199,18 @@ impl Chats {
         }
     }
 
-    pub fn hold(&self, chat: Chat) -> Result<Held> {
-        self.hold_until(chat, None)
+    pub fn hold(&self, one: Listed) -> Result<Held> {
+        self.hold_until(one, None)
     }
 
     /// Read a board to its end, or not at all when that takes too long.
-    pub fn hold_until(&self, chat: Chat, until: Option<Instant>) -> Result<Held> {
-        let mut held = Held::new(chat, Vec::new());
+    pub fn hold_until(&self, one: Listed, until: Option<Instant>) -> Result<Held> {
+        let mut held = Held {
+            chat: one.chat,
+            board: Board::default(),
+            goes_on: one.goes_on,
+            messages: Vec::new(),
+        };
         self.newer(&mut held, until)?;
         Ok(held)
     }
@@ -249,53 +237,61 @@ impl Chats {
         }
     }
 
-    /// The project's own board, made by the first who writes on it.
-    pub fn own_board(&self) -> Result<Chat> {
-        let project = self.me.project.as_deref();
-        let project = project.ok_or_else(|| Fail::Said(say("no_project")))?;
-        let id = board_id(&self.own, project);
-        match self.chat(&id) {
-            Err(fail) if fail.code() == "chat_not_found" => {}
-            found => return found,
-        }
-        match self.begin_board(&id, None, project) {
-            // Another session made it at the same moment.
-            Err(fail) if fail.code() == "conflict" => self.chat(&id),
-            made => made,
-        }
+    /// What the person keeps about a board, for `seal_own`'s one reader.
+    pub(super) fn noting(&self, board: &str, kept: &Map<String, Value>) -> String {
+        self.own.seal_own(NOTE, &[board], &json!(kept))
     }
 
-    fn begin_board(&self, id: &str, contact: Option<&str>, named: &str) -> Result<Chat> {
+    /// Make a board, for a chat and everyone in it when there is one. The
+    /// project here uses it.
+    pub fn create_board(&self, named: &str, chat: Option<&Chat>) -> Result<Listed> {
+        let projects: Vec<&String> = self.me.project.iter().collect();
+        self.begin_board(named, chat, json!({"projects": projects}), |_, _| {
+            Ok(json!({}))
+        })
+    }
+
+    /// `more` gives what else the request holds, for the new board's ID and
+    /// everyone who reads it.
+    pub(super) fn begin_board(
+        &self,
+        named: &str,
+        chat: Option<&Chat>,
+        note: Value,
+        more: impl FnOnce(&str, &[Bundle]) -> Result<Value>,
+    ) -> Result<Listed> {
+        let id = uuid::Uuid::new_v4().to_string();
+        let contact = chat.and_then(|chat| chat.contact.as_deref());
         let members = self.members(contact)?;
         let about = self.about(contact, None);
-        let title = self.envelope(&members, (id, Kind::Title), &title(named), &about)?;
-        let body = json!({"id": id, "kind": "board", "contact_id": contact, "title": title});
+        let mut kept = note.as_object().cloned().unwrap_or_default();
+        kept.insert("v".into(), json!(1));
+        let mut body = more(&id, &members)?;
+        for (key, value) in [
+            ("id", json!(id)),
+            ("kind", json!("board")),
+            ("contact_id", json!(contact)),
+            ("chat_id", json!(chat.map(|chat| &chat.id))),
+            ("note", json!(self.noting(&id, &kept))),
+            (
+                "title",
+                json!(self.envelope(&members, (&id, Kind::Title), &title(named), &about)?),
+            ),
+        ] {
+            body[key] = value;
+        }
         match self.host.post::<StoredChat>("chats", &body) {
-            Ok(stored) => Ok(self.shown(stored)),
+            Ok(stored) => Ok(self.listed(stored)),
+            // The ID is this board's alone: finding it means it was made.
             Err(Fail::Unreachable) => self
-                .chat(id)
+                .find_board(&id)
                 .map_err(|_| Fail::Said(super::words::say("unconfirmed"))),
             Err(fail) => Err(fail),
         }
     }
 
-    /// Open a board with a contact, and use it in the project here.
-    pub fn open_board(&self, contact: &str, title: &str) -> Result<Listed> {
-        let contact = self.find(contact)?.id.clone();
-        let id = uuid::Uuid::new_v4().to_string();
-        self.begin_board(&id, Some(&contact), title)?;
-        let made = self.find_board(&id)?;
-        match self.me.project {
-            Some(_) => self.use_board(made, true),
-            None => Ok(made),
-        }
-    }
-
-    /// Note that the project here uses a shared board, or does not any more.
+    /// Note that the project here uses a board, or does not any more.
     pub fn use_board(&self, mut one: Listed, uses: bool) -> Result<Listed> {
-        if one.chat.contact.is_none() {
-            return Err(Fail::Said(say("own_board")));
-        }
         let project = self.me.project.as_deref();
         let project = project.ok_or_else(|| Fail::Said(say("no_project")))?;
         if one.here(project) == uses {
@@ -307,11 +303,11 @@ impl Chats {
         }
         one.kept.insert("v".into(), json!(1));
         one.kept.insert("projects".into(), json!(one.projects));
-        let sealed = self.own.seal_own(NOTE, &[&one.chat.id], &json!(one.kept));
         #[derive(Deserialize)]
         struct Saved {
             version: u64,
         }
+        let sealed = self.noting(&one.chat.id, &one.kept);
         let body = json!({"note": sealed, "replaces": one.version});
         let path = format!("chats/{}/note", one.chat.id);
         let saved: Saved = self.host.put(&path, &body)?;
@@ -344,7 +340,7 @@ impl Chats {
 
     /// What tells this session from others of the same agent on a board. The
     /// other side of a shared one learns no more than that.
-    fn mark(&self) -> Option<String> {
+    pub(super) fn mark(&self) -> Option<String> {
         let session = self.me.session.as_deref()?;
         let seed = self.own.own_seed("board session", &[session]);
         let first = seed.first_chunk::<8>().expect("32 bytes hold 8");

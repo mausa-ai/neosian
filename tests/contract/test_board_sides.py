@@ -13,6 +13,7 @@ from tests.contract.test_board import (
     board,
     host,
     named,
+    plans,
     project,
     refused,
     works,
@@ -20,7 +21,7 @@ from tests.contract.test_board import (
 from tests.contract.test_chat_setup import start
 
 pytestmark = pytest.mark.contract
-__all__ = ["host", "project"]
+__all__ = ["host", "plans", "project"]
 
 
 def before_the_next(host: BoardHost, act: Any) -> None:
@@ -35,7 +36,7 @@ def before_the_next(host: BoardHost, act: Any) -> None:
     host.add = late  # type: ignore[method-assign]
 
 
-@pytest.mark.usefixtures("project")
+@pytest.mark.usefixtures("plans")
 def test_a_task_belongs_to_one_session_of_an_agent(
     binary: Binary, host: BoardHost
 ) -> None:
@@ -85,6 +86,7 @@ def test_a_contact_speaks_for_their_side_alone(
     assert "written by the other side" in text
     # What they wrote is no work that waits for this person's agents.
     assert "free to take" not in start(binary)
+    works(binary, "create", title="Plans")
     works(binary, "add", title="Own")
     assert "1 task free to take" in start(binary)
 
@@ -112,7 +114,7 @@ def test_two_tasks_of_one_beginning_are_named_in_full(
     assert "yours" in works(binary, "take", task=second)
 
 
-@pytest.mark.usefixtures("project")
+@pytest.mark.usefixtures("plans")
 def test_what_arrived_is_not_written_a_second_time(
     binary: Binary, host: BoardHost
 ) -> None:
@@ -130,7 +132,7 @@ def test_what_arrived_is_not_written_a_second_time(
     assert len(host.entries(place)) == 2
 
 
-@pytest.mark.usefixtures("project")
+@pytest.mark.usefixtures("plans")
 def test_a_board_is_found_however_many_there_are(
     binary: Binary, host: BoardHost
 ) -> None:

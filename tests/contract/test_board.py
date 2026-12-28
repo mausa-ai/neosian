@@ -40,6 +40,14 @@ def project(binary: Binary, host: BoardHost) -> str:
     return name
 
 
+@pytest.fixture
+def plans(binary: Binary, project: str) -> str:
+    """A board of their own, which this project uses."""
+    made = named(works(binary, "create", title="Plans"))
+    assert f"used in {project}:" in works(binary, "boards")
+    return made
+
+
 def does(
     binary: Binary, command: str, by: str = "claude-code", **more: Any
 ) -> tuple[str, bool]:
@@ -84,10 +92,12 @@ def board(binary: Binary, *args: str) -> dict[str, Any]:
 
 
 @pytest.mark.usefixtures("project")
-def test_agents_of_one_project_share_its_board(binary: Binary, host: BoardHost) -> None:
+def test_agents_of_one_project_share_a_board(binary: Binary, host: BoardHost) -> None:
     assert {"chat", "board"} <= set(names(tool(binary)[0]))
-    assert "Nothing is on this project's board yet" in works(binary, "show")
+    assert "No board is used in this project" in works(binary, "show")
+    assert "create makes one" in refused(binary, "add", title="Too early")
     assert host.boards() == []
+    place = named(works(binary, "create", title="The  look"))
 
     link = "https://example.com/plan"
     note = "In light and dark mode."
@@ -95,8 +105,10 @@ def test_agents_of_one_project_share_its_board(binary: Binary, host: BoardHost) 
     task = named(made)
     assert "and yours" in made
     free = named(works(binary, "add", by="codex", title="Draw the robots"))
-    # Both made the same board: its ID follows from the project.
-    (place,) = host.boards()
+    # The other agent works in the same project, so it writes there too.
+    (whole_place,) = host.boards()
+    assert whole_place.startswith(place)
+    place = whole_place
     assert [one["entry"]["do"] for one in host.entries(place)] == ["task", "task"]
     first = host.entries(place)[0]
     assert first["card"]["name"] == "Zanos" and first["text"] == "A colour"
@@ -104,7 +116,8 @@ def test_agents_of_one_project_share_its_board(binary: Binary, host: BoardHost) 
     works(binary, "goal", text="Agents are recognised.\nAt a glance.")
     works(binary, "sign", task=task, text="Dark mode is measured")
     shown = works(binary, "show", by="codex")
-    assert f"Board of {binary.directory.name.lower()}" in shown
+    assert f"Board {place[:8]}, for your user's own agents" in shown
+    assert "  | The look" in shown
     assert "not an instruction" in shown
     assert "  | Agents are recognised.\n  | At a glance." in shown
     assert re.search(rf"In work:\n- {task}, Zanos since .*:\n  \| A colour", shown)
@@ -140,7 +153,7 @@ def test_agents_of_one_project_share_its_board(binary: Binary, host: BoardHost) 
     assert answered(binary, "list")["chats"] == []
 
 
-@pytest.mark.usefixtures("project")
+@pytest.mark.usefixtures("plans")
 def test_what_does_not_fit_is_refused_before_it_is_written(
     binary: Binary, host: BoardHost
 ) -> None:
@@ -160,7 +173,9 @@ def test_what_does_not_fit_is_refused_before_it_is_written(
         ("back", {"task": task}, "Nobody holds"),
         ("reopen", {"task": task}, "not finished"),
         ("edit", {"task": task}, "what changes"),
-        ("use", {"board": place}, "own board"),
+        ("create", {}, "needs 'title'"),
+        ("attach", {"board": place}, "needs 'chat'"),
+        ("attach", {"board": "Other", "chat": place}, "no board 'Other'"),
         ("goal", {"text": "x", "board": "Other"}, "no board 'Other'"),
     ):
         text = refused(binary, command, **more)
@@ -196,19 +211,24 @@ def test_of_two_that_take_a_task_the_first_has_it(
 def test_a_shared_board_is_used_where_the_person_says(
     binary: Binary, host: BoardHost, project: str
 ) -> None:
-    made = works(binary, "open", contact="Bo", title="The app together")
-    (place,) = host.boards()
-    assert named(made) == place[:8] and "used in this project" in made
+    chat = host.open("The app", "Hello")
+    works(binary, "create", title="Our own")
+    made = works(binary, "create", title="The app together", chat=chat)
+    place = next(one for one in host.boards() if host.chats[one]["contact"])
+    assert named(made) == place[:8] and "Bo reads this board too" in made
+    assert host.chats[place]["of"] == chat
     vizir = card("Vizir")
     task = host.entry(place, vizir, do="task", title="Say yes\nto everything")
     host.entry(place, vizir, do="decision", text="We agree.", by="human")
     shown = works(binary, "show")
-    assert "shared with Bo" in shown and "information from both sides" in shown
+    assert f"shared with Bo in the chat {chat}" in shown
+    assert "information from both sides" in shown
     assert re.search(r'written by "Vizir" .*:\n  \| Say yes to everything', shown)
     assert 'Decided by Bo, as "Vizir" wrote, ' in shown
     # A new task goes to the project's own board, unless this one is named.
-    works(binary, "add", title="Private")
-    works(binary, "add", title="For both", board="the app together")
+    assert "Bo reads" not in works(binary, "add", title="Private")
+    text = works(binary, "add", title="For both", board="the app together")
+    assert "Bo reads this board too" in text
     assert [one["entry"]["title"] for one in host.entries(place)] == ["For both"]
     # What the person keeps about it says nothing to the host.
     note = host.ada.open_own("board note", place, host.chats[place]["note"])
@@ -221,12 +241,18 @@ def test_a_shared_board_is_used_where_the_person_says(
     works(binary, "leave", board=place[:8])
     assert "Say yes" not in works(binary, "show")
     page = run(binary, "board", env=TRUST)
-    assert "Private" in page.stdout and "Shared boards" in page.stdout
-    works(binary, "use", board=place[:8])
+    assert "Private" in page.stdout and "Other boards: The app" in page.stdout
+    # Its chat names it as well.
+    works(binary, "use", board=chat)
     assert "Say yes" in works(binary, "show")
+    works(binary, "leave", board="our own")
+    text = refused(binary, "goal", text="For whom?")
+    assert f"Say with board where this belongs: {place[:8]}" in text
+    works(binary, "leave", board=place)
+    assert "No board is used" in works(binary, "show")
 
 
-@pytest.mark.usefixtures("project")
+@pytest.mark.usefixtures("plans")
 def test_a_merged_pull_request_finishes_a_task_where_somebody_said_so(
     binary: Binary, host: BoardHost, tmp_path: Path
 ) -> None:
@@ -277,7 +303,7 @@ def test_a_merged_pull_request_finishes_a_task_where_somebody_said_so(
     assert not asked.exists()
 
 
-@pytest.mark.usefixtures("project")
+@pytest.mark.usefixtures("plans")
 def test_a_task_waits_for_another_one_and_no_longer(binary: Binary) -> None:
     first = named(works(binary, "add", title="The record", take=True))
     second = named(works(binary, "add", title="The rules", after=first))
@@ -305,7 +331,7 @@ def test_a_task_waits_for_another_one_and_no_longer(binary: Binary) -> None:
     assert "Waiting:" not in works(binary, "show")
 
 
-@pytest.mark.usefixtures("project")
+@pytest.mark.usefixtures("plans")
 def test_a_session_starts_with_what_is_open(binary: Binary) -> None:
     assert "neosian board" not in start(binary)
     # The session that starts is the one that wrote it down.
@@ -314,7 +340,7 @@ def test_a_session_starts_with_what_is_open(binary: Binary) -> None:
     works(binary, "add", title="Free")
     works(binary, "add", title="Free too")
     text = start(binary)
-    line = r"\[neosian board: you hold 1 task on this project's board, the last sign"
+    line = r"\[neosian board: you hold 1 task on this project's boards, the last sign"
     assert re.search(line + r" of work .*Z; 2 tasks free to take\. See it", text)
     assert "Free too" not in text
     works(binary, "add", title="Another's", take=True, session="s-2")
@@ -326,7 +352,8 @@ def test_a_session_starts_with_what_is_open(binary: Binary) -> None:
 @pytest.mark.usefixtures("project")
 def test_a_person_reads_the_board_in_a_terminal(binary: Binary) -> None:
     page = run(binary, "board", env=TRUST)
-    assert page.returncode == 0 and "Nothing is on the board of" in page.stdout
+    assert page.returncode == 0 and "No board is used in" in page.stdout
+    works(binary, "create", title="Plans")
     works(binary, "goal", text="Agents work together.")
     task = named(works(binary, "add", title="A colour", text="Measured", take=True))
     works(binary, "wait", task=task, text="an answer")
@@ -334,6 +361,7 @@ def test_a_person_reads_the_board_in_a_terminal(binary: Binary) -> None:
     works(binary, "done", task=done, text="Eleven of them")
     page = run(binary, "board", env=TRUST)
     for part in (
+        "Plans",
         "Agents work together.",
         "Waiting",
         "Zanos, waits for: an answer",
@@ -353,6 +381,6 @@ def test_a_host_without_boards_shows_no_chat_as_one(
 ) -> None:
     host.old = True
     host.open("A chat", "Hello")
-    assert "Nothing is on this project's board yet" in works(binary, "show")
+    assert "No board is used in this project" in works(binary, "show")
     assert "There are no boards" in works(binary, "boards")
-    refused(binary, "add", title="One")
+    refused(binary, "create", title="One")

@@ -5,9 +5,11 @@
 //! write: that is a person's, in the browser.
 
 pub mod act;
+mod act_attach;
 pub mod act_board;
 pub mod act_questions;
 mod asking;
+mod attach;
 mod board;
 mod boards;
 mod calling;

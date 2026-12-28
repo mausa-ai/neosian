@@ -157,7 +157,7 @@ impl Content {
 }
 
 /// `2026-12-25T18:04:05.123Z`: the one form the host accepts and signs over.
-fn milliseconds(at: Stamp) -> String {
+pub(super) fn milliseconds(at: Stamp) -> String {
     let micros = at.instant().rem_euclid(1_000_000);
     format!("{}.{:03}Z", &at.utc().iso()[..19], micros / 1000)
 }
@@ -212,6 +212,19 @@ impl Envelope {
     pub fn write(
         sender: &Keyring,
         members: &[Bundle],
+        place: (&str, Kind),
+        text: &str,
+        about: &About,
+    ) -> Result<Self> {
+        let id = uuid::Uuid::new_v4().to_string();
+        Self::write_as(id, sender, members, place, text, about)
+    }
+
+    /// The same under an ID that is known already.
+    pub fn write_as(
+        id: String,
+        sender: &Keyring,
+        members: &[Bundle],
         (chat, kind): (&str, Kind),
         text: &str,
         about: &About,
@@ -222,7 +235,7 @@ impl Envelope {
         let mut envelope = Self {
             v: 1,
             chat: chat.into(),
-            id: uuid::Uuid::new_v4().to_string(),
+            id,
             kind,
             from: sender.account.clone(),
             generation: sender.generation(),

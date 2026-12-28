@@ -54,6 +54,11 @@ pub(super) struct StoredChat {
     pub(super) note: Option<String>,
     #[serde(default)]
     pub(super) note_version: u64,
+    /// The board of a chat, and the chat of a board.
+    #[serde(default)]
+    board_id: Option<Id>,
+    #[serde(default)]
+    chat_id: Option<Id>,
 }
 
 /// One message as it can be shown.
@@ -105,7 +110,7 @@ impl Message {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Chat {
     pub id: String,
     /// The other person's account; null between the person's own agents.
@@ -117,6 +122,11 @@ pub struct Chat {
     #[serde(skip)]
     pub(super) first_unread: Option<u64>,
     pub last_at: String,
+    /// The board of the people in this chat.
+    pub board: Option<String>,
+    /// Of a board: the chat it belongs to.
+    #[serde(skip)]
+    pub of: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -321,6 +331,8 @@ impl Chats {
             unread: stored.unread,
             first_unread: stored.first_unread,
             last_at: stored.last_at,
+            board: stored.board_id.map(|one| one.0),
+            of: stored.chat_id.map(|one| one.0),
         }
     }
 

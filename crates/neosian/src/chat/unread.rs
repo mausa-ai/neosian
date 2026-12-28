@@ -63,7 +63,7 @@ fn counted(key: &str, count: usize) -> Option<String> {
     Some(passage(key, &[("count", &count)]))
 }
 
-/// What the board of the project here asks of this agent when a session
+/// What the boards that the project here uses ask of this agent when a session
 /// starts: how much this session and others of the agent hold, and how much of
 /// the person's own is free. It counts; what stands on the board is read there.
 fn board(home: &Path, me: &Me) -> Option<String> {
@@ -74,7 +74,7 @@ fn board(home: &Path, me: &Me) -> Option<String> {
         let (mut held, mut other, mut free) = (0, 0, 0);
         let (mut last, mut heard) = (String::new(), String::new());
         for one in chats.boards_here()? {
-            let board = chats.hold_until(one.chat, Some(until))?.board;
+            let board = chats.hold_until(one, Some(until))?.board;
             for task in &board.tasks {
                 let ready = task.state == State::Free && !board.waits(task);
                 free += usize::from(ready && task.by.mine);

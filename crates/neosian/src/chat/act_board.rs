@@ -7,18 +7,18 @@ use serde_json::{Value, json};
 
 use super::act::{Answer, heard, may_write};
 use super::board::{LINE_CHARS, State, TEXT_CHARS, TITLE_CHARS, Task, Who, link};
-use super::boards::{Held, find_task, short};
+use super::boards::{Held, Listed, find_task, short};
 use super::host::{Fail, Result};
 use super::pulls;
-use super::service::{Chats, with};
+use super::service::{Chat, Chats, with};
 use super::session::Me;
 use super::show;
 use super::show_board as shown;
 use super::words::board::{fill, say};
 
-pub const COMMANDS: [&str; 16] = [
+pub const COMMANDS: [&str; 17] = [
     "show", "add", "take", "sign", "wait", "done", "back", "edit", "drop", "reopen", "goal",
-    "decide", "boards", "open", "use", "leave",
+    "decide", "boards", "create", "attach", "use", "leave",
 ];
 
 #[derive(Default)]
@@ -33,21 +33,24 @@ pub struct Request {
     pub finishes: bool,
     /// The beginning of the ID of the task it comes after.
     pub after: Option<String>,
-    pub contact: Option<String>,
+    /// The ID of the chat that a board is for.
+    pub chat: Option<String>,
+    /// What `attach` answered to be repeated.
+    pub confirm: Option<String>,
     pub take: bool,
     pub take_over: bool,
     pub by_user: bool,
     pub session: Option<String>,
 }
 
-fn given(value: Option<&String>) -> Option<&str> {
+pub(super) fn given(value: Option<&String>) -> Option<&str> {
     value
         .map(|text| text.trim())
         .filter(|text| !text.is_empty())
 }
 
 /// A text that is kept whole, or the request is refused.
-fn within(text: &str, most: usize) -> Result<&str> {
+pub(super) fn within(text: &str, most: usize) -> Result<&str> {
     if text.chars().count() > most {
         let most = most.to_string();
         return Err(Fail::Said(fill("too_long", &[("most", &most)])));
@@ -56,7 +59,7 @@ fn within(text: &str, most: usize) -> Result<&str> {
 }
 
 /// Somebody else has the task: `key` says it.
-fn held(task: &Task, me: &Who, key: &str, chat: &super::service::Chat) -> Fail {
+fn held(task: &Task, me: &Who, key: &str, chat: &Chat) -> Fail {
     let holder = task.holder.as_ref();
     let who = holder.map(|holder| shown::holder(holder, me, chat));
     let who = who.unwrap_or_default();
@@ -69,8 +72,37 @@ fn held(task: &Task, me: &Who, key: &str, chat: &super::service::Chat) -> Fail {
     Fail::Said(fill(key, &words))
 }
 
+/// The board that a new entry is for when none is named: what a contact reads
+/// is written there only on purpose.
+fn only(mut boards: Vec<Listed>) -> Result<Listed> {
+    let own = boards
+        .iter()
+        .filter(|one| one.chat.contact.is_none())
+        .count();
+    if own == 1 {
+        // The person's own ones come first.
+        return Ok(boards.swap_remove(0));
+    }
+    let ids: Vec<&str> = boards.iter().map(|one| short(&one.chat.id)).collect();
+    Err(Fail::Said(match boards.is_empty() {
+        true => say("nothing_here"),
+        false => fill("which_board", &[("boards", &ids.join(", "))]),
+    }))
+}
+
+/// The answer, and on a shared board who reads there what was written.
+pub(super) fn read_by(chat: &Chat, text: String) -> String {
+    match chat.contact {
+        None => text,
+        Some(_) => {
+            let name = show::named(chat.name.as_deref());
+            format!("{text} {}", fill("readers", &[("name", &name)]))
+        }
+    }
+}
+
 impl Request {
-    fn need<'a>(&self, field: &str, value: Option<&'a String>) -> Result<&'a str> {
+    pub(super) fn need<'a>(&self, field: &str, value: Option<&'a String>) -> Result<&'a str> {
         let words = [("command", self.command.as_str()), ("field", field)];
         given(value).ok_or_else(|| Fail::Said(fill("needs_field", &words)))
     }
@@ -88,19 +120,24 @@ impl Request {
                 })
             }
             "show" => self.show(home, chats),
-            "open" | "use" | "leave" => self.share(home, chats),
+            "create" | "use" | "leave" => self.place(home, chats),
+            "attach" => self.attach(home, chats),
             "add" | "goal" | "decide" => self.write(home, chats),
             other if COMMANDS.contains(&other) => self.change(home, chats),
             other => Err(Fail::Said(fill("bad_command", &[("command", other)]))),
         })
     }
 
-    fn heard(&self, home: &Path, contact: bool) {
+    pub(super) fn heard(&self, home: &Path, contact: bool) {
         heard(home, self.session.as_deref(), contact);
     }
 
-    /// On a shared board nobody writes in a turn that nobody watches.
-    fn may_write(&self, home: &Path, held: &Held) -> Result<()> {
+    /// On a shared board nobody writes in a turn that nobody watches, and on
+    /// one that went on elsewhere nobody at all.
+    pub(super) fn may_write(&self, home: &Path, held: &Held) -> Result<()> {
+        if let Some(new) = &held.goes_on {
+            return Err(Fail::Said(fill("went_on", &[("board", short(new))])));
+        }
         match held.chat.contact {
             Some(_) => may_write(home, self.session.as_deref()),
             None => Ok(()),
@@ -113,7 +150,7 @@ impl Request {
             Some(wanted) => vec![chats.find_board(wanted)?],
             None => chats.boards_here()?,
         };
-        let held: Result<Vec<Held>> = found.into_iter().map(|one| chats.hold(one.chat)).collect();
+        let held: Result<Vec<Held>> = found.into_iter().map(|one| chats.hold(one)).collect();
         let held = held?;
         self.heard(home, held.iter().any(|one| one.chat.contact.is_some()));
         Ok(held)
@@ -139,7 +176,8 @@ impl Request {
                 let _ = settle(chats, held);
             }
         }
-        let parts: Vec<String> = boards.iter().map(|one| shown::board(one, &me)).collect();
+        let parts = boards.iter().map(|one| shown::board(one, &me, false));
+        let parts: Vec<String> = parts.collect();
         let text = match parts.is_empty() {
             true => say("nothing_here"),
             false => parts.join("\n\n"),
@@ -151,27 +189,7 @@ impl Request {
         })
     }
 
-    fn share(&self, home: &Path, chats: &Chats) -> Result<Answer> {
-        may_write(home, self.session.as_deref())?;
-        let (key, one) = if self.command == "open" {
-            let contact = self.need("contact", self.contact.as_ref())?;
-            let title = within(self.need("title", self.title.as_ref())?, TITLE_CHARS)?;
-            ("did_open", chats.open_board(contact, title)?)
-        } else {
-            let found = chats.find_board(self.need("board", self.board.as_ref())?)?;
-            let uses = self.command == "use";
-            let key = if uses { "did_use" } else { "did_leave" };
-            (key, chats.use_board(found, uses)?)
-        };
-        let name = show::named(one.chat.name.as_deref());
-        let words = [("board", short(&one.chat.id)), ("name", &name)];
-        Ok(Answer {
-            text: fill(key, &words),
-            json: shown::listed(&one),
-        })
-    }
-
-    /// Something new on the board that is named, or on the project's own.
+    /// Something new on the board that is named, or on the only own one here.
     fn write(&self, home: &Path, chats: &Chats) -> Result<Answer> {
         let mut said = match self.command.as_str() {
             "add" => {
@@ -190,11 +208,11 @@ impl Request {
                 }
             }
         };
-        let chat = match given(self.board.as_ref()) {
-            Some(wanted) => chats.find_board(wanted)?.chat,
-            None => chats.own_board()?,
+        let one = match given(self.board.as_ref()) {
+            Some(wanted) => chats.find_board(wanted)?,
+            None => only(chats.boards_here()?)?,
         };
-        let mut held = chats.hold(chat)?;
+        let mut held = chats.hold(one)?;
         self.may_write(home, &held)?;
         if self.command == "add"
             && let Some(after) = self.after(&held)?
@@ -209,7 +227,7 @@ impl Request {
             _ => "did_decide",
         };
         Ok(Answer {
-            text: fill(key, &[("task", short(&id))]),
+            text: read_by(&held.chat, fill(key, &[("task", short(&id))])),
             json: json!({"board": held.chat.id, "id": id}),
         })
     }
@@ -341,7 +359,10 @@ impl Request {
             });
         }
         Ok(Answer {
-            text: fill(&format!("did_{}", self.command), &name),
+            text: read_by(
+                &held_here.chat,
+                fill(&format!("did_{}", self.command), &name),
+            ),
             json: json!({"board": held_here.chat.id, "task": task}),
         })
     }

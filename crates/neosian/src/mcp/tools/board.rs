@@ -1,4 +1,4 @@
-//! The `board` tool: what a project's agents plan and decide together,
+//! The `board` tool: what agents plan and decide together, alone or in a chat,
 //! served wherever the `chat` tool is.
 
 use serde_json::{Map, Value};
@@ -19,7 +19,7 @@ const fn optional(name: &'static str, kind: Kind) -> Field {
     }
 }
 
-const FIELDS: [Field; 13] = [
+const FIELDS: [Field; 14] = [
     Field {
         name: "command",
         kind: Kind::Literal(&COMMANDS),
@@ -34,8 +34,9 @@ const FIELDS: [Field; 13] = [
     optional("take", Kind::Bool),
     optional("take_over", Kind::Bool),
     optional("by_user", Kind::Bool),
-    optional("contact", Kind::Str),
     optional("board", Kind::Str),
+    optional("chat", Kind::Str),
+    optional("confirm", Kind::Str),
     optional("session", Kind::Str),
 ];
 
@@ -66,7 +67,8 @@ fn call(server: &Server, arguments: &Map<String, Value>) -> Outcome {
         link: owned("link"),
         finishes: yes("finishes"),
         after: owned("after"),
-        contact: owned("contact"),
+        chat: owned("chat"),
+        confirm: owned("confirm"),
         take: yes("take"),
         take_over: yes("take_over"),
         by_user: yes("by_user"),

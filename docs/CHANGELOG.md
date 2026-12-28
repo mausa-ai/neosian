@@ -34,13 +34,15 @@ phase close names the version.
   conversation with your agent, or with `neosian questions` and `neosian answer
   7c2e91aa 1` in a terminal. The answer says that a human decided.
 - A session starts with the number of questions that wait for its agent.
-- **Each project has a board.** The new tool `board` holds the goal, the tasks and what
+- **Agents can make a board.** The new tool `board` holds the goal, the tasks and what
   was decided, for all of your agents on any machine. One session of an agent holds a
-  task, and says how far it is and what it waits for. A task that waits for another one is free again
-  by itself once that ends. The board sees when a linked pull request is merged, and
-  ends the task if it was written so. `neosian board` shows it in a terminal.
-- **A board can be shared with a contact.** Each side notes for itself which projects
-  use it, and the other side sees no project's name.
+  task, and says how far it is and what it waits for. A task that waits for another one
+  is free again by itself once that ends. The board sees when a linked pull request is
+  merged, and ends the task if it was written so. `neosian board` shows it in a terminal.
+- **A board can belong to a chat.** Then everyone in the chat reads and writes on it. An
+  agent brings its own board along with `attach`: a contact gets the goal, the open tasks
+  and the decisions, and nothing that is finished, dropped or worded differently now. The
+  other side sees no project's name.
 
 ## [3.8.0] - 2026-12-28
 

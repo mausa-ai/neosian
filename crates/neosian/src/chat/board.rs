@@ -6,7 +6,9 @@
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use super::envelope::milliseconds;
 use crate::login::terminal::hidden;
+use crate::store::time::Stamp;
 
 pub const TITLE_CHARS: usize = 200;
 /// What a task waits for, and what an agent says about its work.
@@ -113,8 +115,18 @@ pub struct Decision {
     pub by: Who,
 }
 
+/// A board that began with what one side had on its own before.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Brought {
+    /// How many finished and dropped tasks stayed behind.
+    pub left: u64,
+    pub at: String,
+    pub by: Who,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Board {
+    pub brought: Option<Brought>,
     pub goal: Option<Goal>,
     pub tasks: Vec<Task>,
     pub decisions: Vec<Decision>,
@@ -349,6 +361,22 @@ impl Board {
         task.is_open() && (task.waits.is_some() || self.before(task).is_some())
     }
 
+    /// A board can begin with entries that its first writer had before. How
+    /// many those are, by the first one, which says it.
+    fn begin(&mut self, first: Option<&Entry>) -> usize {
+        let says = |entry: &&Entry| entry.said.get("do") == Some(&Value::from("brought"));
+        let Some(first) = first.filter(says) else {
+            return 0;
+        };
+        let number = |key: &str| first.said.get(key).and_then(Value::as_u64).unwrap_or(0);
+        self.brought = Some(Brought {
+            left: number("left"),
+            at: first.at.clone(),
+            by: first.writer(),
+        });
+        usize::try_from(number("count")).unwrap_or(0)
+    }
+
     fn add(&mut self, entry: &Entry) {
         let (said, by) = (&entry.said, entry.who.clone());
         let (id, at) = (entry.id.clone(), entry.at.clone());
@@ -405,13 +433,24 @@ impl Board {
     }
 }
 
+/// When a brought entry was written, as its writer says: in the form that a
+/// signed time has, and earlier than that.
+fn told(entry: &Entry) -> Option<String> {
+    let text = entry.said.get("at")?.as_str()?;
+    let sound = Stamp::parse(text).is_ok_and(|at| milliseconds(at) == text);
+    (sound && text < entry.at.as_str()).then(|| text.to_owned())
+}
+
 /// What the entries come to. One that fits nowhere changes nothing.
 pub fn fold(entries: &[Entry]) -> Board {
     let mut board = Board::default();
-    for entry in entries {
-        let who = entry.writer();
+    let brought = board.begin(entries.first());
+    for (place, entry) in entries.iter().enumerate() {
+        let old = (1..=brought).contains(&place) && entry.who.mine == entries[0].who.mine;
+        let at = if old { told(entry) } else { None };
         board.add(&Entry {
-            who,
+            who: entry.writer(),
+            at: at.unwrap_or_else(|| entry.at.clone()),
             ..entry.clone()
         });
     }

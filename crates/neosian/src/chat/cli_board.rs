@@ -1,4 +1,4 @@
-//! `neosian board`: a project's board for a person at a terminal. Agents write
+//! `neosian board`: the boards of a project for a person at a terminal. Agents write
 //! on it with the tool, and people in the web app.
 
 use std::io::{self, Write};
@@ -23,8 +23,10 @@ use crate::store::time::Stamp;
 const DATES: usize = 15;
 /// How much of what is finished is shown.
 const LATEST: usize = 5;
+/// How many boards of other projects are named.
+const OTHERS: usize = 5;
 
-/// Show what your agents plan, do and decided in a project.
+/// Show what your agents plan, do and decided together.
 #[derive(Args)]
 pub struct Board {
     /// One task in full, by the name the board shows, such as 7c2e91aa.
@@ -32,7 +34,7 @@ pub struct Board {
     /// The project, by its directory name; without it, the one here.
     #[arg(long)]
     project: Option<String>,
-    /// One board by its title or ID, such as one shared with a contact.
+    /// One board by its title or ID, also one that is not used here.
     #[arg(long, conflicts_with = "project")]
     board: Option<String>,
     #[command(flatten)]
@@ -45,24 +47,25 @@ struct Page<'a, W: Write> {
     held: &'a Held,
 }
 
-/// Every board of the project with the person's name for it, or the one asked
-/// for, and how many shared ones no project here uses.
-fn find(args: &Board) -> Result<(String, Vec<Held>, usize)> {
+/// Every board that the project uses, with the project's name, or the one asked
+/// for, and what the other ones are called.
+fn find(args: &Board) -> Result<(String, Vec<Held>, Vec<String>)> {
     let home = crate::profile::files::home().map_err(Fail::Said)?;
     let mut me = Me::here(None, None);
     me.project = args.project.clone().or(me.project);
     with(&home, &me, |chats| {
         if let Some(wanted) = &args.board {
-            let held = chats.hold(chats.find_board(wanted)?.chat)?;
-            return Ok((String::new(), vec![held], 0));
+            let held = chats.hold(chats.find_board(wanted)?)?;
+            return Ok((String::new(), vec![held], Vec::new()));
         }
         let project = me.project.clone();
         let project = project.ok_or_else(|| Fail::Said(say("no_project")))?;
         let all = chats.boards()?;
         let (here, other): (Vec<_>, Vec<_>) = all.into_iter().partition(|one| one.here(&project));
-        let other = other.iter().filter(|one| one.chat.contact.is_some());
-        let held: Result<Vec<Held>> = here.into_iter().map(|one| chats.hold(one.chat)).collect();
-        Ok((project, held?, other.count()))
+        let other = other.into_iter().filter(|one| one.goes_on.is_none());
+        let other = other.filter_map(|one| one.chat.title).collect();
+        let held: Result<Vec<Held>> = here.into_iter().map(|one| chats.hold(one)).collect();
+        Ok((project, held?, other))
     })
 }
 
@@ -131,9 +134,14 @@ impl<W: Write> Page<'_, W> {
         let name = named(chat.name.as_deref());
         let head = match chat.contact {
             Some(_) => fill("page_with", &[("title", title), ("name", &name)]),
-            None => fill("page_own", &[("project", title)]),
+            None => fill("page_own", &[("title", title)]),
         };
         self.view.line(&head)?;
+        if let Some(one) = &board.brought {
+            let (who, at) = (self.who(&one.by), self.when(&one.at));
+            let words = [("who", &*who), ("at", &at), ("left", &one.left.to_string())];
+            self.view.quiet(2, &fill("brought", &words))?;
+        }
         if let Some(goal) = &board.goal {
             let words = [("who", &*self.who(&goal.by)), ("at", &self.when(&goal.at))];
             self.view.whole(&goal.text)?;
@@ -208,7 +216,7 @@ impl<W: Write> Page<'_, W> {
 
 fn show(
     args: &Board,
-    (project, boards, other): &(String, Vec<Held>, usize),
+    (project, boards, other): &(String, Vec<Held>, Vec<String>),
     out: &mut impl Write,
 ) -> io::Result<Option<Fail>> {
     if let Some(wanted) = &args.task {
@@ -246,8 +254,13 @@ fn show(
     if let Some(task) = first {
         feet.push(fill("task_hint", &[("task", short(&task.id))]));
     }
-    if *other > 0 {
-        feet.push(fill("other_boards", &[("count", &other.to_string())]));
+    if !other.is_empty() {
+        let some: Vec<&str> = other.iter().take(OTHERS).map(String::as_str).collect();
+        let key = match other.len() > OTHERS {
+            true => "more_boards",
+            false => "other_boards",
+        };
+        feet.push(fill(key, &[("names", &some.join(", "))]));
     }
     if !feet.is_empty() {
         writeln!(out)?;

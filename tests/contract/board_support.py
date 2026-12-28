@@ -25,9 +25,10 @@ class BoardHost(ChatHost):
     silent = False
 
     def board(self, title: str, *, own: bool = False) -> str:
-        """A board that Bo opened with Ada."""
+        """A board that Bo made for a chat with Ada."""
+        chat = self.open(f"Chat about {title}", own=own)
         place = self.open(title, own=own)
-        self.chats[place]["kind"] = "board"
+        self.chats[place] |= {"kind": "board", "of": chat}
         return place
 
     def entry(self, place: str, writer: dict[str, Any], /, **said: Any) -> str:
@@ -57,7 +58,20 @@ class BoardHost(ChatHost):
         if self.old:
             return found
         about = {"note": kept.get("note"), "note_version": kept.get("note_version", 0)}
-        return found | {"kind": kept.get("kind", "chat"), **about}
+        places = {"chat_id": kept.get("of"), "board_id": self.board_of(chat)}
+        return found | {"kind": kept.get("kind", "chat"), **about, **places}
+
+    def board_of(self, chat: str) -> str | None:
+        found = (one for one, kept in self.chats.items() if kept.get("of") == chat)
+        return next(found, None)
+
+    def fits(self, board: dict[str, Any], chat: str | None) -> str | None:
+        """Why a board cannot belong to a chat."""
+        if chat is None:
+            return "validation_error" if board["contact"] else None
+        if self.chats[chat]["contact"] != board["contact"]:
+            return "chat_board_elsewhere"
+        return "chat_has_board" if self.board_of(chat) else None
 
     def chat(self, path: Any, data: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         query = {key: values[0] for key, values in parse_qs(path.query).items()}
@@ -66,15 +80,24 @@ class BoardHost(ChatHost):
             return 422, {"code": "validation_error", "message": "no"}
         if parts == ["chats"] and data.get("kind") == "board":
             assert not data.keys() & {"message", "to", "wake", "question"}
-            if data["id"] in self.chats:
-                return 409, {"code": "conflict", "message": "no"}
-            self.chats[data["id"]] = {
+            assert data["id"] not in self.chats
+            made = {
                 "contact": data["contact_id"],
-                "messages": [data["title"]],
+                "messages": [data["title"], *data.get("entries", [])],
                 "unread": 0,
                 "kind": "board",
-                "note_version": 0,
+                "note": data["note"],
+                "note_version": 1,
+                "of": data["chat_id"],
             }
+            if why := self.fits(made, data["chat_id"]):
+                return 409, {"code": why, "message": "no"}
+            if old := data.get("in_place_of"):
+                kept = self.chats[old["board_id"]]
+                if kept["note_version"] != old["replaces"]:
+                    return 409, {"code": "chat_note_changed", "message": "no"}
+                kept |= {"note": old["note"], "note_version": old["replaces"] + 1}
+            self.chats[data["id"]] = made
             return 201, self.row(data["id"])
         if parts == ["chats"] and not data and not self.old:
             wanted = query.get("kind", "chat")
@@ -88,6 +111,12 @@ class BoardHost(ChatHost):
             after = f"2026-12-28T10:00:{last:02d}+00:00" if rows[last:] else None
             return found, {"chats": rows[first:last], "next": after}
         kept = self.chats.get(parts[1], {}) if len(parts) > 1 else {}
+        if parts[2:] == ["board"]:
+            board = self.chats[data["board_id"]]
+            if why := self.fits(board, parts[1]):
+                return 409, {"code": why, "message": "no"}
+            board["of"] = parts[1]
+            return 200, self.row(data["board_id"])
         if parts[2:] == ["note"]:
             if (kept.get("note_version") or 0) != data["replaces"]:
                 return 409, {"code": "chat_note_changed", "message": "no"}

@@ -226,6 +226,10 @@ pub fn reading(reading: &Reading) -> String {
         ("whose", &whose),
     ];
     let mut parts = vec![format!("{}\n{}", fill("chat_head", &words), title(chat))];
+    if let Some(board) = &chat.board {
+        let words = [("board", super::boards::short(board))];
+        parts.push(super::words::board::fill("of_chat", &words));
+    }
     if reading.messages.is_empty() {
         parts.push(say("nothing_said"));
     }

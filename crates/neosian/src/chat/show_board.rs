@@ -37,7 +37,8 @@ pub fn who(one: &Who, me: Option<&Who>, chat: &Chat) -> String {
 
 pub fn listed(one: &Listed) -> Value {
     json!({"board": one.chat.id, "title": one.chat.title, "contact": one.chat.contact,
-        "name": one.chat.name, "projects": one.projects, "last_at": one.chat.last_at})
+        "name": one.chat.name, "chat": one.chat.of, "goes_on": one.goes_on,
+        "projects": one.projects, "last_at": one.chat.last_at})
 }
 
 pub fn held(one: &Held) -> Value {
@@ -46,6 +47,19 @@ pub fn held(one: &Held) -> Value {
     found["title"] = json!(one.chat.title);
     found["contact"] = json!(one.chat.contact);
     found["name"] = json!(one.chat.name);
+    found["chat"] = json!(one.chat.of);
+    if one.chat.contact.is_some() {
+        let tasks = found["tasks"].as_array_mut().into_iter().flatten();
+        for (row, _) in tasks
+            .zip(&one.board.tasks)
+            .filter(|(_, task)| one.board.waits(task))
+        {
+            row["since"] = Value::Null;
+            if row["sign"].is_object() {
+                row["sign"]["at"] = Value::Null;
+            }
+        }
+    }
     found
 }
 
@@ -69,12 +83,15 @@ pub fn boards(found: &[Listed]) -> String {
             true => say("in_no_project"),
             false => one.projects.join(", "),
         };
+        let new = one.goes_on.as_deref().map(short);
         let words = [
             ("board", short(&one.chat.id)),
             ("with", &with),
             ("projects", &projects),
+            ("new", new.unwrap_or_default()),
         ];
-        format!("{}\n{}", fill("board_line", &words), title(&one.chat))
+        let key = new.map_or("board_line", |_| "board_went_on");
+        format!("{}\n{}", fill(key, &words), title(&one.chat))
     });
     lines.collect::<Vec<_>>().join("\n")
 }
@@ -95,6 +112,13 @@ impl Page<'_> {
         let name = ("task", short(&task.id));
         let since = |when: &str, who: &Who| (at(when), self.who(who));
         match (task.state, &task.holder, &task.ended) {
+            // The other side sees that something waits, and not for how long.
+            (State::Held, Some(one), _)
+                if self.chat.contact.is_some() && self.board.waits(task) =>
+            {
+                let who = holder(one, self.me, self.chat);
+                fill("task_waits", &[name, ("who", &who)])
+            }
             (State::Held, Some(one), _) => {
                 let since = at(task.since.as_deref().unwrap_or_default());
                 let who = holder(one, self.me, self.chat);
@@ -183,20 +207,29 @@ pub fn task(held: &Held, task: &Task, me: &Who) -> String {
     Page { board, me, chat }.task(task, true).join("\n")
 }
 
-pub fn board(held: &Held, me: &Who) -> String {
+/// The board as a list, or `whole` with everything that there is to read.
+pub fn board(held: &Held, me: &Who, whole: bool) -> String {
     let (chat, board) = (&held.chat, &held.board);
     let page = Page { board, me, chat };
-    let mut parts = vec![match chat.contact {
-        None => fill(
-            "board_own",
-            &[("project", chat.title.as_deref().unwrap_or("-"))],
-        ),
-        Some(_) => {
-            let name = named(chat.name.as_deref());
-            let words = [("board", short(&chat.id)), ("name", &name)];
-            format!("{}\n{}", fill("board_with", &words), title(chat))
-        }
-    }];
+    let name = named(chat.name.as_deref());
+    let words = [
+        ("board", short(&chat.id)),
+        ("name", &name),
+        ("chat", chat.of.as_deref().unwrap_or("-")),
+    ];
+    let key = chat.contact.as_ref().map_or("board_own", |_| "board_with");
+    let mut parts = vec![format!("{}\n{}", fill(key, &words), title(chat))];
+    if let Some(new) = &held.goes_on {
+        parts.push(fill("went_on", &[("board", short(new))]));
+    }
+    if let Some(one) = &board.brought {
+        let words = [
+            ("who", &*page.who(&one.by)),
+            ("at", &at(&one.at)),
+            ("left", &one.left.to_string()),
+        ];
+        parts.push(fill("brought", &words));
+    }
     if let Some(goal) = &board.goal {
         let words = [("who", &*page.who(&goal.by)), ("at", &at(&goal.at))];
         parts.push(format!(
@@ -214,7 +247,7 @@ pub fn board(held: &Held, me: &Who) -> String {
     }
     for (key, tasks) in sections {
         if !tasks.is_empty() {
-            let lines = tasks.into_iter().flat_map(|task| page.task(task, false));
+            let lines = tasks.into_iter().flat_map(|task| page.task(task, whole));
             let lines: Vec<String> = lines.collect();
             parts.push(format!("{}\n{}", say(key), lines.join("\n")));
         }
@@ -222,16 +255,17 @@ pub fn board(held: &Held, me: &Who) -> String {
     let mut ended: Vec<(&str, Vec<String>)> = Vec::new();
     for task in &board.tasks {
         if let Some(end) = task.ended.as_ref().filter(|_| !task.is_open()) {
-            ended.push((&end.at, page.task(task, false)));
+            ended.push((&end.at, page.task(task, whole)));
         }
     }
     for one in &board.decisions {
         ended.push((&one.at, page.decision(one)));
     }
     ended.sort_by(|one, other| other.0.cmp(one.0));
-    let older = ended.len().saturating_sub(LATEST);
+    let most = if whole { ended.len() } else { LATEST };
+    let older = ended.len().saturating_sub(most);
     if !ended.is_empty() {
-        let latest = ended.into_iter().take(LATEST);
+        let latest = ended.into_iter().take(most);
         let mut lines = vec![say("finished")];
         lines.extend(latest.flat_map(|(_, lines)| lines));
         if older > 0 {

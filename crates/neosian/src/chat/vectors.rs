@@ -4,7 +4,6 @@
 
 use serde_json::Value;
 
-use super::boards::board_id;
 use super::card::Card;
 use super::crypto::{Refused, b64, derive, joined, key, labelled, random};
 use super::envelope::{About, Envelope, Kind, TEXT_BYTES, Tag, Tags};
@@ -85,20 +84,6 @@ fn a_person_opens_what_their_browser_encrypted_for_them() {
         b64(&derive(&secret, "invite token")),
         text(&invitation["token"])
     );
-}
-
-#[test]
-fn a_browser_works_out_the_same_id_for_a_board() {
-    // The web app's tests hold the same two.
-    let seeds = [b64(&std::array::from_fn::<u8, 32, _>(|at| at as u8))];
-    let ada = "018f0000-0000-7000-8000-00000000000a";
-    let own = Keyring::of(ada, 1, &seeds).unwrap();
-    for (project, id) in [
-        ("neosian", "5a38c04a-b9c9-4c19-802c-a044611c4837"),
-        ("cloud.neosian.com", "a96778e3-ffff-4bb3-8ee8-78c97b423b4d"),
-    ] {
-        assert_eq!(board_id(&own, project), id);
-    }
 }
 
 #[test]
