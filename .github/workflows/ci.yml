@@ -64,13 +64,24 @@ jobs:
       - run: cargo test --workspace --locked
       # The public curl entry point over real native artifacts, with no uv:
       # one successful installation and one deliberately corrupted archive.
-      - if: matrix.runner == 'ubuntu-24.04' || matrix.runner == 'macos-15'
+      - if: matrix.runner == 'ubuntu-24.04' || matrix.runner == 'macos-15' || matrix.runner == 'windows-2025'
+        shell: bash
         # Host mode otherwise follows the downloaded cargo-dist executable,
         # which may itself use musl even when Rust's host target uses GNU.
         run: |
           target="$(rustc -vV | sed -n 's/^host: //p')"
           test -n "$target"
-          dist build --artifacts=host --installer=shell --installer=npm --target "$target"
+          installers=(--installer=shell --installer=npm)
+          if [ "$RUNNER_OS" = Windows ]; then
+            # Only the update check uses this build, so it is not optimised.
+            installers=(--installer=powershell)
+            export CARGO_PROFILE_DIST_LTO=off CARGO_PROFILE_DIST_CODEGEN_UNITS=16 CARGO_PROFILE_DIST_OPT_LEVEL=1
+          fi
+          dist build --artifacts=host "${installers[@]}" --target "$target"
+      # Published releases update to this build, and this build to a later one,
+      # with neosian running.
+      - if: matrix.runner == 'ubuntu-24.04' || matrix.runner == 'macos-15' || matrix.runner == 'windows-2025'
+        run: python3 scripts/check_update.py
       - if: matrix.runner == 'ubuntu-24.04' || matrix.runner == 'macos-15'
         run: python3 scripts/check_binary_install.py
       - if: matrix.runner == 'ubuntu-24.04' || matrix.runner == 'macos-15'
@@ -244,3 +255,14 @@ jobs:
         with:
           version: ${{ env.UV_VERSION }}
       - run: uv run --locked pip-audit
+
+  # What failed, on the run's first page; skipped when nothing did.
+  what-failed:
+    if: failure()
+    needs: [lint, rust, harness-macos, postgres, memory, container, adapters, audit]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 scripts/failed_checks.py
+        env:
+          GH_TOKEN: ${{ github.token }}

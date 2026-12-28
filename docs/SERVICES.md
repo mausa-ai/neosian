@@ -254,6 +254,30 @@ contracts on Linux in CI, where neosian applies no common policy. CI's
 runner, since the filesystem policy needs the macOS kernel; the other
 macOS-only harness cases run where `make test` runs on a Mac.
 
+`scripts/check_update.py` needs the network and `dist build --artifacts=host`
+with the platform's installer; CI runs it on Linux, macOS and Windows. It
+installs the release before this version and the first of its major from GitHub,
+registers agents, opens a session and lets the release's own updater install this
+build, which it serves from loopback at the address the updater takes in
+`NEOSIAN_INSTALLER_GHE_BASE_URL`. Then this build updates itself to a copy of
+itself under a higher version number, with a session open and, where there is a
+pseudo-terminal, `neosian setup --write` waiting for an answer. Each time the
+open session goes on, every agent starts the program that is installed, each
+event has one hook, and what was saved is read back. Releases before 3.7.2 cannot
+update themselves on Windows, so there it takes the way the changelog gives.
+`--published` lets the updater ask GitHub instead, for a release that is out.
+
+`tests/contract/test_own_setup.py` holds a setup made by hand, without `neosian
+setup --write`: a workspace chosen by `--profile` in hooks that all sessions
+share, and the message plugin in a directory of its own. What a machine has
+switched off must be named by `neosian doctor`; a new switch belongs in that test.
+
+When a job fails, the last job of CI, of the core publication and of the live
+verification writes the lines that name the cause to the run's summary.
+`python3 scripts/failed_checks.py RUN_ID` prints the same for any run. The jobs
+that cargo-dist generates in `release.yml` are not covered. Read the cause before
+running a job again, and say what it was.
+
 | Setting | Use |
 |---|---|
 | `NEOSIAN_BINARY` | Binary under test; defaults to `target/debug/neosian` in the contract tier |
@@ -495,7 +519,8 @@ Channel retries compare the existing immutable package digest before
 skipping an already published version; a different digest fails. Rehearsal
 scripts verify local native shell/npm installs and source-package builds.
 The separately dispatched live-release workflow verifies published archives,
-Windows MSI installation/uninstallation and fresh registry installations.
+updates from earlier releases on all five systems, Windows MSI
+installation/uninstallation and fresh registry installations.
 Neither a local S0 close nor its done-tag publishes or deploys anything.
 
 The site repository's `RELEASE` pin advances only after publication. Its

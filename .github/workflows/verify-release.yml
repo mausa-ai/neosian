@@ -51,6 +51,10 @@ jobs:
       - run: uv run --no-project --python 3.12 verifier/scripts/check_live_release.py archive
         env:
           NEOSIAN_VERIFY_TARGET: ${{ matrix.target }}
+      # The earlier releases' own updater asks GitHub for this one.
+      - run: uv run --no-project --python 3.12 verifier/scripts/check_update.py --published
+        env:
+          AXOUPDATER_GITHUB_TOKEN: ${{ github.token }}
       - if: runner.os == 'Windows'
         run: uv run --no-project --python 3.12 verifier/scripts/check_live_release.py msi
 
@@ -74,3 +78,14 @@ jobs:
           node-version: '24'
           package-manager-cache: false
       - run: uv run --no-project --python 3.12 verifier/scripts/check_live_release.py channels
+
+  # What failed, on the run's first page; skipped when nothing did.
+  what-failed:
+    if: failure()
+    needs: [archives, channels]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 scripts/failed_checks.py
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -177,3 +177,14 @@ jobs:
             --annotation "index:org.opencontainers.image.licenses=Apache-2.0" \
             "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
           docker buildx imagetools inspect "$IMAGE:$VERSION"
+
+  # What failed, on the run's first page; skipped when nothing did.
+  what-failed:
+    if: failure()
+    needs: [build, image, manifest]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 scripts/failed_checks.py
+        env:
+          GH_TOKEN: ${{ github.token }}
