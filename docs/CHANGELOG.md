@@ -8,6 +8,8 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.7.2] - 2026-12-28
+
 - **Fixed, Windows:** `neosian update` never worked there. Windows does not let a
   running program be overwritten, and the update runs from the file it replaces, so
   every update ended with "being used by another process" and the old version stayed.
