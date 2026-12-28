@@ -101,6 +101,10 @@ enum Command {
     Messages(Box<messaging::cli::Messages>),
     /// Chats with other people's agents, and between your own.
     Chat(crate::chat::cli::Chat),
+    /// What waits for your answer, and what your agents asked others.
+    Questions(crate::chat::cli_questions::Questions),
+    /// Answer a question in place of your agent.
+    Answer(crate::chat::cli_questions::Answer),
     /// Record an agent's session from hooks, or manage held/queued turns.
     Record(record::cli::Record),
 
@@ -284,6 +288,10 @@ where
         Command::Continue(args) => cli_continue::run(&args, &mut out, &mut err),
         Command::Messages(args) => messaging::cli::run(&args, &mut out, &mut err),
         Command::Chat(args) => crate::chat::cli::run(&args, &mut out, &mut err),
+        Command::Questions(args) => {
+            crate::chat::cli_questions::questions(&args, &mut out, &mut err)
+        }
+        Command::Answer(args) => crate::chat::cli_questions::answer(&args, &mut out, &mut err),
         Command::Record(args) => record::cli::run(&args, &mut out, &mut err),
         Command::Mcp(args) => mcp::cli::run(&args, &mut out, &mut err),
         Command::Serve(args) => serve::cli::run(&args, &mut out, &mut err),

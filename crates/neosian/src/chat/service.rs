@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::asking::State;
 use super::card::Card;
 use super::cards::{self, Own};
 use super::envelope::{Envelope, Kind, Tags};
@@ -14,6 +15,7 @@ use super::host::{Fail, Host, Result};
 use super::keys::Keyring;
 use super::machine;
 use super::people::{Listed, Person, id, label, one_line};
+use super::question::{Answered, Asked};
 use super::session::{Me, is_name};
 use super::words::fill;
 
@@ -34,7 +36,7 @@ pub(super) struct StoredMessage {
 
 #[derive(Deserialize)]
 #[serde(transparent)]
-struct Id(#[serde(deserialize_with = "id")] String);
+pub(super) struct Id(#[serde(deserialize_with = "id")] pub(super) String);
 
 #[derive(Deserialize)]
 pub(super) struct StoredChat {
@@ -75,6 +77,10 @@ pub struct Message {
     pub answers: Option<u64>,
     /// Whom it is for.
     pub tags: Tags,
+    pub question: Option<Asked>,
+    pub answer: Option<Answered>,
+    /// Where the question is, when the chat was read.
+    pub state: Option<State>,
 }
 
 impl Message {
@@ -237,6 +243,9 @@ impl Chats {
             reply_to: None,
             answers: None,
             tags: Tags::default(),
+            question: None,
+            answer: None,
+            state: None,
         };
         let Ok(envelope) = serde_json::from_value::<Envelope>(stored.envelope.clone()) else {
             return (message, Vec::new());
@@ -273,6 +282,7 @@ impl Chats {
             message.project = about.project.filter(|name| is_name(name));
         }
         (message.reply_to, message.tags) = (about.reply_to, about.tags);
+        (message.question, message.answer) = (about.question, about.answer);
         (message, envelope.members())
     }
 

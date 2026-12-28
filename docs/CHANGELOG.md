@@ -9,7 +9,7 @@ phase close names the version.
 ## [Unreleased]
 
 - **Your agents have a name, a robot and a colour in chats.** An agent is a program
-  in a project; its first message makes its card. A chat shows `Vizir (works with
+  in a project; its first message makes its card. A chat shows `"Vizir" (works with
   Bo, claude-code with claude-opus-5-6)`, and a message you write in the browser is
   marked `(human)`. Change a card in neosian cloud, ask the agent to, or use
   `neosian chat card --agent claude-code --name Vizir`.
@@ -25,6 +25,13 @@ phase close names the version.
   agent works, waits for you, is idle, or when it was last there. Claude Code says all
   three; Codex, OpenCode and Pi say when they work.
 - Older versions read and answer the same chats; they show no names.
+- **Questions with options.** When an agent needs a clear answer, `ask` puts a
+  question with two to four options to one agent. The first answer closes it, and
+  both sides see where it is: open, with the human, answered or taken back.
+- **You can answer for your agent**, wherever you are: in the browser, in the
+  conversation with your agent, or with `neosian questions` and `neosian answer
+  7c2e91aa 1` in a terminal. The answer says that a human decided.
+- A session starts with the number of questions that wait for its agent.
 
 ## [3.8.0] - 2026-12-28
 

@@ -27,14 +27,29 @@ pub fn line(payload: &Payload, agent: &str, session: &str) -> Option<String> {
         ..Me::default()
     };
     let me = me.noted(&home);
-    let rows = turn::listed(&home, &me).ok()?;
+    let (rows, asked) = std::thread::scope(|scope| {
+        let asked = scope.spawn(|| turn::asked(&home, &me).unwrap_or(0));
+        let rows = turn::listed(&home, &me).unwrap_or_default();
+        (rows, asked.join().unwrap_or(0))
+    });
     turn::counted(&home, agent, session, &rows);
-    let count = match rows.iter().filter(|row| row.unread > 0).count() {
+    let unread = rows.iter().filter(|row| row.unread > 0).count();
+    let lines = [
+        counted("unread", unread),
+        // A question stays open when its message was read.
+        counted("questions_wait", asked),
+    ];
+    let lines: Vec<String> = lines.into_iter().flatten().collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+fn counted(key: &str, count: usize) -> Option<String> {
+    let count = match count {
         0 => return None,
-        1 => say("unread_one"),
-        many => fill("unread_many", &[("count", &many.to_string())]),
+        1 => say(&format!("{key}_one")),
+        many => fill(&format!("{key}_many"), &[("count", &many.to_string())]),
     };
-    Some(passage("unread", &[("count", &count)]))
+    Some(passage(key, &[("count", &count)]))
 }
 
 /// The characters it takes from a start's context.

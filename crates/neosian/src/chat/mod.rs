@@ -5,10 +5,13 @@
 //! write: that is a person's, in the browser.
 
 pub mod act;
+pub mod act_questions;
+mod asking;
 mod calling;
 pub mod card;
 pub mod cards;
 pub mod cli;
+pub mod cli_questions;
 pub(crate) mod closed;
 mod codex;
 mod crypto;
@@ -19,10 +22,12 @@ mod keys;
 pub mod machine;
 mod people;
 mod proxy;
+mod question;
 mod reading;
 pub mod service;
 pub mod session;
 mod show;
+mod show_questions;
 mod socket;
 pub mod turn;
 pub mod unread;

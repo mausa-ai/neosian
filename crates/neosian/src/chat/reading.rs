@@ -72,6 +72,7 @@ impl Message {
         (self.card, self.project, self.reply_to) = (None, None, None);
         (self.verified, self.title, self.human) = (false, false, false);
         self.tags = Tags::default();
+        (self.question, self.answer) = (None, None);
     }
 }
 
@@ -130,6 +131,7 @@ impl Chats {
             (None, Some(after)) => after > 0,
             (None, None) => more,
         };
+        self.states(&chat, &mut messages);
         if let Some(last) = messages.last() {
             self.mark_read(&chat.id, last.seq)?;
         }
@@ -185,6 +187,9 @@ mod tests {
             reply_to: None,
             answers: None,
             tags: Tags::default(),
+            question: None,
+            answer: None,
+            state: None,
         }
     }
 

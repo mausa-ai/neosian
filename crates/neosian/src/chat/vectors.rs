@@ -128,6 +128,7 @@ fn what_this_binary_writes_opens_for_its_members_alone() {
             id: None,
             name: "Vizir".into(),
         }]),
+        ..About::default()
     };
     let sent = Envelope::write(&ada, &members, (chat, Kind::Title), "Plan 🗺", &about);
     let mut sent = sent.unwrap();

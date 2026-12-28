@@ -10,6 +10,7 @@ use super::crypto::{
     unb64,
 };
 use super::keys::{Bundle, Keyring};
+use super::question::{Answered, Asked};
 use crate::store::time::Stamp;
 
 /// The longest text a message holds, in bytes.
@@ -112,6 +113,8 @@ pub struct About {
     /// The ID of the message it answers.
     pub reply_to: Option<String>,
     pub tags: Tags,
+    pub question: Option<Asked>,
+    pub answer: Option<Answered>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -140,6 +143,8 @@ impl Content {
                 project: text("project"),
                 reply_to: text("reply_to"),
                 tags: found.get("tags").map(Tags::read).unwrap_or_default(),
+                question: found.get("question").and_then(Asked::read),
+                answer: found.get("answer").and_then(Answered::read),
             },
         })
     }
@@ -235,7 +240,7 @@ impl Envelope {
         }
         let plain = json!({"v": 1, "text": text, "reply_to": about.reply_to,
             "agent": about.agent, "card": about.card, "project": about.project,
-            "tags": about.tags});
+            "tags": about.tags, "question": about.question, "answer": about.answer});
         let plain = serde_json::to_vec(&plain).map_err(|_| Refused)?;
         envelope.body = b64(&encrypt(&content, ZERO, &head, &plain));
         envelope.signature = sender.sign(envelope.generation, &envelope.signed()?)?;

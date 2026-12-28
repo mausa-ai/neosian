@@ -6,9 +6,10 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value};
 
-use super::{Outcome, Tool, integer, text};
+use super::{Outcome, Tool, integer, strings, text};
 use crate::assets::{CHAT, block, mapping};
 use crate::chat::act::{COMMANDS, Request};
+use crate::chat::act_questions::Asking;
 use crate::chat::cards::Change;
 use crate::chat::hearing;
 use crate::chat::writing::Target;
@@ -25,7 +26,7 @@ const fn optional(name: &'static str, kind: Kind) -> Field {
     }
 }
 
-const FIELDS: [Field; 18] = [
+const FIELDS: [Field; 23] = [
     Field {
         name: "command",
         kind: Kind::Literal(&COMMANDS),
@@ -39,6 +40,11 @@ const FIELDS: [Field; 18] = [
     optional("answer_needed", Kind::Bool),
     optional("reply_to", Kind::Int),
     optional("to", Kind::Str),
+    optional("options", Kind::StrList),
+    optional("recommended", Kind::Int),
+    optional("question", Kind::Int),
+    optional("option", Kind::Int),
+    optional("by_user", Kind::Bool),
     optional("name", Kind::Str),
     optional("colour", Kind::Str),
     optional("robot", Kind::Str),
@@ -114,6 +120,13 @@ fn call(server: &Server, arguments: &Map<String, Value>) -> Outcome {
             colour: owned("colour"),
             robot: owned("robot"),
         },
+        asking: Asking {
+            options: strings(arguments, "options"),
+            recommended: number("recommended"),
+            question: number("question"),
+            option: number("option"),
+            by_user: arguments.get("by_user") == Some(&Value::Bool(true)),
+        },
         target: Target {
             agent: owned("to_agent"),
             project: owned("to_project"),
@@ -125,7 +138,7 @@ fn call(server: &Server, arguments: &Map<String, Value>) -> Outcome {
     };
     let agent = config.agent.as_deref();
     match request.act(&config.home, agent) {
-        Ok(answer) if matches!(request.command.as_str(), "send" | "start") => {
+        Ok(answer) if matches!(request.command.as_str(), "send" | "start" | "ask") => {
             let next = hearing::next(agent, request.session.as_deref());
             Outcome::ok(
                 [Some(answer.text), next]

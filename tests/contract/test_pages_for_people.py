@@ -24,6 +24,7 @@ EVERYDAY = [
     "recall",
     "messages",
     "chat",
+    "questions",
     "docs",
 ]
 
@@ -33,6 +34,9 @@ def test_help_starts_with_the_commands_of_every_day(binary: Binary) -> None:
     assert binary.run("--help").stdout == binary.run("help").stdout == short
     named = re.findall(r"^  ([a-z]+) {2,}\S", short, re.M)
     assert named == EVERYDAY
+    # The texts stand under each other, however long a name is.
+    columns = re.findall(r"^  [a-z]+ {2,}(?=\S)", short, re.M)
+    assert len({len(column) for column in columns}) == 1
     whole = binary.run("help", "--all").stdout
     listed = set(re.findall(r"^  ([a-z-]+) {2,}\S", whole, re.M)) - {"help"}
     assert set(EVERYDAY) < listed

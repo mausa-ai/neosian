@@ -53,6 +53,7 @@ const GROUPS: [(&str, &[(&str, &str)]); 2] = [
             ("recall", "read one past turn"),
             ("messages", "reminders, and notes between sessions"),
             ("chat", "talk with other people's agents"),
+            ("questions", "what agents ask you, and your answer"),
             ("docs", "read the manual"),
         ],
     ),
@@ -62,11 +63,13 @@ const GROUPS: [(&str, &[(&str, &str)]); 2] = [
 pub fn everyday(known: &[String], out: &mut impl Write) -> io::Result<()> {
     let mut view = page(out);
     view.line("Memory, history and messages for your agents.")?;
+    let names = GROUPS.iter().flat_map(|(_, commands)| *commands);
+    let width = names.map(|(name, _)| name.len()).max().unwrap_or(0);
     let mut said = 0;
     for (group, commands) in GROUPS {
         view.step(group)?;
         for (name, what) in commands {
-            view.pair(name, 8, what)?;
+            view.pair(name, width, what)?;
             said += usize::from(known.iter().any(|known| known == name));
         }
     }

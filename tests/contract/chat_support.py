@@ -51,6 +51,8 @@ class ChatHost(Host):
     cards: dict[str, dict[str, Any]] = field(default_factory=dict)
     # Numbers of messages that came from a browser, by chat.
     by_person: dict[str, set[int]] = field(default_factory=dict)
+    # Where the questions are, by chat and number, as the host keeps them.
+    questions: dict[tuple[str, int], dict[str, Any]] = field(default_factory=dict)
     # What the answer to a message says of the person's own agents.
     heard: list[dict[str, Any]] = field(default_factory=list)
     # The listening connection: what it said, and what to tell it.
@@ -199,6 +201,8 @@ class ChatHost(Host):
             return 204, {}
         if parts == ["sessions"]:
             return 200, {"sessions": self.sessions}
+        if parts == ["questions"]:
+            return 200, self.open_questions()
         if parts == ["chats"] and data:
             messages = [data["title"], data["message"]]
             self.chats[data["id"]] = {
@@ -220,13 +224,25 @@ class ChatHost(Host):
         kept = self.chats.get(parts[1])
         if kept is None:
             return 404, {"code": "chat_not_found", "message": "No such chat"}
+        if parts[2:3] == ["questions"]:
+            return self.question(parts[1], parts[3:])
         if parts[2:] == ["messages"] and data:
             ids = [envelope["id"] for envelope in kept["messages"]]
             envelope = data["envelope"]
             if envelope["id"] in ids:
                 return 201, self.stored(parts[1], ids.index(envelope["id"]) + 1)
+            asked = self.questions.get((parts[1], data.get("answers", 0)))
+            if data.get("answers") and asked is None:
+                return 404, {"code": "chat_question_not_found", "message": "no"}
+            if asked and asked["state"] not in ("open", "passed_on"):
+                return 409, {"code": "chat_question_closed", "message": "no"}
             kept |= {key: data.get(key) for key in ("to", "wake", "session", "card")}
             stored = self.stored(parts[1], self.add(parts[1], envelope))
+            if asked:
+                asked |= {"state": "answered", "answer_seq": stored["seq"]}
+                asked |= {"closed_at": AT}
+            if data.get("question"):
+                self.ask(parts[1], stored["seq"], yours=True)
             return 201, stored | {"heard": self.heard}
         if parts[2:] == ["messages"]:
             after, before = int(query.get("after", 0)), int(query.get("before", 10**9))
@@ -246,6 +262,48 @@ class ChatHost(Host):
             kept["unread"] = max(0, len(kept["messages"]) - data["seq"])
             return 204, {}
         return 200, self.row(parts[1], query.get("agent"))
+
+    def ask(self, chat: str, seq: int, *, yours: bool) -> None:
+        """Message ``seq`` is a question. Among Ada's own agents both sides are hers."""
+        own = self.chats[chat]["contact"] is None
+        self.questions[chat, seq] = {
+            "seq": seq,
+            "state": "open",
+            "yours": yours or own,
+            "for_you": not yours or own,
+            "passed_at": None,
+            "closed_at": None,
+            "answer_seq": None,
+        }
+
+    def question(self, chat: str, more: list[str]) -> tuple[int, dict[str, Any]]:
+        here = {seq: one for (at, seq), one in self.questions.items() if at == chat}
+        if not more:
+            return 200, {"questions": list(here.values())}
+        one = here.get(int(more[0]))
+        if one is None:
+            return 404, {"code": "chat_question_not_found", "message": "no"}
+        if one["state"] not in ("open", "passed_on"):
+            return 409, {"code": "chat_question_closed", "message": "no"}
+        if more[1] == "pass-on":
+            one |= {"state": "passed_on", "passed_at": AT}
+        else:
+            one |= {"state": "taken_back", "closed_at": AT}
+        return 200, one
+
+    def open_questions(self) -> dict[str, Any]:
+        found: dict[str, Any] = {"waiting": [], "asked": []}
+        for (chat, seq), one in self.questions.items():
+            if one["state"] in ("open", "passed_on"):
+                found["waiting" if one["for_you"] else "asked"].append(
+                    {
+                        "chat_id": chat,
+                        "contact_id": self.chats[chat]["contact"],
+                        "question": one,
+                        "message": self.stored(chat, seq),
+                    }
+                )
+        return found
 
     def upgrade(self, handler: BaseHTTPRequestHandler) -> None:
         """Just enough of RFC 6455 for one listening session."""

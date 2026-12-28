@@ -384,7 +384,7 @@ impl Wait<'_> {
                 "event": "message", "chat": found.id, "seq": seq, "id": id, "wake": wake,
                 "at": message.at, "contact": found.contact, "name": found.name,
                 "title": found.title, "who": show::who(&found, &message),
-                "human": message.human, "notice": show::notice(&found, &message, session),
+                "human": message.human, "asks": message.question.is_some(), "notice": show::notice(&found, &message, session),
             });
             if heard.elapsed() > PROMPT {
                 return Err(Fail::Unreachable);

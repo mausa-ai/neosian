@@ -30,15 +30,15 @@ pub struct Chat {
 }
 
 #[derive(Args)]
-struct Shared {
+pub(super) struct Shared {
     /// One JSON object on stdout.
     #[arg(long)]
-    json: bool,
+    pub(super) json: bool,
 }
 
 /// Who writes, and where answers go.
 #[derive(Args)]
-struct Writing {
+pub(super) struct Writing {
     /// The agent that writes, as the other side sees it.
     #[arg(long)]
     agent: Option<String>,
@@ -60,6 +60,21 @@ struct Writing {
     /// Among your own agents: the session to reach.
     #[arg(long)]
     to_session: Option<String>,
+}
+
+impl Writing {
+    /// Put it into a request; the agent that writes.
+    pub(super) fn fill(&self, request: &mut Request) -> Option<String> {
+        request.session = self.session.clone();
+        request.to = self.to.clone();
+        request.answer_needed = Some(!self.no_answer);
+        request.target = Target {
+            agent: self.to_agent.clone(),
+            project: self.to_project.clone(),
+            session: self.to_session.clone(),
+        };
+        self.agent.clone()
+    }
 }
 
 #[derive(Subcommand)]
@@ -157,6 +172,8 @@ enum Command {
         #[command(flatten)]
         shared: Shared,
     },
+    #[command(flatten)]
+    Question(super::cli_questions::Command),
     /// Listen for messages and print one JSON line for each.
     Wait(Waiting),
     /// What setup adds to an agent's own hooks: listen for the session whose
@@ -186,7 +203,12 @@ fn text(argument: &Option<String>) -> io::Result<Option<String>> {
     Ok(Some(text.trim_end().to_owned()))
 }
 
-fn failed(fail: &Fail, json: bool, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
+pub(super) fn failed(
+    fail: &Fail,
+    json: bool,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> io::Result<u8> {
     if json {
         writeln!(out, "{}", json!({"error": "chat", "hint": fail.text()}))?;
     }
@@ -198,17 +220,6 @@ pub fn run(args: &Chat, out: &mut impl Write, err: &mut impl Write) -> io::Resul
     let home = match crate::profile::files::home() {
         Ok(home) => home,
         Err(message) => return failed(&Fail::Said(message), false, out, err),
-    };
-    let writing = |request: &mut Request, writing: &Writing| {
-        request.session = writing.session.clone();
-        request.to = writing.to.clone();
-        request.answer_needed = Some(!writing.no_answer);
-        request.target = Target {
-            agent: writing.to_agent.clone(),
-            project: writing.to_project.clone(),
-            session: writing.to_session.clone(),
-        };
-        writing.agent.clone()
     };
     let mut request = Request::default();
     let mut agent = None;
@@ -225,6 +236,11 @@ pub fn run(args: &Chat, out: &mut impl Write, err: &mut impl Write) -> io::Resul
             let at = [("directory", directory.display().to_string())];
             let at = at.each_ref().map(|(key, value)| (*key, value.as_str()));
             return writeln!(out, "{}", fill("plugin_written", &at)).map(|()| 0);
+        }
+        Command::Question(asked) => {
+            let (by, shared) = asked.request(&mut request);
+            agent = by;
+            shared
         }
         Command::Contacts(shared) => {
             request.command = "contacts".into();
@@ -270,7 +286,7 @@ pub fn run(args: &Chat, out: &mut impl Write, err: &mut impl Write) -> io::Resul
             request.command = "send".into();
             request.reply_to = *reply_to;
             (request.chat, request.text) = (Some(chat.clone()), text(said)?);
-            agent = writing(&mut request, by);
+            agent = by.fill(&mut request);
             shared
         }
         Command::Start {
@@ -283,7 +299,7 @@ pub fn run(args: &Chat, out: &mut impl Write, err: &mut impl Write) -> io::Resul
             request.command = "start".into();
             (request.title, request.contact) = (Some(title.clone()), contact.clone());
             request.text = text(said)?;
-            agent = writing(&mut request, by);
+            agent = by.fill(&mut request);
             shared
         }
         Command::Card {

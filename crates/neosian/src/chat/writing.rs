@@ -9,6 +9,7 @@ use super::card::Card;
 use super::envelope::{About, Envelope, Kind, TEXT_BYTES};
 use super::host::{Fail, Result};
 use super::keys::Bundle;
+use super::question::{Answered, Asked};
 use super::service::{Chat, Chats, StoredChat, title};
 use super::words::{fill, say};
 
@@ -27,6 +28,15 @@ pub struct Sent {
     /// When the person's own agents hear of it.
     #[serde(default)]
     pub heard: Vec<Heard>,
+}
+
+/// What is sent, and what the host has to know of it beside the envelope.
+pub enum Said<'a> {
+    Title(&'a str),
+    Text(&'a str),
+    Question(&'a Asked),
+    /// The number of the question, and the answer in words.
+    Answer(u64, &'a Answered, &'a str),
 }
 
 impl Target {
@@ -79,14 +89,8 @@ impl Chats {
         }
     }
 
-    /// Send a message, or a new title, to a chat.
-    pub fn send(
-        &self,
-        chat: &Chat,
-        (kind, text): (Kind, &str),
-        to: &Target,
-        aim: &Aim,
-    ) -> Result<Sent> {
+    /// Send a message, a question, an answer or a new title to a chat.
+    pub fn send(&self, chat: &Chat, said: &Said, to: &Target, aim: &Aim) -> Result<Sent> {
         if chat.title.is_none() {
             return Err(Fail::said("bad_title"));
         }
@@ -95,7 +99,21 @@ impl Chats {
         }
         let members = self.members(chat.contact.as_deref())?;
         let mut about = self.about(chat.contact.as_deref(), None);
-        let mut wake = None;
+        let (mut wake, mut body) = (None, json!({}));
+        let (kind, text) = match said {
+            Said::Title(title) => (Kind::Title, (*title).to_owned()),
+            Said::Text(text) => (Kind::Message, (*text).to_owned()),
+            Said::Question(asked) => {
+                about.question = Some((*asked).clone());
+                body["question"] = json!(true);
+                (Kind::Message, asked.written())
+            }
+            Said::Answer(seq, answered, text) => {
+                about.answer = Some((*answered).clone());
+                body["answers"] = json!(seq);
+                (Kind::Message, (*text).to_owned())
+            }
+        };
         if kind == Kind::Message {
             let called = self.call(chat, aim, to)?;
             (about.reply_to, about.tags) = (called.reply_to, called.tags);
@@ -103,10 +121,11 @@ impl Chats {
             about.card = self.signs()?;
         }
         let card = about.card.as_ref().map(|card| card.id.clone());
-        let envelope = self.envelope(&members, (&chat.id, kind), text, &about)?;
-        let to = (!to.is_empty()).then_some(to);
-        let body = json!({"envelope": envelope, "to": to, "wake": wake,
-            "session": self.me.session, "card": card.or_else(|| self.me.card.clone())});
+        body["envelope"] = json!(self.envelope(&members, (&chat.id, kind), &text, &about)?);
+        body["to"] = json!((!to.is_empty()).then_some(to));
+        body["wake"] = json!(wake);
+        body["session"] = json!(self.me.session);
+        body["card"] = json!(card.or_else(|| self.me.card.clone()));
         let path = format!("chats/{}/messages", chat.id);
         // The host answers a repeated envelope with the stored message, so a
         // lost answer is asked for again and never becomes a second message.

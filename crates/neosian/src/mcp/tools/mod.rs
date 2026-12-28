@@ -141,6 +141,13 @@ pub fn text<'a>(arguments: &'a Map<String, Value>, key: &str) -> Option<&'a str>
     arguments.get(key).and_then(Value::as_str)
 }
 
+/// A list of texts; empty when absent.
+pub fn strings(arguments: &Map<String, Value>, key: &str) -> Vec<String> {
+    let given = arguments.get(key).and_then(Value::as_array);
+    let texts = given.into_iter().flatten().filter_map(Value::as_str);
+    texts.map(str::to_owned).collect()
+}
+
 pub fn integer(arguments: &Map<String, Value>, key: &str) -> Option<i64> {
     arguments.get(key).and_then(Value::as_i64)
 }

@@ -28,6 +28,16 @@ pub struct Aim {
     pub answer_needed: bool,
 }
 
+impl Aim {
+    /// Refuse what names several agents, for a question.
+    pub(super) fn one(&self) -> Result<()> {
+        match wanted(self.to.as_deref().unwrap_or_default())? {
+            Tags::Named(tags) if tags.len() < 2 => Ok(()),
+            _ => Err(Fail::said("one_asked")),
+        }
+    }
+}
+
 /// The same, as the message and the host take it.
 #[derive(Default)]
 pub(super) struct Called {

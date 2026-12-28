@@ -5,9 +5,9 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+use super::act_questions::Asking;
 use super::calling::Aim;
 use super::cards::Change;
-use super::envelope::Kind;
 use super::host::{Fail, Result};
 use super::reading::Window;
 use super::service::{Chats, with};
@@ -15,11 +15,23 @@ use super::session::Me;
 use super::show;
 use super::turn;
 use super::words::{fill, say};
-use super::writing::Target;
+use super::writing::{Said, Target};
 use crate::messaging::standing::Standing;
 
-pub const COMMANDS: [&str; 8] = [
-    "contacts", "list", "read", "send", "start", "rename", "sessions", "card",
+pub const COMMANDS: [&str; 13] = [
+    "contacts",
+    "list",
+    "read",
+    "send",
+    "start",
+    "rename",
+    "sessions",
+    "card",
+    "ask",
+    "answer",
+    "pass_on",
+    "take_back",
+    "questions",
 ];
 const LIMIT: usize = 20;
 
@@ -38,6 +50,7 @@ pub struct Request {
     /// An agent has to say it with each message; a person's asks for one.
     pub answer_needed: Option<bool>,
     pub change: Change,
+    pub asking: Asking,
     pub after: Option<u64>,
     pub before: Option<u64>,
     pub limit: Option<i64>,
@@ -53,7 +66,7 @@ fn answer(text: String, json: Value) -> Result<Answer> {
 }
 
 impl Request {
-    fn need<'a>(&self, field: &str, value: Option<&'a String>) -> Result<&'a str> {
+    pub(super) fn need<'a>(&self, field: &str, value: Option<&'a String>) -> Result<&'a str> {
         value
             .map(String::as_str)
             .filter(|text| !text.trim().is_empty())
@@ -82,7 +95,7 @@ impl Request {
     }
 
     /// The session saw a contact's words: what it saves now starts no turn.
-    fn heard(&self, home: &Path, contact: bool) {
+    pub(super) fn heard(&self, home: &Path, contact: bool) {
         if contact {
             Standing::heard(home, self.session.as_deref());
         }
@@ -91,7 +104,7 @@ impl Request {
     /// Nobody watches a turn that a reminder started, so it writes in no chat: not
     /// to a contact, and not to an own agent that would write to one. While one
     /// runs here, a caller has to name a session that is in a turn.
-    fn may_write(&self, home: &Path) -> Result<()> {
+    pub(super) fn may_write(&self, home: &Path) -> Result<()> {
         let standing = Standing::of(home, self.session.as_deref().unwrap_or_default());
         let known = standing.busy && !crate::harness::is_child();
         match known {
@@ -138,20 +151,20 @@ impl Request {
                 let chat = self.need("chat", self.chat.as_ref())?;
                 let naming = self.command == "rename";
                 let title;
-                let (kind, text) = if naming {
+                let said = if naming {
                     title = super::service::title(self.need("title", self.title.as_ref())?);
-                    (Kind::Title, title.as_str())
+                    Said::Title(&title)
                 } else {
-                    (Kind::Message, self.need("text", self.text.as_ref())?)
+                    Said::Text(self.need("text", self.text.as_ref())?)
                 };
                 let aim = if naming { Aim::default() } else { self.aim()? };
                 with(&|chats| {
                     let found = chats.chat(chat)?;
                     self.may_write(home)?;
-                    let sent = chats.send(&found, (kind, text), &self.target, &aim)?;
+                    let sent = chats.send(&found, &said, &self.target, &aim)?;
                     turn::took(home, &me, &found.id);
-                    let mut said = if naming {
-                        vec![fill("renamed", &[("title", text)])]
+                    let mut said = if let Said::Title(title) = &said {
+                        vec![fill("renamed", &[("title", title)])]
                     } else {
                         let number = sent.seq.to_string();
                         vec![fill("sent", &[("seq", &number), ("chat", &found.id)])]
@@ -197,7 +210,7 @@ impl Request {
                 let text = show::sessions(&found, &chats.cards);
                 answer(text, json!({"sessions": found}))
             }),
-            other => Err(Fail::Said(fill("bad_command", &[("command", other)]))),
+            _ => self.act_on_questions(home, &me),
         }
     }
 }

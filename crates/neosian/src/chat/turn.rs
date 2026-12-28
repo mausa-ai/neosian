@@ -137,6 +137,17 @@ pub(super) fn listed(home: &Path, me: &Me) -> Result<Vec<Row>> {
     Ok(found.chats)
 }
 
+/// How many open questions wait for this agent.
+pub(super) fn asked(home: &Path, me: &Me) -> Result<usize> {
+    #[derive(Deserialize)]
+    struct Found {
+        waiting: Vec<serde::de::IgnoredAny>,
+    }
+    let machine = machine::signed_in(home, QUICK)?;
+    let found: Found = machine.host.get(&me.asking("questions"))?;
+    Ok(found.waiting.len())
+}
+
 /// The start line counted these: they are not told again.
 pub(super) fn counted(home: &Path, agent: &str, session: &str, rows: &[Row]) {
     if !CLIENTS.contains(&agent) {

@@ -9,22 +9,23 @@ use super::envelope::{Tag, Tags};
 use super::people::{Person, plain};
 use super::reading::Reading;
 use super::service::{Chat, Message, Session};
+use super::show_questions;
 use super::words::{fill, say};
 use crate::store::time::Stamp;
 
 /// How many names a message's head shows.
 const NAMED: usize = 3;
 
-fn at(text: &str) -> String {
+pub(super) fn at(text: &str) -> String {
     Stamp::parse(text).map_or_else(|_| "-".into(), Stamp::minutes)
 }
 
-fn named(name: Option<&str>) -> String {
+pub(super) fn named(name: Option<&str>) -> String {
     name.map_or_else(|| say("unnamed"), str::to_owned)
 }
 
 /// Every line of someone's words, behind a mark they cannot remove.
-fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     let lines: Vec<String> = text
         .split('\n')
         .map(|line| format!("  | {}", plain(line)).trim_end().to_owned())
@@ -104,13 +105,17 @@ pub fn called(name: &str, theirs: bool) -> String {
     }
 }
 
+/// The person on whose side a message was written.
+fn person(message: &Message, reading: &Reading) -> String {
+    match message.from {
+        Some(_) => named(reading.chat.name.as_deref()),
+        None => say("your_user"),
+    }
+}
+
 /// Who wrote a message, and what stands behind the name in parentheses.
 fn writer(message: &Message, reading: &Reading) -> (String, String) {
-    let chat = &reading.chat;
-    let person = match message.from {
-        Some(_) => named(chat.name.as_deref()),
-        None => say("your_user"),
-    };
+    let person = person(message, reading);
     if message.human {
         return (person, say("by_human"));
     }
@@ -169,7 +174,7 @@ fn aimed(message: &Message, reading: &Reading) -> String {
 
 fn message(message: &Message, reading: &Reading) -> String {
     let (seq, at) = (message.seq.to_string(), at(&message.at));
-    let Some(text) = message.text.as_deref().filter(|_| message.verified) else {
+    let Some(said) = show_questions::words(message) else {
         return fill("message_refused", &[("seq", &seq), ("at", &at)]);
     };
     let (who, by) = writer(message, reading);
@@ -178,7 +183,7 @@ fn message(message: &Message, reading: &Reading) -> String {
         if message.seq == 1 {
             return fill("title_first", &words);
         }
-        return format!("{}\n{}", fill("title_head", &words), quoted(text));
+        return format!("{}\n{said}", fill("title_head", &words));
     }
     let new = if message.new {
         say("message_new")
@@ -190,10 +195,23 @@ fn message(message: &Message, reading: &Reading) -> String {
         ("who", &who),
         ("agent", &by),
         ("at", &at),
-        ("aimed", &aimed(message, reading)),
+        (
+            "aimed",
+            &format!(
+                "{}{}",
+                aimed(message, reading),
+                show_questions::decided(message, &person(message, reading))
+            ),
+        ),
         ("new", &new),
     ];
-    format!("{}\n{}", fill("message_head", &words), quoted(text))
+    let head = fill("message_head", &words);
+    let person = named(reading.chat.name.as_deref());
+    let own = reading.me.as_deref();
+    match show_questions::standing(message, &reading.chat.id, &person, own) {
+        Some(state) => format!("{head}\n{said}\n{state}"),
+        None => format!("{head}\n{said}"),
+    }
 }
 
 pub fn reading(reading: &Reading) -> String {
@@ -325,6 +343,14 @@ pub fn who(chat: &Chat, message: &Message) -> String {
     fill(key, &words)
 }
 
+/// What they did, in the same sentence: a question waits for one answer.
+pub fn did(message: &Message, wrote: &str) -> String {
+    say(match message.question {
+        Some(_) => "did_ask",
+        None => wrote,
+    })
+}
+
 /// What a session is told at its own turn: who waits in which chat, and how
 /// many `more` chats there are.
 pub fn waiting(chats: &[(Chat, Message)], more: usize, session: &str) -> String {
@@ -333,7 +359,11 @@ pub fn waiting(chats: &[(Chat, Message)], more: usize, session: &str) -> String 
         .map(|(chat, message)| {
             fill(
                 "turn_chat",
-                &[("who", &who(chat, message)), ("chat", &chat.id)],
+                &[
+                    ("who", &who(chat, message)),
+                    ("did", &did(message, "did_write_in")),
+                    ("chat", &chat.id),
+                ],
             )
         })
         .collect();
@@ -368,8 +398,9 @@ pub fn screen(chats: &[(Chat, Message)], more: usize) -> String {
 /// words. A title is the other side's words too, and `session` is this
 /// machine's own name for the session, never what a host said.
 pub fn notice(chat: &Chat, message: &Message, session: &str) -> String {
-    let who = who(chat, message);
+    let (who, did) = (who(chat, message), did(message, "did_write"));
     let words = [
+        ("did", did.as_str()),
         ("chat", chat.id.as_str()),
         ("session", session),
         ("who", &who),

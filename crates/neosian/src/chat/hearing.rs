@@ -56,8 +56,14 @@ pub fn line(event: &Value, session: &str, once: bool) -> Option<String> {
     let text = |key: &str| event[key].as_str().unwrap_or_default();
     match text("event") {
         "message" if event["wake"] == true => {
+            let did = say(if event["asks"] == true {
+                "did_ask"
+            } else {
+                "did_write"
+            });
             let words = [
                 ("who", text("who")),
+                ("did", &did),
                 ("chat", text("chat")),
                 ("session", session),
             ];
