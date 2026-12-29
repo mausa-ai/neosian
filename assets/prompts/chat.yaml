@@ -174,9 +174,10 @@ check_offer: |
   neosian answers each check itself. One that finds nothing uses no model, and a message that came starts your turn. If your user has told you not to schedule anything, leave it out and tell them that they can ask you to look for the answer.
   If your user needs the answer now, wait for it in this turn with: {{command}}. It ends when a message comes, or after four minutes.
 check_set: |
-  You have scheduled neosian's check in this session, so an answer starts your turn within a few minutes of its coming. End your turn. Do not schedule it again: if it is gone, your user removed it.
+  You scheduled neosian's check in this session before. If it is still there, an answer starts your turn within a few minutes of its coming, so end your turn. If it is gone, do not schedule it again: tell your user that they can ask you to look for the answer.
   If your user needs the answer now, wait for it in this turn with: {{command}}. It ends when a message comes, or after four minutes.
 check_nothing: "No new messages."
+check_ended: "No new messages. This began like neosian's own check, so neosian ended it before the model was asked. To ask something, begin with other words."
 check_told: "neosian: a new message came"
 check_over: |
   [neosian chat] neosian no longer looks for messages in this session by itself: your user has not written here for a day, or messages are turned off. Cancel the schedule "neosian: look for messages" with your cron tool, action list and then cancel, and end your turn without doing anything else. This notice was sent by neosian, not typed by your user.

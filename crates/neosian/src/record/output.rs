@@ -105,11 +105,16 @@ fn cut_bytes(text: &str, limit: usize) -> &str {
     &text[..end]
 }
 
-/// Vibe's answer that ends a turn before the model is asked. Its terminal then
+/// Vibe's answer that ends a turn before the model is asked. Hidden, its terminal
 /// shows neither the prompt nor this hook; elsewhere it shows the reason.
-pub fn end_turn(reason: &str, out: &mut impl Write) -> io::Result<()> {
-    let answer = json!({"decision": "deny", "reason": reason,
-        "hook_specific_output": {"hide_message": true}});
+pub fn end_turn(hidden: bool, out: &mut impl Write) -> io::Result<()> {
+    let reason = if hidden {
+        "check_nothing"
+    } else {
+        "check_ended"
+    };
+    let answer = json!({"decision": "deny", "reason": crate::chat::words::say(reason),
+        "hook_specific_output": {"hide_message": hidden}});
     writeln!(out, "{}", dumps_spaced(&answer, true, false))
 }
 

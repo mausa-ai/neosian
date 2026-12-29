@@ -67,8 +67,9 @@ impl Checks {
 
 /// What a check comes to.
 pub enum Check {
-    /// The turn ends before the model is asked.
-    Nothing,
+    /// The turn ends before the model is asked. Only the prompt as neosian wrote
+    /// it is hidden: a person may have written below a title they copied.
+    Nothing { hidden: bool },
     /// It goes on, and the agent is told this.
     Told(Told),
 }
@@ -83,6 +84,11 @@ pub fn prompt() -> String {
 fn ours(text: &str) -> bool {
     let mut lines = text.trim().splitn(2, '\n');
     lines.next().map(str::trim) == Some(&say("check_title")) && lines.next().is_some()
+}
+
+/// Whether it is neosian's prompt word for word, however its lines were broken.
+fn exact(text: &str) -> bool {
+    text.split_whitespace().eq(prompt().split_whitespace())
 }
 
 fn word<'a>(payload: &'a Payload, key: &str) -> &'a str {
@@ -124,7 +130,8 @@ pub fn check(payload: &Payload, agent: &str, session: &str) -> Option<Check> {
             screen: say("check_told"),
         }),
     };
-    Some(told.map_or(Check::Nothing, Check::Told))
+    let hidden = exact(word(payload, "prompt"));
+    Some(told.map_or(Check::Nothing { hidden }, Check::Told))
 }
 
 /// The notice of a message that may start a turn here now. A host that does
@@ -163,7 +170,7 @@ pub(super) fn has(home: &Path, session: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Checks, DAY, ours, prompt, scheduled};
+    use super::{Checks, DAY, exact, ours, prompt, scheduled};
     use crate::record::payload::parse_payload;
     use serde_json::json;
 
@@ -172,6 +179,8 @@ mod tests {
         assert!(ours(&prompt()) && ours(&format!("  {}\n", prompt())));
         let title = prompt().lines().next().unwrap().to_owned();
         assert!(ours(&format!("{title}\nLook for messages.")));
+        assert!(exact(&prompt().replace(' ', "\n")));
+        assert!(!exact(&format!("{}\nWhat is this?", prompt())));
         for text in ["", "look for messages", &title, "Look\nfor messages"] {
             assert!(!ours(text), "{text}");
         }

@@ -241,8 +241,8 @@ pub fn run(args: &Record, out: &mut impl Write, err: &mut impl Write) -> io::Res
     let named = payload["session_id"].as_str().unwrap_or_default();
     // A check that found nothing is no turn: nothing of it is recorded.
     let came = match crate::chat::checking::check(&payload, &settings.agent, named) {
-        Some(Check::Nothing) => {
-            return end_turn(&crate::chat::words::say("check_nothing"), out).map(|()| 0);
+        Some(Check::Nothing { hidden }) => {
+            return end_turn(hidden, out).map(|()| 0);
         }
         Some(Check::Told(told)) => Some(told),
         None => None,

@@ -11,7 +11,7 @@ import pytest
 
 from tests.contract.chat_support import ChatHost, chat_host, signed_in
 from tests.contract.profile_support import run
-from tests.contract.support import Binary
+from tests.contract.support import ROOT, Binary
 from tests.contract.test_chat_turns import payload, setup
 from tests.contract.test_chat_wait import notice
 from tests.contract.test_machine_login import TRUST
@@ -20,7 +20,8 @@ pytestmark = pytest.mark.contract
 
 DAY = 86_400
 TITLE = "neosian: look for messages"
-CHECK = f"{TITLE}\nneosian looks for new messages."
+PROMPTS = (ROOT / "assets/prompts/chat.yaml").read_text("utf-8")
+CHECK = f"{TITLE}\n{json.loads(PROMPTS.split('check_prompt: ')[1].splitlines()[0])}"
 ONLY = ("--tools", "chat")
 
 
@@ -137,6 +138,15 @@ def test_only_the_check_is_ended(binary: Binary, host: ChatHost) -> None:
         assert "decision" not in asked(binary, text)
 
 
+def test_only_the_exact_check_is_hidden(binary: Binary, host: ChatHost) -> None:
+    signed_in(binary, host)
+    host.tell.put({"type": "ready"})
+    # A person who copied the title from Vibe's list still sees their words.
+    answer = asked(binary, f"{TITLE}\nWhat is this line in my list?")
+    assert answer["decision"] == "deny" and not ended(answer)
+    assert "To ask something" in answer["reason"]
+
+
 def test_an_empty_check_is_not_recorded(binary: Binary, host: ChatHost) -> None:
     signed_in(binary, host)
     host.tell.put({"type": "ready"})
@@ -205,6 +215,6 @@ def test_an_agent_is_asked_once_to_schedule_it(binary: Binary, host: ChatHost) -
     hook(binary, call, *ONLY)
     # A person who removed it is not asked again by way of their agent.
     again = sent(binary, host)
-    assert TITLE not in again and "Do not schedule it again" in again
+    assert TITLE not in again and "do not schedule it again" in again
     host.tell.put({"type": "ready"})
     assert ended(asked(binary, prompt, *ONLY, call=2))
