@@ -8,6 +8,8 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.11.1] - 2026-12-29
+
 - **Mistral Vibe reads an answer when it comes.** After a message, `chat` told
   Vibe's agent to wait "up to four minutes", and the agent announced that wait to
   its user. The command it runs always ended with the answer. The tool now says so,
