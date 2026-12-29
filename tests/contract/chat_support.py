@@ -26,7 +26,7 @@ from tests.contract.support import Binary
 from tests.contract.test_machine_login import TRUST, Host, host_server
 
 AT = "2026-12-25T18:04:05.123456Z"
-_MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+MAGIC = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 
 @dataclass
@@ -343,7 +343,7 @@ class ChatHost(Host):
         if self.handshake != 101:
             handler.send_error(self.handshake)
             return
-        key = handler.headers["Sec-WebSocket-Key"] + _MAGIC
+        key = handler.headers["Sec-WebSocket-Key"] + MAGIC
         accept = base64.b64encode(hashlib.sha1(key.encode()).digest()).decode()
         handler.send_response(101)
         handler.send_header("Upgrade", "websocket")
@@ -364,7 +364,7 @@ class ChatHost(Host):
                 pass
             except OSError:
                 return
-            while (frame := _taken(heard)) is not None:
+            while (frame := taken(heard)) is not None:
                 opcode, body, heard = frame
                 if opcode == 8:
                     self.said.put({"type": "closed"})
@@ -387,7 +387,7 @@ class ChatHost(Host):
             handler.wfile.flush()
 
 
-def _taken(data: bytes) -> tuple[int, bytes, bytes] | None:
+def taken(data: bytes) -> tuple[int, bytes, bytes] | None:
     """One masked client frame off the front of `data`."""
     if len(data) < 6:
         return None

@@ -6,7 +6,15 @@
 
 pub mod attach;
 pub mod cli;
+#[cfg(unix)]
+mod codex;
 mod kept;
+#[cfg(unix)]
+mod rpc;
+#[cfg(unix)]
+mod session;
+#[cfg(unix)]
+mod start;
 pub mod switch;
 mod words;
 

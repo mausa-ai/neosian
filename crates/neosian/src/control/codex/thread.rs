@@ -1,0 +1,240 @@
+//! One session in Codex's terminal, as the page follows it.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::path::PathBuf;
+
+use serde_json::{Value, json};
+
+use super::{asks, word};
+use crate::control::session::{Ask, Session};
+
+/// What Codex's terminal says for the person when they begin a plan.
+const BEGIN: &str = "Implement the plan.";
+
+/// What Codex asks without waiting. The answer to it is a prompt of the person.
+#[derive(Clone)]
+pub enum Aside {
+    /// Asked in a turn that may go on, and still open when it is over.
+    Questions(Value),
+    /// Asked after the turn: whether to begin with this.
+    Plan(String),
+}
+
+pub struct Thread {
+    pub session: Session,
+    pub folder: PathBuf,
+    pub model: String,
+    pub turn: Option<String>,
+    /// A turn was asked for and has not begun.
+    pub starting: bool,
+    pub joined: bool,
+    /// The terminal shows another one now.
+    pub left: bool,
+    /// The page's prompts that wait for the turn to end.
+    pub later: VecDeque<(String, String)>,
+    plan: Option<String>,
+    /// What stands on the page now, by the ID it was asked with.
+    open: Option<(String, Aside)>,
+    /// What was sent for an answer: it is not said twice.
+    sent: Option<String>,
+    last: String,
+}
+
+impl Thread {
+    pub fn new(session: Session, folder: PathBuf) -> Self {
+        Self {
+            session,
+            folder,
+            model: String::new(),
+            turn: None,
+            starting: false,
+            joined: false,
+            left: false,
+            later: VecDeque::new(),
+            plan: None,
+            open: None,
+            sent: None,
+            last: String::new(),
+        }
+    }
+
+    pub const fn is_busy(&self) -> bool {
+        self.starting || self.turn.is_some()
+    }
+
+    /// Whether this is the last turn that Codex told of.
+    pub fn knows(&self, turn: &str) -> bool {
+        self.last == turn
+    }
+
+    /// Codex tells of a session only who joined it. What it did before is told now,
+    /// if it was since `since`.
+    pub fn join(&mut self, found: &Value, since: i64) {
+        self.joined = true;
+        word(found, "model").clone_into(&mut self.model);
+        self.session.model(&self.model);
+        let turns = found["thread"]["turns"].as_array();
+        let Some(last) = turns.and_then(|turns| turns.last()) else {
+            return;
+        };
+        let runs = word(last, "status") == "inProgress";
+        let news = last["startedAt"].as_i64().is_some_and(|at| at >= since);
+        if self.last == word(last, "id") || !(runs || news) {
+            self.turn = None;
+            return;
+        }
+        self.begin(word(last, "id"));
+        for one in last["items"].as_array().into_iter().flatten() {
+            self.item(one, false);
+            if one["type"] == "agentMessage" {
+                self.session.text(word(one, "id"), word(one, "text"));
+            }
+            if !runs || one["status"] != "inProgress" {
+                self.item(one, true);
+            }
+        }
+        if !runs {
+            self.end(
+                word(last, "status") == "interrupted",
+                last["error"]["message"].as_str(),
+            );
+        }
+    }
+
+    pub fn begin(&mut self, turn: &str) {
+        self.starting = false;
+        self.turn = Some(turn.into());
+        turn.clone_into(&mut self.last);
+        self.plan = None;
+        self.settle();
+        self.session.begin();
+    }
+
+    /// The person answered at the terminal, or went on without an answer.
+    fn settle(&mut self) {
+        if let Some((id, _)) = self.open.take() {
+            self.session.answered(&id, None);
+        }
+    }
+
+    pub fn end(&mut self, stopped: bool, failed: Option<&str>) {
+        self.turn = None;
+        self.sent = None;
+        if stopped {
+            (self.plan, self.open) = (None, None);
+        }
+        let kept = self.open.as_ref().map(|(id, _)| id.as_str());
+        self.session.end(stopped, failed, kept);
+        if let Some((id, aside)) = self.open.take() {
+            self.ask(id, aside);
+        }
+    }
+
+    pub fn item(&mut self, one: &Value, ended: bool) {
+        let id = word(one, "id");
+        let kind = word(one, "type");
+        // Its name, what it is about, and what came of it.
+        let step = match kind {
+            "commandExecution" => {
+                let command = asks::bare(word(one, "command"));
+                Some(("Shell", command, word(one, "aggregatedOutput").to_owned()))
+            }
+            "fileChange" => {
+                let paths = asks::paths(&one["changes"], &self.folder);
+                Some(("Edit", paths, String::new()))
+            }
+            "mcpToolCall" => {
+                let about = format!("{} {}", word(one, "server"), one["arguments"]);
+                let parts = one["result"]["content"].as_array().into_iter().flatten();
+                let output: Vec<&str> = parts.map(|part| word(part, "text")).collect();
+                Some((word(one, "tool"), about, output.join("\n")))
+            }
+            "webSearch" => Some(("Search", word(one, "query").to_owned(), String::new())),
+            _ => None,
+        };
+        if let Some((tool, about, output)) = step {
+            if ended {
+                let status = one["status"].as_str();
+                self.session
+                    .done(id, status.is_none_or(|one| one == "completed"), &output);
+            } else {
+                self.session.tool(id, tool, &about);
+            }
+        }
+        match kind {
+            "userMessage" if !ended => {
+                let parts = one["content"].as_array().into_iter().flatten();
+                let text: String = parts.map(|part| word(part, "text")).collect();
+                if self.sent.as_ref() == Some(&text) {
+                    self.sent = None;
+                } else {
+                    self.session.said(one["clientId"].as_str(), &text);
+                    self.settle();
+                }
+            }
+            "plan" if ended => self.plan = Some(word(one, "text").into()),
+            "agentMessage" if ended => {
+                let questions = one["questions"].as_array().filter(|all| !all.is_empty());
+                if questions.is_some() {
+                    self.ask(id.into(), Aside::Questions(one["questions"].clone()));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// A turn can end with a plan, which the terminal then asks to begin.
+    pub fn ask_plan(&mut self) {
+        if let Some(plan) = self.plan.take() {
+            self.ask(format!("plan-{}", self.last), Aside::Plan(plan));
+        }
+    }
+
+    fn ask(&mut self, id: String, aside: Aside) {
+        let ask = match &aside {
+            Aside::Questions(all) => {
+                let each = all.as_array().into_iter().flatten().map(|one| {
+                    let options = one["options"].as_array().into_iter().flatten();
+                    let options: Vec<_> = options.map(|label| json!({"label": label})).collect();
+                    json!({"question": one["title"], "options": options, "multiSelect": false})
+                });
+                Ask {
+                    tool: "Question".into(),
+                    questions: Some(each.collect()),
+                    ..Ask::default()
+                }
+            }
+            Aside::Plan(text) => Ask {
+                tool: "Plan".into(),
+                detail: text.clone(),
+                plan: true,
+                ..Ask::default()
+            },
+        };
+        self.settle();
+        self.session.ask(&id, &ask);
+        self.open = Some((id, aside));
+    }
+
+    /// The person answered such a question: this goes to Codex as their prompt. A no
+    /// sends nothing.
+    pub fn follow(
+        &mut self,
+        id: &str,
+        allow: bool,
+        answers: Option<&BTreeMap<String, String>>,
+    ) -> Option<(Aside, String)> {
+        let (_, aside) = self.open.take_if(|(open, _)| open == id)?;
+        self.session.answered(id, Some((allow, answers)));
+        let text = match &aside {
+            Aside::Plan(_) if allow => BEGIN.to_owned(),
+            Aside::Plan(_) => return None,
+            Aside::Questions(_) => {
+                let all: Vec<&str> = answers?.values().map(String::as_str).collect();
+                all.join("\n")
+            }
+        };
+        self.sent = Some(text.clone());
+        Some((aside, text))
+    }
+}

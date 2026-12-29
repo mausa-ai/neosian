@@ -2,6 +2,7 @@
 //! own plugin and ended with it. The plugin says what the session does on
 //! standard input, and reads what the person sent on standard output; there is
 //! no other way in. The connection goes to the host the machine is signed in to.
+//! For an agent that neosian starts itself, `beside` does the same in a thread.
 
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, Write};
@@ -101,7 +102,7 @@ enum End {
 
 struct Attached<'a> {
     home: &'a Path,
-    args: &'a Attach,
+    agent: &'a str,
     /// The session as the host names it: a hash, so that its own ID stays here.
     name: String,
     lines: Receiver<String>,
@@ -131,14 +132,25 @@ fn put(out: &mut impl Write, value: &Value) -> io::Result<()> {
 
 pub fn run(home: &Path, args: &Attach, out: &mut impl Write) -> io::Result<u8> {
     let here = args.folder.clone().map_or_else(std::env::current_dir, Ok)?;
-    let folder = here.file_name().unwrap_or(here.as_os_str());
+    beside(home, (&args.agent, &args.session), &here, lines(), out)
+}
+
+/// Be beside the open session `id` of `agent` until `lines`, what it does, end.
+pub fn beside(
+    home: &Path,
+    (agent, id): (&str, &str),
+    folder: &Path,
+    lines: Receiver<String>,
+    out: &mut impl Write,
+) -> io::Result<u8> {
+    let folder = folder.file_name().unwrap_or(folder.as_os_str());
     let folder: String = folder.to_string_lossy().chars().take(200).collect();
-    let name = sha256(format!("{}\0{}", args.agent, args.session).as_bytes());
+    let name = sha256(format!("{agent}\0{id}").as_bytes());
     Attached {
         home,
-        args,
+        agent,
         name: hex(&name[..16]),
-        lines: lines(),
+        lines,
         kept: Kept::new(&folder),
         pages: BTreeMap::new(),
         watched: 0,
@@ -252,7 +264,7 @@ impl Attached<'_> {
         hello["type"] = json!("hello");
         hello["session"] = json!(self.name);
         hello["run"] = json!(self.kept.run);
-        hello["agent"] = json!(self.args.agent);
+        hello["agent"] = json!(self.agent);
         if socket.say(&hello).is_err() {
             return Ok(End::Again);
         }

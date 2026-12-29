@@ -13,11 +13,16 @@ use serde_json::json;
 use super::words::{fill, say, why};
 use super::{Signed, attach, signed_in, switch};
 use crate::chat::host::{Fail, Result};
-use crate::clients::{context::Context, remote_install};
+use crate::clients::{context::Context, remote_install, runner};
 
 /// How long a person has to allow the computer in the browser.
 const PATIENCE: Duration = Duration::from_secs(600);
 const LOOK: Duration = Duration::from_secs(2);
+/// The agents that can be directed when this command starts them.
+#[cfg(unix)]
+const STARTED: &[&str] = &["codex"];
+#[cfg(not(unix))]
+const STARTED: &[&str] = &[];
 
 /// Direct your own open agents from your neosian page.
 #[derive(Args)]
@@ -33,6 +38,14 @@ struct Shared {
     json: bool,
 }
 
+#[cfg(unix)]
+#[derive(Args)]
+struct Start {
+    /// What the agent's own command takes, such as resume --last.
+    #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+    args: Vec<std::ffi::OsString>,
+}
+
 #[derive(Subcommand)]
 enum Command {
     /// Ask for remote control of this computer, and allow it in your browser.
@@ -41,6 +54,9 @@ enum Command {
     Off(Shared),
     /// Show whether it is on, and for which agents.
     Status(Shared),
+    /// Start Codex so that you can direct it from your page too.
+    #[cfg(unix)]
+    Codex(Start),
     /// What the plugin of an open session runs beside it.
     #[command(hide = true)]
     Attach(attach::Attach),
@@ -71,8 +87,37 @@ pub fn run(args: &Remote, out: &mut impl Write, err: &mut impl Write) -> io::Res
         Command::On(shared) => on(&home, shared.json, out, err),
         Command::Off(shared) => off(&home, shared.json, out, err),
         Command::Status(shared) => status(&home, shared.json, out, err),
+        #[cfg(unix)]
+        Command::Codex(start) => started(&home, "codex", &start.args, err),
         Command::Attach(args) => attach::run(&home, args, out),
     }
+}
+
+/// Start an agent's own terminal, and the way to it beside.
+#[cfg(unix)]
+fn started(
+    home: &Path,
+    client: &str,
+    args: &[std::ffi::OsString],
+    err: &mut impl Write,
+) -> io::Result<u8> {
+    if !switch::is_on(home) {
+        return failed(&say("off_here"), false, &mut io::sink(), err);
+    }
+    let ready = || -> std::result::Result<_, String> {
+        let context = Context::new().map_err(|error| error.to_string())?;
+        let missing = || fill("start_missing", &[("agent", label(client))]);
+        let program = runner::which(client, &context.env).ok_or_else(missing)?;
+        let signed = signed_in(home, 15).map_err(|fail| why(&fail))?;
+        Ok((program, signed.page().to_owned()))
+    };
+    let (program, page) = match ready() {
+        Ok(found) => found,
+        Err(reason) => return failed(&reason, false, &mut io::sink(), err),
+    };
+    writeln!(err, "{}", fill("start_on", &[("page", &page)]))?;
+    let code = super::start::codex(home, &program, args);
+    code.or_else(|reason| failed(&reason, false, &mut io::sink(), err))
 }
 
 fn on(home: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
@@ -142,6 +187,20 @@ fn label(client: &str) -> &str {
     crate::clients::targets::label(client).unwrap_or(client)
 }
 
+/// Those of `STARTED` that are installed here.
+fn startable(context: &Context) -> Vec<&'static str> {
+    let here = |client: &&str| runner::which(client, &context.env).is_some();
+    STARTED.iter().copied().filter(here).collect()
+}
+
+fn tell_startable(clients: &[&str], out: &mut impl Write) -> io::Result<()> {
+    for client in clients {
+        let words = [("agent", label(client)), ("client", client)];
+        writeln!(out, "{}", fill("start_with", &words))?;
+    }
+    Ok(())
+}
+
 /// Install what the agents here need, and say which can be directed now.
 fn prepared(
     signed: &Signed,
@@ -165,22 +224,26 @@ fn prepared(
             }
         }
     }
+    let start = startable(&context);
     if json {
-        let row = json!({"event": "on", "agents": agents, "url": signed.page()});
+        let row = json!({"event": "on", "agents": agents, "start": start, "url": signed.page()});
         return writeln!(out, "{row}").map(|()| code);
     }
     if agents.is_empty() {
-        if code == 0 {
+        if !start.is_empty() {
+            writeln!(out, "{}", fill("on_alone", &[("page", signed.page())]))?;
+        } else if code == 0 {
             writeln!(out, "{}", say("on_none"))?;
         }
-        return Ok(code);
+        return tell_startable(&start, out).map(|()| code);
     }
     let names = agents
         .iter()
         .map(|client| label(client))
         .collect::<Vec<_>>();
     let words = [("agents", &*names.join(", ")), ("page", signed.page())];
-    writeln!(out, "{}", fill("on_done", &words)).map(|()| code)
+    writeln!(out, "{}", fill("on_done", &words))?;
+    tell_startable(&start, out).map(|()| code)
 }
 
 fn which(agents: &[&str]) -> String {
@@ -240,9 +303,10 @@ fn status(home: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -
         Err(Fail::Unreachable) if !here => return failed(&say("status_alone"), json, out, err),
         Err(fail) => return failed(&why(&fail), json, out, err),
     };
-    let agents: Vec<&str> = context().map_or(vec![], |context| {
+    let (agents, start): (Vec<&str>, _) = context().map_or((vec![], vec![]), |context| {
         let on = |client: &&str| remote_install::status(client, &context)["enabled"] == true;
-        remote_install::CLIENTS.into_iter().filter(on).collect()
+        let agents = remote_install::CLIENTS.into_iter().filter(on).collect();
+        (agents, startable(&context))
     });
     let state = match (found.state.as_str(), here) {
         ("allowed", true) => "on",
@@ -251,7 +315,7 @@ fn status(home: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -
         _ => "off",
     };
     if json {
-        let row = json!({"status": state, "agents": agents, "url": signed.page()});
+        let row = json!({"status": state, "agents": agents, "start": start, "url": signed.page()});
         return writeln!(out, "{row}").map(|()| 0);
     }
     let code = found.code.unwrap_or_default();
@@ -264,7 +328,10 @@ fn status(home: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -
     };
     writeln!(out, "{}", fill(key, &words))?;
     if state == "on" {
-        writeln!(out, "{}", which(&agents))?;
+        if !agents.is_empty() || start.is_empty() {
+            writeln!(out, "{}", which(&agents))?;
+        }
+        tell_startable(&start, out)?;
     }
     Ok(0)
 }

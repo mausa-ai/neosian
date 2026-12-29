@@ -1,0 +1,283 @@
+//! An open session of an agent that neosian started itself, because its own
+//! extensions cannot be told what to do from outside. The connection to the
+//! page is `attach`'s, in a thread of its own; the turn, the question and every
+//! permission stay the agent's. The same as `assets/clients/remote/attached.js`.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::{Duration, Instant};
+
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use super::attach;
+
+/// How often what the agent says is passed on.
+const PIECE: Duration = Duration::from_millis(250);
+/// How long the page may take to hear that a session is closed.
+const CLOSING: Duration = Duration::from_secs(2);
+
+/// What the person sent from their page.
+#[derive(Debug, Deserialize, PartialEq)]
+#[serde(tag = "do", rename_all = "lowercase")]
+pub enum Order {
+    Prompt {
+        id: String,
+        text: String,
+    },
+    Stop,
+    Answer {
+        id: String,
+        allow: bool,
+        #[serde(default)]
+        answers: Option<BTreeMap<String, String>>,
+        #[serde(default)]
+        message: String,
+    },
+}
+
+/// A question of the agent, with everything that decides.
+#[derive(Default)]
+pub struct Ask {
+    pub tool: String,
+    pub detail: String,
+    pub before: Option<String>,
+    pub change: Option<String>,
+    /// Every other setting of the call.
+    pub more: String,
+    pub why: String,
+    pub plan: bool,
+    /// What it wants to know, instead of what it wants to do.
+    pub questions: Option<Value>,
+}
+
+pub struct Session {
+    tell: Option<Sender<String>>,
+    told: Receiver<String>,
+    /// The page's prompts that the agent has not begun.
+    later: Vec<String>,
+    asks: BTreeSet<String>,
+    working: bool,
+    model: String,
+    step: String,
+    words: String,
+    since: Instant,
+}
+
+/// Gives each line that `attach` writes to the session.
+struct Lines(Sender<String>, Vec<u8>);
+
+impl Write for Lines {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.1.extend_from_slice(bytes);
+        while let Some(end) = self.1.iter().position(|byte| *byte == b'\n') {
+            let line: Vec<u8> = self.1.drain(..=end).collect();
+            let line = String::from_utf8_lossy(&line).into_owned();
+            self.0.send(line).map_err(|_| io::ErrorKind::BrokenPipe)?;
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Session {
+    pub fn open(home: &Path, agent: &'static str, id: &str, folder: &Path) -> Self {
+        let (tell, lines) = channel();
+        let (say, told) = channel();
+        let (home, id): (PathBuf, String) = (home.into(), id.into());
+        let folder = folder.to_path_buf();
+        std::thread::spawn(move || {
+            let mut out = Lines(say, vec![]);
+            attach::beside(&home, (agent, &id), &folder, lines, &mut out)
+        });
+        Self::with(tell, told)
+    }
+
+    fn with(tell: Sender<String>, told: Receiver<String>) -> Self {
+        Self {
+            tell: Some(tell),
+            told,
+            later: vec![],
+            asks: BTreeSet::new(),
+            working: false,
+            model: String::new(),
+            step: String::new(),
+            words: String::new(),
+            since: Instant::now(),
+        }
+    }
+
+    fn tell(&self, event: &Value) {
+        if let Some(tell) = &self.tell {
+            let _ = tell.send(event.to_string());
+        }
+    }
+
+    /// What the person sent since the last look. A prompt is on the page from
+    /// here on, and waits until the agent begins it or it is refused.
+    pub fn orders(&mut self) -> Vec<Order> {
+        if self.since.elapsed() >= PIECE {
+            self.flush();
+        }
+        let lines: Vec<String> = self.told.try_iter().collect();
+        let mut orders = vec![];
+        for order in lines
+            .iter()
+            .filter_map(|line| serde_json::from_str(line).ok())
+        {
+            if let Order::Prompt { id, text } = &order {
+                self.tell(
+                    &json!({"kind": "said", "id": id, "text": text, "from": "remote",
+                    "later": self.waits()}),
+                );
+                self.later.push(id.clone());
+            }
+            orders.push(order);
+        }
+        orders
+    }
+
+    /// Whether something comes before the next prompt.
+    pub fn waits(&self) -> bool {
+        self.working || !self.later.is_empty()
+    }
+
+    pub fn begin(&mut self) {
+        if !self.working {
+            self.tell(&json!({"kind": "start", "begun": null}));
+        }
+        self.working = true;
+    }
+
+    /// The agent read a prompt of the page, or `text` that came from the terminal.
+    pub fn said(&mut self, id: Option<&str>, text: &str) {
+        let place = self.later.iter().position(|one| Some(one.as_str()) == id);
+        if let Some(place) = place {
+            let begun = self.later.remove(place);
+            self.tell(&json!({"kind": "start", "begun": begun}));
+        } else if !text.is_empty() {
+            self.tell(
+                &json!({"kind": "said", "id": null, "text": text, "from": "terminal",
+                "later": false}),
+            );
+        }
+    }
+
+    pub fn refuse(&mut self, id: &str, why: &str) {
+        self.later.retain(|one| one != id);
+        self.tell(&json!({"kind": "refused", "id": id, "why": why}));
+    }
+
+    /// The turn is over. A question that outlives it, `kept`, is asked again after.
+    pub fn end(&mut self, stopped: bool, failed: Option<&str>, kept: Option<&str>) {
+        self.flush();
+        if let Some(kept) = kept {
+            self.asks.remove(kept);
+        }
+        for id in std::mem::take(&mut self.asks) {
+            self.settled(&id, "elsewhere", None, None);
+        }
+        if self.working {
+            self.tell(&json!({"kind": "end", "stopped": stopped, "failed": failed}));
+        }
+        self.working = false;
+    }
+
+    pub fn model(&mut self, name: &str) {
+        if !name.is_empty() && name != self.model {
+            name.clone_into(&mut self.model);
+            self.tell(&json!({"kind": "model", "model": name}));
+        }
+    }
+
+    pub fn text(&mut self, step: &str, add: &str) {
+        if step != self.step {
+            self.flush();
+            step.clone_into(&mut self.step);
+        }
+        if self.words.is_empty() {
+            self.since = Instant::now();
+        }
+        self.words.push_str(add);
+    }
+
+    fn flush(&mut self) {
+        let add = std::mem::take(&mut self.words);
+        if !add.is_empty() {
+            self.tell(&json!({"kind": "text", "step": self.step, "add": add}));
+        }
+    }
+
+    pub fn tool(&mut self, id: &str, tool: &str, detail: &str) {
+        self.flush();
+        self.tell(&json!({"kind": "tool", "id": id, "tool": tool, "detail": detail}));
+    }
+
+    pub fn done(&self, id: &str, ok: bool, output: &str) {
+        self.tell(&json!({"kind": "done", "id": id, "ok": ok, "output": output}));
+    }
+
+    pub fn ask(&mut self, id: &str, about: &Ask) {
+        if !self.asks.insert(id.into()) {
+            return;
+        }
+        self.flush();
+        self.tell(
+            &json!({"kind": "ask", "id": id, "tool": about.tool, "detail": about.detail,
+            "before": about.before, "change": about.change, "more": about.more,
+            "why": about.why, "plan": about.plan, "questions": about.questions}),
+        );
+    }
+
+    /// A question has its answer: the page's, or one from elsewhere.
+    pub fn answered(&mut self, id: &str, page: Option<(bool, Option<&BTreeMap<String, String>>)>) {
+        if !self.asks.remove(id) {
+            return;
+        }
+        match page {
+            Some((allow, given)) => self.settled(id, "remote", Some(allow), given),
+            None => self.settled(id, "elsewhere", None, None),
+        }
+    }
+
+    fn settled(
+        &self,
+        id: &str,
+        by: &str,
+        allow: Option<bool>,
+        given: Option<&BTreeMap<String, String>>,
+    ) {
+        let answers: Option<Vec<_>> = given.map(|given| given.values().collect());
+        self.tell(
+            &json!({"kind": "answered", "id": id, "by": by, "allow": allow,
+            "answers": answers}),
+        );
+    }
+
+    /// Tell the page that the session is closed, and wait a moment for it.
+    pub fn close(&mut self) {
+        self.flush();
+        self.tell = None;
+        let until = Instant::now() + CLOSING;
+        while let Some(left) = until.checked_duration_since(Instant::now()) {
+            if self.told.recv_timeout(left) == Err(RecvTimeoutError::Disconnected) {
+                return;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+impl Session {
+    /// One without a page: what it would hear, and a way to send it orders.
+    pub fn alone() -> (Self, Sender<String>, Receiver<String>) {
+        let (tell, heard) = channel();
+        let (say, told) = channel();
+        (Self::with(tell, told), say, heard)
+    }
+}

@@ -65,7 +65,7 @@ pub mod selection;
 #[cfg(unix)]
 mod status;
 #[cfg(unix)]
-mod tree;
+pub mod tree;
 #[cfg(unix)]
 mod turn;
 #[cfg(unix)]

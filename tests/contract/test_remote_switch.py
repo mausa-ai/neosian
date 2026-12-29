@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -89,7 +90,7 @@ def test_it_is_on_once_the_person_allowed_it(
     asked, on = rows(remote(binary, "on", "--json", env=claude))
     page = host.url + "/page"
     assert asked == {"event": "approve", "url": page, "code": "4821"}
-    assert on == {"event": "on", "agents": ["claude-code"], "url": page}
+    assert on == {"event": "on", "agents": ["claude-code"], "start": [], "url": page}
     assert enabled(binary) is True
     bridge = json.loads((plugin(binary) / "plugin/bridge.json").read_text())
     assert bridge == {"neosian": str(binary.executable)}
@@ -98,8 +99,9 @@ def test_it_is_on_once_the_person_allowed_it(
         if one.is_file():
             copy = plugin(binary) / "plugin" / one.relative_to(shipped)
             assert copy.read_text() == one.read_text()
-    status = rows(remote(binary, "status", "--json"))[0]
-    assert status == {"status": "on", "agents": ["claude-code"], "url": page}
+    status = rows(remote(binary, "status", "--json", env=claude))[0]
+    known = {"agents": ["claude-code"], "start": [], "url": page}
+    assert status == {"status": "on", **known}
     # Again asks nobody.
     assert [one["event"] for one in rows(remote(binary, "on", "--json", env=claude))]
     words = remote(binary, "on", env=claude)
@@ -108,10 +110,13 @@ def test_it_is_on_once_the_person_allowed_it(
 
 def test_a_person_sees_the_code_and_the_page(binary: Binary, host: RemoteHost) -> None:
     host.person = "allowed"
-    shown = remote(binary, "on")
+    bare = {**TRUST, "PATH": "/nowhere"}
+    shown = remote(binary, "on", env=bare)
     assert "this code: 4821" in shown.stderr and host.url + "/page" in shown.stderr
     assert "no agent here can be directed yet" in shown.stdout
-    assert "No agent here can be directed yet" in remote(binary, "status").stdout
+    assert (
+        "No agent here can be directed yet" in remote(binary, "status", env=bare).stdout
+    )
 
 
 def test_refused_or_replaced_it_stays_off(binary: Binary, host: RemoteHost) -> None:
@@ -295,6 +300,8 @@ def test_no_command_sends_a_prompt(binary: Binary) -> None:
     text = run(binary, "remote", "--help").stdout
     listed = text.split("Commands:")[1].split("Options:")[0].split("\n")
     names = [line.split()[0] for line in listed if line.strip()]
-    assert names == ["on", "off", "status"]
+    # What starts an agent starts its terminal, for its person to write in.
+    started = [] if os.name == "nt" else ["codex"]
+    assert names == ["on", "off", "status", *started]
     for word in ("prompt", "send", "answer", "allow"):
         assert run(binary, "remote", word, "x").returncode == 2
