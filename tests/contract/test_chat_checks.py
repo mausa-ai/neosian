@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from collections.abc import Iterator
 from typing import Any
 
@@ -107,6 +108,27 @@ def test_a_host_that_does_not_answer_costs_nothing(
     signed_in(binary, host)
     host.handshake = 503
     assert ended(asked(binary, CHECK))
+
+
+def test_a_message_is_told_when_its_turn_cannot_be_recorded(
+    binary: Binary, host: ChatHost
+) -> None:
+    signed_in(binary, host)
+    asked(binary, "Hello")
+    spools = [path for path in binary.home.rglob("*spool*") if path.is_dir()]
+    assert spools
+    for path in spools:
+        shutil.rmtree(path, ignore_errors=True)
+        path.write_text("in the way")
+    place = host.open("Plan", "Hello", unread=1)
+    host.tell.put({"type": "ready"})
+    notice(host, place, 2)
+    words = payload(binary, "vibe", "prompt", 2) | {"prompt": CHECK}
+    command = ("record", "--agent", "vibe")
+    result = run(binary, *command, env=TRUST, stdin=json.dumps(words))
+    # The host has heard that it arrived, so nobody would tell of it again.
+    assert result.returncode == 0 and "error:" in result.stderr
+    assert place in context(json.loads(result.stdout))
 
 
 def test_only_the_check_is_ended(binary: Binary, host: ChatHost) -> None:

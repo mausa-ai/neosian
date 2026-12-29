@@ -113,6 +113,32 @@ pub fn end_turn(reason: &str, out: &mut impl Write) -> io::Result<()> {
     writeln!(out, "{}", dumps_spaced(&answer, true, false))
 }
 
+/// Vibe's answer that adds to a turn. Vibe 3.1.5 gave this context to the model in
+/// a live headless canary.
+fn vibe(context: &str, screen: Option<&str>) -> String {
+    let mut answer = json!({"hook_specific_output": {"additional_context": context}});
+    if let Some(line) = screen {
+        answer["system_message"] = json!(line);
+    }
+    dumps_spaced(&answer, true, false)
+}
+
+/// What a check found, when the turn it starts cannot be recorded: the host has
+/// heard that the message arrived, so nobody would tell of it again.
+pub fn tell_alone(
+    told: &crate::chat::turn::Told,
+    (error, hint): (&str, Option<&str>),
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> io::Result<u8> {
+    writeln!(err, "error: {error}")?;
+    if let Some(hint) = hint {
+        writeln!(err, "hint: {hint}")?;
+    }
+    writeln!(out, "{}", vibe(&told.text, Some(&told.screen)))?;
+    Ok(0)
+}
+
 /// A successful call's stdout, by the client's contract.
 pub fn respond(
     envelope: &Envelope,
@@ -140,12 +166,7 @@ pub fn respond(
             return writeln!(out, "{}", dumps_spaced(&answer, true, false));
         }
         if agent == "vibe" {
-            // Vibe 3.1.5 gave this context to the model in a live headless canary.
-            let mut answer = json!({"hook_specific_output": {"additional_context": context}});
-            if let Some(line) = &envelope.screen {
-                answer["system_message"] = json!(line);
-            }
-            return writeln!(out, "{}", dumps_spaced(&answer, true, false));
+            return writeln!(out, "{}", vibe(context, envelope.screen.as_deref()));
         }
         if agent == "agy" {
             // Antigravity 1.5.15 injected this step into the model's context live.

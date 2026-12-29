@@ -15,7 +15,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use super::event::record_payload;
-use super::output::end_turn;
+use super::output::{end_turn, tell_alone};
 use super::payload::parse_payload;
 use super::settings::{Settings, cursor_project, environment, layout_of, resolve_mounts};
 use crate::chat::checking::Check;
@@ -278,6 +278,9 @@ pub fn run(args: &Record, out: &mut impl Write, err: &mut impl Write) -> io::Res
             let hint = super::landing::held::hint(&error).unwrap_or_else(|| HINT.into());
             let (text, id) = (error.text(), payload["session_id"].as_str().unwrap_or("-"));
             let failure = (text.as_str(), Some(hint.as_str()));
+            if let Some(told) = came {
+                return tell_alone(&told, failure, out, err);
+            }
             let alone = super::landing::startup::alone;
             match alone(startup, &settings.agent, (id, id), json, failure, out, err)? {
                 Some(code) => Ok(code),

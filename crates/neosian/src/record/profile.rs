@@ -4,7 +4,7 @@ use super::cli::Record;
 use super::fingerprint::{digest, fingerprint};
 use super::landing::changed::{Recorder, guarded};
 use super::landing::queue::Queue;
-use super::output::{Envelope, end_turn};
+use super::output::{Envelope, end_turn, tell_alone};
 use super::payload::{Payload, parse_payload};
 use crate::chat::checking::Check;
 use crate::conversation::{Error, failed};
@@ -143,6 +143,9 @@ pub fn run(
         Err(error) => {
             let (hint, text) = (super::landing::held::hint(&error), error.text());
             let failure = (text.as_str(), hint.as_deref());
+            if let Some(told) = came {
+                return tell_alone(&told, failure, out, err);
+            }
             let alone = super::landing::startup::alone;
             match alone(
                 startup,
