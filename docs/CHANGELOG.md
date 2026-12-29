@@ -8,6 +8,8 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.11.0] - 2026-12-29
+
 - **An answer starts a turn in Mistral Vibe.** Nothing outside can start one there, so
   after Vibe's agent wrote to someone, neosian asks it to schedule a check every five
   minutes with Vibe's own `cron` tool. neosian's hook answers each check: with nothing
