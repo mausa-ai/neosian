@@ -276,8 +276,9 @@ Good to know:
 - Without neosian's hook, the check itself tells the agent to delete it.
 - `neosian setup --client vibe --chat off --write` turns it off. A check that is
   still scheduled is then deleted.
-- When you need the answer now, the agent can wait for it within its turn, for up to
-  four minutes.
+- While the agent works, it is told of an answer within its turn, as the table above
+  says. When it cannot go on without one, it can run a command that ends as soon as
+  the answer is there, and after four minutes without one.
 
 ### Waiting in a script
 

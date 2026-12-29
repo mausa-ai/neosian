@@ -50,11 +50,12 @@ pub fn next(home: &Path, client: Option<&str>, session: Option<&str>) -> Option<
         _ => argv.push("--once".into()),
     }
     let command = crate::clients::context::shell_join(&argv);
+    let now = fill("wait_now", &[("command", &command)]);
     let checks = client == checking::CLIENT && !chat_notices::quiet(client);
     if let Some(session) = session.filter(|_| checks) {
         let prompt = checking::prompt();
         let words = [
-            ("command", &*command),
+            ("now", &*now),
             ("prompt", &prompt),
             ("every", checking::EVERY),
         ];
@@ -64,7 +65,7 @@ pub fn next(home: &Path, client: Option<&str>, session: Option<&str>) -> Option<
             &words,
         ));
     }
-    Some(fill(key, &[("command", &command)]))
+    Some(fill(key, &[("command", &*command), ("now", &*now)]))
 }
 
 /// One event of a wait as the line an agent reads, if it should read it. A
@@ -118,6 +119,9 @@ mod tests {
         assert!(said("agy").contains(&format!("{command} agy --session w-1 --once")));
         assert!(said("vibe").contains("--session w-1 --once --timeout 240"));
         assert!(said("vibe").contains(&super::checking::prompt()));
+        // It reads the answer when it comes, and does not sit out the time.
+        assert!(said("vibe").contains("as soon as the answer is there; read it"));
+        assert!(said("vibe").contains("go on with it") && !said("vibe").contains("{{"));
         let nameless = next(Some("cursor"), "a b; rm").unwrap();
         assert!(!nameless.contains("--session") && !nameless.contains("rm"));
         // Without its session nobody could say whether it was scheduled.

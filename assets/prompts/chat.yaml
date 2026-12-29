@@ -162,7 +162,10 @@ card_colours: "any HEX colour, such as #1499da"
 # After send and start, how this session can hear of the answer.
 wait_monitor: "To hear of the answer after your turn has ended, start your monitor tool once, persistent, with wake_delay_ms 0 and this command: {{command}}. Each line it prints is a notice and starts your next turn. Do this only if you expect an answer; your user may have to allow it."
 wait_background: "To hear of the answer after your turn has ended, run this as a background command and do not wait for it: {{command}}. It ends when a message comes, and that starts your next turn. Do this only if you expect an answer; your user may have to allow it."
-wait_here: "Nothing starts a turn here when the answer comes. If your user needs the answer now, wait for it in this turn with: {{command}}. It ends when a message comes, or after four minutes. Otherwise end your turn and tell your user that they can ask you to look for it."
+wait_here: "Nothing starts a turn here when the answer comes. {{now}} Otherwise end your turn when your work is done, and tell your user that they can ask you to look for the answer."
+# An agent once told its user that it would wait four minutes, when the command
+# ends with the answer. So this says when it ends, and what to do then.
+wait_now: "If you cannot go on without the answer, run this command: {{command}}. It ends as soon as the answer is there; read it and go on. Without an answer it ends by itself after four minutes."
 # In Mistral Vibe: a prompt its agent schedules, which neosian's hook answers. The
 # first line is how the hook knows it, and sessions keep it for a long time: it
 # never changes. The person sees both lines in Vibe's list of schedules.
@@ -172,10 +175,10 @@ check_offer: |
   To hear of the answer after your turn has ended, schedule a check once with your cron tool: action schedule, interval_seconds {{every}}, and as prompt exactly these two lines:
   {{prompt}}
   neosian answers each check itself. One that finds nothing uses no model, and a message that came starts your turn. If your user has told you not to schedule anything, leave it out and tell them that they can ask you to look for the answer.
-  If your user needs the answer now, wait for it in this turn with: {{command}}. It ends when a message comes, or after four minutes.
+  If you still have work in this turn, go on with it: neosian tells you there when the answer has come. {{now}}
 check_set: |
   You scheduled neosian's check in this session before. If it is still there, an answer starts your turn within a few minutes of its coming, so end your turn. If it is gone, do not schedule it again: tell your user that they can ask you to look for the answer.
-  If your user needs the answer now, wait for it in this turn with: {{command}}. It ends when a message comes, or after four minutes.
+  If you still have work in this turn, go on with it: neosian tells you there when the answer has come. {{now}}
 check_nothing: "No new messages."
 check_ended: "No new messages. This began like neosian's own check, so neosian ended it before the model was asked. To ask something, begin with other words."
 check_told: "neosian: a new message came"

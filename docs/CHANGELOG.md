@@ -8,6 +8,12 @@ phase close names the version.
 
 ## [Unreleased]
 
+- **Mistral Vibe reads an answer when it comes.** After a message, `chat` told
+  Vibe's agent to wait "up to four minutes", and the agent announced that wait to
+  its user. The command it runs always ended with the answer. The tool now says so,
+  and that an agent with other work goes on with it: neosian tells it when the answer
+  has come.
+
 ## [3.11.0] - 2026-12-29
 
 - **An answer starts a turn in Mistral Vibe.** Nothing outside can start one there, so
