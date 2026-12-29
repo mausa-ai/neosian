@@ -8,6 +8,8 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.12.0] - 2026-12-29
+
 - **Direct your own open agents from your browser.** `neosian remote on` asks for it and
   you allow the computer on your host's page. Then you can write a prompt there, answer
   what the agent asks and stop it, in the session that is open at the terminal. It is
