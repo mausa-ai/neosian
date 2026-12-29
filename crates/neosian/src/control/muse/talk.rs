@@ -9,8 +9,10 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::asks;
+use super::open::Open;
 use crate::control::rpc::{Message, Rpc, Wire};
-use crate::control::session::{Ask, Order, Session};
+use crate::control::session::{Order, Session};
+use crate::control::words::say;
 
 /// The most steps of one command that an answer is given for.
 const STEPS: u8 = 60;
@@ -43,15 +45,6 @@ enum Wanted {
     Nothing,
 }
 
-/// A question that is open.
-struct Open {
-    params: Value,
-    ask: Ask,
-    call: bool,
-    /// What the page answered, until Muse has it.
-    page: Option<(bool, Option<BTreeMap<String, String>>)>,
-}
-
 pub struct Talk<Line> {
     rpc: Rpc<Line, Wanted>,
     pub id: String,
@@ -77,10 +70,6 @@ pub struct Talk<Line> {
 
 fn word<'a>(value: &'a Value, key: &str) -> &'a str {
     value[key].as_str().unwrap_or("")
-}
-
-fn key(id: &str) -> String {
-    format!("muse-{id}")
 }
 
 /// What a call gave back. Muse's shell wraps it in facts about the run.
@@ -198,7 +187,7 @@ impl<Line: Wire> Talk<Line> {
                     self.moved = Some(id);
                 }
             }
-            Message::Answer(Wanted::Given(id), Err(why)) => self.stands(&key(&id), &why),
+            Message::Answer(Wanted::Given(id), Err(why)) => self.stands(&id, Some(&why), None),
             Message::Answer(Wanted::Turn(prompt), Err(why)) => {
                 self.sent.retain(|_, one| *one != prompt);
                 if let Some(session) = &mut self.session {
@@ -365,18 +354,8 @@ impl<Line: Wire> Talk<Line> {
         let (Some(session), false) = (&mut self.session, self.open.contains_key(id)) else {
             return;
         };
-        let ask = if call {
-            asks::permission(params, &self.folder)
-        } else {
-            asks::question(params)
-        };
-        session.ask(&key(id), &ask);
-        let open = Open {
-            params: params.clone(),
-            ask,
-            call,
-            page: None,
-        };
+        let open = Open::new(id, params, call, &self.folder);
+        session.ask(&open.key, &open.ask);
         self.open.insert(id.into(), open);
     }
 
@@ -390,17 +369,17 @@ impl<Line: Wire> Talk<Line> {
         let page = open.page.filter(|_| page);
         if let Some(session) = &mut self.session {
             let page = page.as_ref().map(|(allow, all)| (*allow, all.as_ref()));
-            session.answered(&key(id), page);
+            session.answered(&open.key, page);
         }
     }
 
-    /// An answer did not count, and nobody else gave one.
-    fn stands(&mut self, key: &str, why: &str) {
-        let id = key.trim_start_matches("muse-");
+    fn stands(&mut self, id: &str, why: Option<&str>, step: Option<&Value>) {
         if let (Some(session), Some(open)) = (&mut self.session, self.open.get_mut(id)) {
-            open.page = None;
-            why.clone_into(&mut open.ask.why);
-            session.again(key, &open.ask);
+            open.again(
+                session,
+                why,
+                step.map(|one| asks::permission(one, &self.folder)),
+            );
         }
     }
 
@@ -409,8 +388,17 @@ impl<Line: Wire> Talk<Line> {
         let Some(now) = all.find(|one| word(one, "approvalId") == id) else {
             return Ok(()); // It is answered, and Muse says by whom.
         };
+        if self.session.as_ref().is_some_and(|one| one.stopped) {
+            return Ok(()); // The rest is the terminal's.
+        }
+        // A yes is for what the page showed, and for nothing that came instead.
+        let shown = self.open.get(id);
+        if allow && !shown.is_some_and(|open| open.covers(now, &self.folder)) {
+            self.stands(id, None, Some(now));
+            return Ok(());
+        }
         let Some(choice) = asks::choice(now, allow) else {
-            self.stands(&key(id), &crate::control::words::say("ask_terminal"));
+            self.stands(id, Some(&say("ask_terminal")), None);
             return Ok(());
         };
         let about = json!({"approvalId": id, "requirementId": now["currentRequirementId"],
@@ -435,10 +423,11 @@ impl<Line: Wire> Talk<Line> {
             Order::Answer {
                 id, allow, answers, ..
             } => {
-                let id = id.trim_start_matches("muse-").to_owned();
-                let Some(open) = self.open.get_mut(&id).filter(|open| open.page.is_none()) else {
+                let fits = |(_, open): &(_, &mut Open)| open.key == id && open.page.is_none();
+                let Some((id, open)) = self.open.iter_mut().find(fits) else {
                     return Ok(());
                 };
+                let id = id.clone();
                 let answers = answers.filter(|_| allow && !open.call);
                 open.page = Some((allow, answers.clone()));
                 if open.call {

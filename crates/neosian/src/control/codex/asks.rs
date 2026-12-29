@@ -1,5 +1,6 @@
 //! What Codex asks its person, as the page shows it, and the answer it takes.
-//! A yes is always for this once: nothing here changes what Codex may do later.
+//! A yes is for this once. Only a wish for permissions has no such yes: the shortest one
+//! holds until the turn is over, and the page says so.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -72,7 +73,8 @@ fn changed(changes: &Value, folder: &Path) -> Ask {
         ..Ask::default()
     };
     match all {
-        [] => {}
+        // The question itself names no file: one that neosian did not hear of.
+        [] => ask.part = true,
         [one] => {
             let text = diff(one);
             ask.more = fate(one, folder).unwrap_or_default();
@@ -145,6 +147,7 @@ pub fn asked(method: &str, params: &Value, changes: &Value, folder: &Path) -> Op
             detail: format!("{:#}", params["permissions"]),
             more: joined([elsewhere()]),
             why: text("reason"),
+            turn: true,
             ..Ask::default()
         }),
         QUESTION => {
@@ -289,7 +292,14 @@ mod tests {
         assert_eq!(change, words("a.js (the file is deleted)\nx\n\n/etc/b\ny"));
         let wide = json!({"grantRoot": "/etc"});
         let ask = asked(CHANGE, &wide, &new, folder()).unwrap();
-        assert_eq!(ask.more, "may write in /etc from now on");
+        assert_eq!(
+            (&*ask.more, ask.part),
+            ("may write in /etc from now on", false)
+        );
+        // One that neosian did not hear of cannot be allowed unseen.
+        for unknown in [Value::Null, json!([])] {
+            assert!(asked(CHANGE, &wide, &unknown, folder()).unwrap().part);
+        }
     }
 
     #[test]
@@ -326,6 +336,7 @@ mod tests {
             json!({"decision": "cancel"})
         );
         let wide = json!({"permissions": {"network": {"enabled": true}}});
+        assert!(asked(PERMISSIONS, &wide, &none, folder()).unwrap().turn);
         assert_eq!(
             answer(PERMISSIONS, &wide, true, None),
             json!({"permissions": {"network": {"enabled": true}}, "scope": "turn"})

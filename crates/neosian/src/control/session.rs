@@ -49,6 +49,10 @@ pub struct Ask {
     pub more: String,
     pub why: String,
     pub plan: bool,
+    /// A yes holds until the turn is over: the agent takes no shorter one.
+    pub turn: bool,
+    /// Something of it is not known here, so the page may only refuse it.
+    pub part: bool,
     /// What it wants to know, instead of what it wants to do.
     pub questions: Option<Value>,
 }
@@ -84,6 +88,8 @@ pub struct Session {
     step: String,
     words: String,
     since: Instant,
+    /// Remote control was turned off, here or at the host: nothing comes any more.
+    pub stopped: bool,
 }
 
 /// Gives each line that `attach` writes to the session.
@@ -129,6 +135,7 @@ impl Session {
             step: String::new(),
             words: String::new(),
             since: Instant::now(),
+            stopped: false,
         }
     }
 
@@ -146,10 +153,12 @@ impl Session {
         }
         let lines: Vec<String> = self.told.try_iter().collect();
         let mut orders = vec![];
-        for order in lines
-            .iter()
-            .filter_map(|line| serde_json::from_str(line).ok())
-        {
+        for line in &lines {
+            let Ok(order) = serde_json::from_str(line) else {
+                let news: Value = serde_json::from_str(line).unwrap_or_default();
+                self.stopped |= news["event"] == "stopped";
+                continue;
+            };
             if let Order::Prompt { id, text } = &order {
                 self.tell(
                     &json!({"kind": "said", "id": id, "text": text, "from": "remote",
@@ -247,22 +256,25 @@ impl Session {
         if !self.asks.insert(id.into()) {
             return;
         }
-        self.put(id, about);
+        self.put(id, None, about);
     }
 
-    /// An answer did not reach the agent: the question stands as it did.
-    pub fn again(&mut self, id: &str, about: &Ask) {
-        if self.asks.contains(id) {
-            self.put(id, about);
+    /// The question `old` stands, because its answer did not reach the agent or was not
+    /// for all of it. It is a new one, so no answer to the old one counts for it.
+    pub fn again(&mut self, old: &str, id: &str, about: &Ask) {
+        if self.asks.remove(old) {
+            self.asks.insert(id.into());
+            self.put(id, Some(old), about);
         }
     }
 
-    fn put(&mut self, id: &str, about: &Ask) {
+    fn put(&mut self, id: &str, instead: Option<&str>, about: &Ask) {
         self.flush();
         self.tell(
-            &json!({"kind": "ask", "id": id, "tool": about.tool, "detail": about.detail,
-            "before": about.before, "change": about.change, "more": about.more,
-            "why": about.why, "plan": about.plan, "questions": about.questions}),
+            &json!({"kind": "ask", "id": id, "instead": instead, "tool": about.tool,
+            "detail": about.detail, "before": about.before, "change": about.change,
+            "more": about.more, "why": about.why, "plan": about.plan, "turn": about.turn,
+            "long": about.part, "questions": about.questions}),
         );
     }
 

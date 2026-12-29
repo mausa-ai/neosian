@@ -66,8 +66,8 @@ pub struct Side<Line> {
     rpc: Rpc<Line, Wanted>,
     known: BTreeMap<String, Known>,
     requests: BTreeMap<String, Request>,
-    /// The changes of a file item: a question names only the item.
-    changes: HashMap<String, Value>,
+    /// The changes of a file item, and whose it is: a question names only the item.
+    changes: HashMap<String, (String, Value)>,
     open: Opened,
     /// Unix seconds: a turn from before this is not told as news.
     since: i64,
@@ -121,6 +121,10 @@ impl<Line: Wire> Side<Line> {
             for order in self.thread(&id).map_or(vec![], |one| one.session.orders()) {
                 self.carry_out(&id, order)?;
             }
+            // What still waited here was sent while it was on.
+            if let Some(thread) = self.thread(&id).filter(|one| one.session.stopped) {
+                thread.later.clear();
+            }
         }
         if self.looked.is_some_and(|at| at.elapsed() >= LOOK) {
             self.looked = Some(Instant::now());
@@ -156,6 +160,12 @@ impl<Line: Wire> Side<Line> {
             }
             Message::Answer(Wanted::Joined(id), found) => {
                 let since = self.since;
+                let turns = found.as_ref().ok();
+                let turns = turns.and_then(|found| found["thread"]["turns"].as_array());
+                let items = turns.and_then(|turns| turns.last()?["items"].as_array());
+                for one in items.into_iter().flatten() {
+                    self.changes(&id, one);
+                }
                 if let (Ok(found), Some(thread)) = (found, self.thread(&id)) {
                     thread.join(&found, since);
                 }
@@ -295,6 +305,14 @@ impl<Line: Wire> Side<Line> {
         }
     }
 
+    /// A file item of the thread `id`.
+    fn changes(&mut self, id: &str, item: &Value) {
+        if item["type"] == "fileChange" {
+            let changes = (id.into(), item["changes"].clone());
+            self.changes.insert(word(item, "id").into(), changes);
+        }
+    }
+
     /// Something a thread did.
     fn told(&mut self, method: &str, params: &Value) -> io::Result<()> {
         if method == "serverRequest/resolved" {
@@ -307,11 +325,11 @@ impl<Line: Wire> Side<Line> {
             return Ok(());
         }
         let (item, ended) = (&params["item"], method == "item/completed");
-        if item["type"] == "fileChange" {
-            self.changes
-                .insert(word(item, "id").into(), item["changes"].clone());
-        }
         let id = word(params, "threadId").to_owned();
+        self.changes(&id, item);
+        if method == "turn/completed" {
+            self.changes.retain(|_, (whose, _)| *whose != id);
+        }
         let Some(thread) = self.thread(&id) else {
             return Ok(());
         };
@@ -324,7 +342,6 @@ impl<Line: Wire> Side<Line> {
                     turn["error"]["message"].as_str(),
                 );
                 self.requests.retain(|_, one| one.root != id);
-                self.changes.clear();
                 return self.next(&id);
             }
             "item/agentMessage/delta" => {
@@ -359,7 +376,7 @@ impl<Line: Wire> Side<Line> {
             _ => return,
         };
         let changes = self.changes.get(word(&params, "itemId"));
-        let changes = changes.cloned().unwrap_or_default();
+        let changes = changes.map_or(Value::Null, |(_, changes)| changes.clone());
         let key = key(&id);
         let Some(thread) = self.thread(&root) else {
             return;

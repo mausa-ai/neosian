@@ -72,11 +72,16 @@ is asked on the page too.
 
 For Codex a server of its own runs beside this one terminal, reachable only by your user
 on this computer, and ends with it. A *Refuse* ends Codex's turn, as *No* does at its
-terminal. Muse Code lets neosian join the session itself, which it still calls an
-experiment. A command of several steps, such as `make && make install`, is one question on
-the page, and *Allow* is for all of its steps, this once.
+terminal. When Codex asks for wider permissions, a yes holds until its turn is over, because
+Codex takes no shorter one. The page says so on the button. Muse Code lets neosian join the
+session itself, which it still calls an experiment. A command of several steps, such as
+`make && make install`, is one question on the page, and *Allow* is for all of its steps,
+this once.
 
 Pi asks nobody before it acts, so nobody is asked on the page either.
+
+The page shows the name of the tool and everything it was given. What neosian does not know
+in full, or cannot show whole, can only be refused there. Allow it at the terminal.
 
 What you send while the agent works comes next. After a stop, Claude Code reads all that
 waited in one turn, OpenCode, Codex and Muse Code keep it for the next one, and Pi puts it back
@@ -95,7 +100,10 @@ each end it at once, for every open session. After any of them it takes `neosian
 on` and your click again.
 
 This computer has a switch of its own, which an open session looks at every second. So
-`neosian remote off` also works without a network. When the connection is lost, nothing
+`neosian remote off` also works without a network. What you sent and the agent has not
+begun does not begin in Codex any more; the other agents hold it in a queue of their own,
+which the terminal shows. If the host could not be told, the page still lists the computer
+until you run `neosian remote off` again. When the connection is lost, nothing
 is allowed: the question stays open at the terminal.
 
 ## What the host sees

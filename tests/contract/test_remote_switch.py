@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -260,6 +261,21 @@ def test_off_holds_here_when_the_host_or_claude_does_not_answer(
     assert "off on this computer" in status.stdout
     alone = remote(binary, "status", env=nowhere)
     assert (alone.returncode, "nothing gets through" in alone.stderr) == (1, True)
+    # The host still has the person's click, and it does not count any more.
+    host.person = None
+    waits = subprocess.Popen(
+        [str(binary.executable), "remote", "on", "--json"],
+        env={**binary.environment(), **claude},
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert waits.stdout is not None
+    asked = json.loads(waits.stdout.readline())
+    assert (asked["event"], asked["code"]) == ("approve", host.code)
+    assert not switch(binary).exists()
+    waits.kill()
+    waits.wait()
+    waits.stdout.close()
 
 
 def test_an_account_without_it_says_so(binary: Binary, host: RemoteHost) -> None:

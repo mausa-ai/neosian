@@ -79,13 +79,24 @@ fn weight(event: &str) -> usize {
     json!(event).to_string().len()
 }
 
+/// Whether a question says what it is about.
+fn says(event: &Map<String, Value>) -> bool {
+    let word = |key: &&str| event.get(*key).and_then(Value::as_str);
+    let mut all = ["detail", "before", "change", "more"]
+        .iter()
+        .filter_map(word);
+    all.any(|text| !text.trim().is_empty()) || event.get("questions").is_some_and(Value::is_array)
+}
+
 /// The event as it is given out. A question is given whole, because its exact
-/// words decide; one that does not fit says so, and cannot be allowed there.
+/// words decide; one that does not fit or has none says so, as does one of which its
+/// agent did not know all, and cannot be allowed there.
 fn written(event: &mut Map<String, Value>) -> String {
     let asks = event["kind"] == "ask";
     event.insert("at".into(), json!(now()));
     if asks {
-        event.insert("long".into(), json!(false));
+        let part = event.get("long") == Some(&json!(true)) || !says(event);
+        event.insert("long".into(), json!(part));
     } else if event["kind"] == "said" {
         shorten(event, PROMPT);
     } else {
@@ -142,6 +153,9 @@ impl Kept {
                 Some(id) => {
                     let id = id.to_owned();
                     let question = event.get("questions").is_some_and(Value::is_array);
+                    // One that is asked again comes instead of the one before.
+                    let before = word("instead").unwrap_or_default().to_owned();
+                    self.asks.retain(|open| open.id != before && open.id != id);
                     let text = written(&mut event);
                     self.asks.push(Open {
                         id,
@@ -391,6 +405,34 @@ mod tests {
         assert_eq!(kept.answer("1", false), Some(false));
         take(&mut kept, &ask("2", "", json!([{"question": "Colour?"}])));
         assert_eq!(kept.answer("2", true), Some(true));
+        // One that shows nothing, or of which the agent knows only a part.
+        take(&mut kept, &ask("3", " ", Value::Null));
+        let mut part = ask("4", "a.js", Value::Null);
+        part["long"] = json!(true);
+        take(&mut kept, &part);
+        for id in ["3", "4"] {
+            assert_eq!(kept.answer(id, true), None);
+            assert_eq!(kept.answer(id, false), Some(false));
+        }
+    }
+
+    #[test]
+    fn a_question_that_is_asked_again_is_a_new_one() {
+        let mut kept = Kept::new("shop");
+        take(
+            &mut kept,
+            &json!({"kind": "ask", "id": "1", "detail": "ls"}),
+        );
+        assert_eq!(kept.answer("1", true), Some(false));
+        take(
+            &mut kept,
+            &json!({"kind": "ask", "id": "1-1", "instead": "1", "detail": "rm x"}),
+        );
+        // An answer to the one before does not count for it.
+        assert_eq!(kept.answer("1", true), None);
+        assert_eq!(kept.answer("1-1", true), Some(false));
+        take(&mut kept, &json!({"kind": "answered", "id": "1-1"}));
+        assert_eq!(state(&kept), "ready");
     }
 
     #[test]

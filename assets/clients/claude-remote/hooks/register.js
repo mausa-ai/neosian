@@ -184,13 +184,18 @@ function hear($, line) {
   return true;
 }
 
-/** Without the process nobody can answer here, so what is open is the terminal's again. */
-function release($) {
-  for (const { resolve } of asks.values()) resolve(null);
-  asks.clear();
+/** The next process knows nothing of these prompts. */
+function forget($) {
   later = [];
   typed = [];
   $.ui.status(undefined);
+}
+
+/** Nobody will answer here any more, so what is open is the terminal's alone. */
+function release($) {
+  for (const { resolve } of asks.values()) resolve(null);
+  asks.clear();
+  forget($);
 }
 
 async function close($) {
@@ -202,15 +207,17 @@ async function close($) {
   try { await $.process.close({ token }); } catch { /* It ended by itself. */ }
 }
 
-async function attach($, id) {
+async function attach($, id, open = false) {
   const mine = ++life;
   await close($);
+  if (!open && asks.size) release($); // What an earlier conversation asked is over.
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) return;
   let again = false;
   const began = Date.now();
   early = [];
   model = '';
   if (turn !== null) early.push({ kind: 'start', begun: null });
+  for (const [ask, { tool, input }] of asks) early.push({ ...question(tool, input), id: ask });
   try {
     const { neosian } = JSON.parse(await $.fs.read($.plugin.root + '/bridge.json'));
     if (typeof neosian !== 'string' || !neosian) throw new Error('no neosian');
@@ -235,12 +242,12 @@ async function attach($, id) {
   if (mine !== life) return;
   child = undefined;
   early = undefined;
-  release($);
   if (Date.now() - began > AGAIN) tries = 0;
-  if (again && tries < TRIES) {
-    tries += 1;
-    $.clock.after(tries === 1 ? SOON : AGAIN, () => { if (mine === life) void attach($, id); });
-  }
+  if (!again || tries >= TRIES) { release($); return; }
+  // What is open stays the terminal's meanwhile, and is on the page again after.
+  forget($);
+  tries += 1;
+  $.clock.after(tries === 1 ? SOON : AGAIN, () => { if (mine === life) void attach($, id, true); });
 }
 
 export function register(on) {

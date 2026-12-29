@@ -324,8 +324,12 @@ impl Attached<'_> {
             Frame::Prompt { id, body } => {
                 let said = serde_json::from_str::<Prompt>(&body).ok();
                 let text = said.map(|said| said.text).unwrap_or_default();
-                let fits = !text.trim().is_empty() && text.chars().count() <= PROMPT;
-                if !fits || !self.kept.prompt(&id) {
+                if text.trim().is_empty() || !self.kept.prompt(&id) {
+                    return Ok(());
+                }
+                if text.chars().count() > PROMPT {
+                    let refused = json!({"kind": "refused", "id": id, "why": "long"});
+                    self.kept.take(&refused.to_string());
                     return Ok(());
                 }
                 put(out, &json!({"do": "prompt", "id": id, "text": text}))

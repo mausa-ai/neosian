@@ -146,6 +146,9 @@ def test_a_prompt_goes_to_the_plugin_once_and_whole(
         session.page(type="stop")
         assert session.line() == {"do": "prompt", "id": "a", "text": text}
         assert session.line() == {"do": "stop"}
+        # One that is too long is not lost without a word.
+        given = [json.loads(one) for one in session.read(None, 0)["events"]]
+        assert [(one["kind"], one["why"]) for one in given] == [("refused", "long")]
 
 
 def test_an_answer_counts_once_for_a_question_that_is_open(

@@ -342,8 +342,9 @@ test('terminal and page in the same moment: one answer, for its own question', a
 test('without the process nothing is allowed and the terminal has the question', async () => {
   const host = await started();
   const box = await asked(host, 'Bash', { command: 'a' }, { reason: 'own' });
+  host.sent();
   await host.exit();
-  assert.deepEqual(box.result, { reason: 'own' });
+  assert.equal(box.result, undefined);
   assert.equal(host.statuses.at(-1), undefined);
   const after = await asked(host, 'Bash', { command: 'a' }, { reason: 'own' });
   assert.deepEqual(after.result, { reason: 'own' });
@@ -353,11 +354,18 @@ test('without the process nothing is allowed and the terminal has the question',
   host.timers.splice(again, 1)[0].fn();
   await settle();
   assert.equal(host.children.length, 2);
+  // The question is on the page again, and its answer counts.
+  const open = host.sent().filter(one => one.kind === 'ask');
+  assert.deepEqual(open.map(one => one.detail), ['a']);
+  await host.say({ do: 'answer', id: open[0].id, allow: true });
+  assert.deepEqual(box.result, { reason: 'own', decision: { behavior: 'allow' } });
   await host.exit();
   assert.equal(host.timers.filter(one => one.ms === 60000).length, 1);
   const off = await started();
+  const left = await asked(off, 'Bash', { command: 'a' }, { reason: 'own' });
   await off.say({ event: 'stopped', reason: 'off' });
   await off.exit();
+  assert.deepEqual(left.result, { reason: 'own' });
   assert.equal(off.timers.filter(one => one.ms >= 2000).length, 0);
 });
 

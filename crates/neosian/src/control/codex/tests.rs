@@ -161,6 +161,7 @@ fn typed(text: &str) -> Value {
 }
 
 const COMMAND: &str = "item/commandExecution/requestApproval";
+const CHANGE: &str = "item/fileChange/requestApproval";
 
 #[test]
 fn the_first_prompt_of_a_new_session_can_come_from_the_page() {
@@ -225,6 +226,45 @@ fn a_prompt_waits_for_the_turn_and_only_the_page_s_own_begins_one() {
     assert_eq!(call["clientUserMessageId"], "q");
     let refused = heard(&page).pop().unwrap();
     assert_eq!(refused["why"], "You have reached your limit");
+}
+
+#[test]
+fn what_waits_does_not_begin_once_it_is_turned_off() {
+    let (mut stage, page) = Stage::ready();
+    stage.turn("t1");
+    stage.sends(&page, &prompt("a", "First"));
+    stage.sends(&page, &prompt("b", "Second"));
+    stage.sends(&page, &json!({"event": "stopped", "reason": "off"}));
+    stage.ends("t1", "completed");
+    assert!(stage.nothing_sent());
+}
+
+#[test]
+fn a_change_is_known_from_before_the_session_was_joined() {
+    let mut stage = Stage::new();
+    let page = stage.session(&["one"], json!({"cwd": "/work/shop", "source": "cli"}));
+    stage.look(&["one"]);
+    let change = |id: &str| {
+        json!({"id": id, "type": "fileChange", "status": "inProgress", "changes": [
+            {"path": "/work/shop/a.js", "kind": {"type": "add"}, "diff": "new"}]})
+    };
+    let turn =
+        json!({"id": "t1", "status": "inProgress", "startedAt": now(), "items": [change("f")]});
+    let found = json!({"model": "luna", "thread": {"turns": [turn]}});
+    stage.answers("thread/resume", "result", found);
+    let about = |item: &str| json!({"threadId": "one", "itemId": item});
+    // Another thread's turn ends, and takes nothing away from this one.
+    let other = json!({"threadId": "sub", "turn": {"id": "t9", "status": "completed"}});
+    stage.says("turn/completed", other);
+    stage.asks(1, CHANGE, about("f"));
+    stage.asks(2, CHANGE, about("unheard"));
+    let all = heard(&page);
+    let asks: Vec<_> = all.iter().filter(|one| one["kind"] == "ask").collect();
+    assert_eq!(
+        (&asks[0]["change"], &asks[0]["long"]),
+        (&json!("new"), &json!(false))
+    );
+    assert_eq!(asks[1]["long"], true);
 }
 
 #[test]

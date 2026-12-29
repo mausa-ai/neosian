@@ -134,7 +134,13 @@ fn on(home: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -> io
         crate::login::rediscover(home, |found| found.remote_endpoint.is_some())
             .map_err(Fail::Said)?;
         let signed = signed_in(home, 15)?;
-        let asked: Permission = signed.host.put("machine", &json!({}))?;
+        let mut asked: Permission = signed.host.put("machine", &json!({}))?;
+        // It was turned off here while the host could not be told. That took the
+        // person's click back, so it needs a new one.
+        if asked.state == "allowed" && !switch::is_on(home) {
+            signed.host.delete("machine")?;
+            asked = signed.host.put("machine", &json!({}))?;
+        }
         Ok((signed, asked))
     };
     let (signed, asked) = match ask() {
