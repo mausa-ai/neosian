@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::rpc::{Message, Rpc, Wire};
-use super::session::{Order, Session};
+use super::session::{Order, Session, command};
 use thread::{Aside, Thread};
 pub use unix::Unix;
 
@@ -77,13 +77,6 @@ pub struct Side<Line> {
 fn now() -> i64 {
     let since = std::time::SystemTime::UNIX_EPOCH.elapsed();
     since.map_or(0, |since| since.as_secs().try_into().unwrap_or(0))
-}
-
-/// The name of a command, if the text is one. A path is none.
-fn command(text: &str) -> Option<&str> {
-    let name = text.strip_prefix('/')?.split_whitespace().next()?;
-    let direct = text[1..].starts_with(name);
-    (direct && !name.contains('/')).then_some(name)
 }
 
 fn word<'a>(value: &'a Value, key: &str) -> &'a str {
@@ -446,11 +439,11 @@ impl<Line: Wire> Side<Line> {
         };
         let mut about = json!({"threadId": id});
         let method = match (prompt.as_deref(), command(text)) {
-            (Some(prompt), Some("compact")) => {
+            (Some(prompt), Some(("compact", _))) => {
                 thread.session.said(Some(prompt), "", "");
                 "thread/compact/start"
             }
-            (Some(prompt), Some(name)) => {
+            (Some(prompt), Some((name, _))) => {
                 let own = TERMINAL.split_whitespace().any(|one| one == name);
                 let why = if own { "terminal" } else { "unknown" };
                 thread.session.refuse(prompt, why);

@@ -301,7 +301,7 @@ def test_no_command_sends_a_prompt(binary: Binary) -> None:
     listed = text.split("Commands:")[1].split("Options:")[0].split("\n")
     names = [line.split()[0] for line in listed if line.strip()]
     # What starts an agent starts its terminal, for its person to write in.
-    started = [] if os.name == "nt" else ["codex"]
+    started = [] if os.name == "nt" else ["codex", "muse"]
     assert names == ["on", "off", "status", *started]
     for word in ("prompt", "send", "answer", "allow"):
         assert run(binary, "remote", word, "x").returncode == 2

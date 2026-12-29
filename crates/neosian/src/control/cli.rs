@@ -10,6 +10,8 @@ use clap::{Args, Subcommand};
 use serde::Deserialize;
 use serde_json::json;
 
+#[cfg(unix)]
+use super::start;
 use super::words::{fill, say, why};
 use super::{Signed, attach, signed_in, switch};
 use crate::chat::host::{Fail, Result};
@@ -18,11 +20,12 @@ use crate::clients::{context::Context, remote_install, runner};
 /// How long a person has to allow the computer in the browser.
 const PATIENCE: Duration = Duration::from_secs(600);
 const LOOK: Duration = Duration::from_secs(2);
-/// The agents that can be directed when this command starts them.
+/// The programs whose sessions can be directed when this command starts them, and
+/// neosian's name for the agent.
 #[cfg(unix)]
-const STARTED: &[&str] = &["codex"];
+const STARTED: &[(&str, &str)] = &[("codex", "codex"), ("muse", "muse-code")];
 #[cfg(not(unix))]
-const STARTED: &[&str] = &[];
+const STARTED: &[(&str, &str)] = &[];
 
 /// Direct your own open agents from your neosian page.
 #[derive(Args)]
@@ -57,6 +60,9 @@ enum Command {
     /// Start Codex so that you can direct it from your page too.
     #[cfg(unix)]
     Codex(Start),
+    /// Start Muse Code so that you can direct it from your page too.
+    #[cfg(unix)]
+    Muse(Start),
     /// What the plugin of an open session runs beside it.
     #[command(hide = true)]
     Attach(attach::Attach),
@@ -88,7 +94,9 @@ pub fn run(args: &Remote, out: &mut impl Write, err: &mut impl Write) -> io::Res
         Command::Off(shared) => off(&home, shared.json, out, err),
         Command::Status(shared) => status(&home, shared.json, out, err),
         #[cfg(unix)]
-        Command::Codex(start) => started(&home, "codex", &start.args, err),
+        Command::Codex(start) => started(&home, "codex", &start.args, start::codex, err),
+        #[cfg(unix)]
+        Command::Muse(start) => started(&home, "muse", &start.args, start::muse, err),
         Command::Attach(args) => attach::run(&home, args, out),
     }
 }
@@ -97,8 +105,9 @@ pub fn run(args: &Remote, out: &mut impl Write, err: &mut impl Write) -> io::Res
 #[cfg(unix)]
 fn started(
     home: &Path,
-    client: &str,
+    name: &str,
     args: &[std::ffi::OsString],
+    start: fn(&Path, &Path, &[std::ffi::OsString]) -> std::result::Result<u8, String>,
     err: &mut impl Write,
 ) -> io::Result<u8> {
     if !switch::is_on(home) {
@@ -106,8 +115,8 @@ fn started(
     }
     let ready = || -> std::result::Result<_, String> {
         let context = Context::new().map_err(|error| error.to_string())?;
-        let missing = || fill("start_missing", &[("agent", label(client))]);
-        let program = runner::which(client, &context.env).ok_or_else(missing)?;
+        let missing = || fill("start_missing", &[("agent", label(name))]);
+        let program = runner::which(name, &context.env).ok_or_else(missing)?;
         let signed = signed_in(home, 15).map_err(|fail| why(&fail))?;
         Ok((program, signed.page().to_owned()))
     };
@@ -116,8 +125,7 @@ fn started(
         Err(reason) => return failed(&reason, false, &mut io::sink(), err),
     };
     writeln!(err, "{}", fill("start_on", &[("page", &page)]))?;
-    let code = super::start::codex(home, &program, args);
-    code.or_else(|reason| failed(&reason, false, &mut io::sink(), err))
+    start(home, &program, args).or_else(|reason| failed(&reason, false, &mut io::sink(), err))
 }
 
 fn on(home: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
@@ -183,19 +191,23 @@ fn context() -> std::result::Result<Context, String> {
     Ok(context)
 }
 
-fn label(client: &str) -> &str {
-    crate::clients::targets::label(client).unwrap_or(client)
+/// An agent as its person knows it, by the name of its program or of the client.
+fn label(name: &str) -> &str {
+    let client = STARTED.iter().find(|(program, _)| *program == name);
+    let client = client.map_or(name, |(_, client)| client);
+    crate::clients::targets::label(client).unwrap_or(name)
 }
 
 /// Those of `STARTED` that are installed here.
 fn startable(context: &Context) -> Vec<&'static str> {
-    let here = |client: &&str| runner::which(client, &context.env).is_some();
-    STARTED.iter().copied().filter(here).collect()
+    let here = |name: &&str| runner::which(name, &context.env).is_some();
+    let names = STARTED.iter().map(|(name, _)| *name);
+    names.filter(here).collect()
 }
 
-fn tell_startable(clients: &[&str], out: &mut impl Write) -> io::Result<()> {
-    for client in clients {
-        let words = [("agent", label(client)), ("client", client)];
+fn tell_startable(names: &[&str], out: &mut impl Write) -> io::Result<()> {
+    for name in names {
+        let words = [("agent", label(name)), ("client", name)];
         writeln!(out, "{}", fill("start_with", &words))?;
     }
     Ok(())

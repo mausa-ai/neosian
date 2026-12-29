@@ -53,6 +53,26 @@ pub struct Ask {
     pub questions: Option<Value>,
 }
 
+/// The name of a command and what follows it, if the text is one. A path is none.
+pub fn command(text: &str) -> Option<(&str, &str)> {
+    let text = text.strip_prefix('/')?;
+    let (name, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+    (!name.is_empty() && !name.contains('/')).then(|| (name, rest.trim()))
+}
+
+/// A file of the project by its name there; any other by its whole path.
+pub fn named(path: &str, folder: &Path) -> String {
+    let inside = Path::new(path).strip_prefix(folder).ok();
+    let inside = inside.filter(|one| !one.as_os_str().is_empty() && !path.contains("/../"));
+    inside.map_or_else(|| path.to_owned(), |one| one.to_string_lossy().into_owned())
+}
+
+/// Those that say something, in one line.
+pub fn joined(parts: impl IntoIterator<Item = Option<String>>) -> String {
+    let parts = parts.into_iter().flatten().filter(|part| !part.is_empty());
+    parts.collect::<Vec<_>>().join(", ")
+}
+
 pub struct Session {
     tell: Option<Sender<String>>,
     told: Receiver<String>,
@@ -227,6 +247,17 @@ impl Session {
         if !self.asks.insert(id.into()) {
             return;
         }
+        self.put(id, about);
+    }
+
+    /// An answer did not reach the agent: the question stands as it did.
+    pub fn again(&mut self, id: &str, about: &Ask) {
+        if self.asks.contains(id) {
+            self.put(id, about);
+        }
+    }
+
+    fn put(&mut self, id: &str, about: &Ask) {
         self.flush();
         self.tell(
             &json!({"kind": "ask", "id": id, "tool": about.tool, "detail": about.detail,

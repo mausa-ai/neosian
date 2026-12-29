@@ -10,6 +10,10 @@ pub mod cli;
 mod codex;
 mod kept;
 #[cfg(unix)]
+mod muse;
+#[cfg(unix)]
+mod pipe;
+#[cfg(unix)]
 mod rpc;
 #[cfg(unix)]
 mod session;

@@ -108,6 +108,21 @@ pub fn codex(home: &Path, program: &Path, args: &[OsString]) -> Started {
     .map_err(not)
 }
 
+pub fn muse(home: &Path, program: &Path, args: &[OsString]) -> Started {
+    let not = |error: io::Error| {
+        let words = [("agent", "Muse Code"), ("why", &*error.to_string())];
+        fill("start_failed", &words)
+    };
+    let mut side = super::muse::Side::new(home, program).map_err(not)?;
+    let mut terminal = Command::new(program);
+    // Muse lets another program join only a session that was opened with this.
+    terminal.env("MUSE_EXPERIMENTAL_TUI_MSP_CLIENT", "1");
+    run(terminal.args(args), |over| {
+        let _ = side.run(over);
+    })
+    .map_err(not)
+}
+
 /// Run the person's terminal, with `side` beside it until it is over. Its exit
 /// code is this command's.
 fn run(terminal: &mut Command, side: impl FnOnce(&AtomicBool) + Send) -> io::Result<u8> {

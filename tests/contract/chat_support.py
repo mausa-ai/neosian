@@ -395,7 +395,7 @@ def taken(data: bytes) -> tuple[int, bytes, bytes] | None:
     size, at = data[1] & 0x7F, 2
     if size == 126:
         size, at = struct.unpack("!H", data[2:4])[0], 4
-    if size == 127:
+    elif size == 127:
         size, at = struct.unpack("!Q", data[2:10])[0], 10
     if len(data) < at + 4 + size:
         return None

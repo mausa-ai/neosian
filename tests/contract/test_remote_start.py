@@ -1,4 +1,4 @@
-"""`neosian remote codex`: a terminal that its person's page reaches too."""
+"""`neosian remote codex` and `muse`: a terminal that its person's page reaches too."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from tests.contract import codex_double
+from tests.contract import codex_double, muse_double
 from tests.contract.chat_support import login_unasked
 from tests.contract.profile_support import run
 from tests.contract.remote_support import RemoteHost, Session, remote_host
@@ -45,6 +45,16 @@ def env(binary: Binary) -> Iterator[dict[str, str]]:
         yield {**TRUST, "PATH": str(commands), "TMPDIR": short}
 
 
+@pytest.fixture
+def muse(binary: Binary) -> dict[str, str]:
+    commands = binary.directory / "commands"
+    commands.mkdir()
+    muse_double.install(commands)
+    old = muse_double.row("old", "theirs")
+    muse_double.write(binary.directory / "sessions", [old])
+    return {**TRUST, "PATH": str(commands)}
+
+
 def note(binary: Binary, name: str) -> dict[str, Any]:
     until = time.monotonic() + 15
     while not (binary.directory / name).exists():
@@ -67,10 +77,10 @@ def gone(pid: int) -> bool:
 
 @contextmanager
 def started(
-    binary: Binary, env: dict[str, str], *args: str
+    binary: Binary, env: dict[str, str], *args: str, agent: str = "codex"
 ) -> Iterator[subprocess.Popen[str]]:
     process = subprocess.Popen(
-        [str(binary.executable), "remote", "codex", *args],
+        [str(binary.executable), "remote", agent, *args],
         cwd=binary.directory,
         env={**binary.environment(), **env},
         stdin=subprocess.DEVNULL,
@@ -195,4 +205,58 @@ def test_what_is_missing_is_said_before_anything_starts(
     result = run(binary, "remote", "codex", env=env)
     assert result.returncode == 1
     assert "Remote control is off on this computer" in result.stderr
+    assert not (binary.directory / "terminal").exists()
+
+
+def test_the_page_follows_what_the_terminal_of_muse_shows(
+    binary: Binary, host: RemoteHost, muse: dict[str, str]
+) -> None:
+    sessions = binary.directory / "sessions"
+    old = json.loads(sessions.read_text())
+    with started(binary, muse, "--model", "spark", agent="muse") as process:
+        page = Page(process, host)
+        hello = page.told()
+        assert (hello["type"], hello["agent"]) == ("hello", "muse-code")
+        assert json.loads(hello["about"])["folder"] == "shop"
+        terminal = note(binary, "terminal")
+        assert (terminal["args"], terminal["window"]) == (["--model", "spark"], "1")
+        page.page(type="ready")
+        page.page(type="prompt", id="p1", body=json.dumps({"text": "Clean up"}))
+        said = page.of_kind("said")
+        assert (said["id"], said["from"]) == ("p1", "remote")
+        ask = page.of_kind("ask")
+        assert (ask["tool"], ask["detail"]) == ("bash", "touch x && ls")
+        body = json.dumps({"ask": ask["id"], "allow": True})
+        page.page(type="answer", body=body)
+        assert page.of_kind("answered")["by"] == "remote"
+        assert page.of_kind("text")["add"] == "Done."
+        page.of_kind("end")
+
+        # One that another terminal opens is not this one's; one of this terminal is.
+        mine, theirs = muse_double.row("one", "mine"), muse_double.row("two", "theirs")
+        muse_double.write(sessions, [*old, mine, theirs])
+        time.sleep(1)
+        new = muse_double.row("three", "mine", workspaceLabel="else")
+        muse_double.write(sessions, [*old, mine, theirs, new])
+        while page.told()["type"] != "hello":
+            pass
+        (binary.directory / "leave").touch()
+        assert process.wait(15) == 7
+    for name in ("bridge-one", "bridge-three"):
+        assert gone(note(binary, name)["pid"])
+    assert not (binary.directory / "bridge-two").exists()
+    assert list((binary.home / "login/remote-muse").iterdir()) == []
+
+
+@pytest.mark.usefixtures("host")
+def test_a_muse_that_names_no_sessions_is_not_started(
+    binary: Binary, muse: dict[str, str]
+) -> None:
+    shown = run(binary, "remote", "status", env=muse).stdout
+    assert "Start Muse Code with neosian remote muse to direct" in shown
+    (binary.directory / "fails").touch()
+    result = run(binary, "remote", "muse", env=muse)
+    assert (result.returncode, result.stdout) == (1, "")
+    assert "Muse Code could not be started" in result.stderr
+    assert "1.5.5" in result.stderr
     assert not (binary.directory / "terminal").exists()

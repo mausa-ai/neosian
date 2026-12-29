@@ -13,8 +13,8 @@ phase close names the version.
   what the agent asks and stop it, in the session that is open at the terminal. It is
   off by default, `neosian remote off` ends it at once and also works without a network,
   and no tool or command can write there in your place. For Claude Code, OpenCode and
-  Pi, and for Codex when you start it with `neosian remote codex`. It needs a host that
-  offers it. See `neosian docs remote`.
+  Pi, and for Codex and Muse Code when you start them with `neosian remote codex` or
+  `neosian remote muse`. It needs a host that offers it. See `neosian docs remote`.
 
 ## [3.11.1] - 2026-12-29
 

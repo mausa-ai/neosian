@@ -6,20 +6,13 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::control::session::Ask;
+use crate::control::session::{Ask, joined, named};
 
 pub const COMMAND: &str = "item/commandExecution/requestApproval";
 pub const CHANGE: &str = "item/fileChange/requestApproval";
 pub const PERMISSIONS: &str = "item/permissions/requestApproval";
 pub const QUESTION: &str = "item/tool/requestUserInput";
 pub const SERVER: &str = "mcpServer/elicitation/request";
-
-/// A file of the project by its name there; any other by its whole path.
-pub fn named(path: &str, folder: &Path) -> String {
-    let inside = Path::new(path).strip_prefix(folder).ok();
-    let inside = inside.filter(|one| !one.as_os_str().is_empty() && !path.contains("/../"));
-    inside.map_or_else(|| path.to_owned(), |one| one.to_string_lossy().into_owned())
-}
 
 /// The command itself: Codex reports it as one quoted word behind `/bin/zsh -lc`.
 /// What is written in another way is shown as it is.
@@ -102,11 +95,6 @@ fn changed(changes: &Value, folder: &Path) -> Ask {
         }
     }
     ask
-}
-
-fn joined(parts: impl IntoIterator<Item = Option<String>>) -> String {
-    let parts = parts.into_iter().flatten().filter(|part| !part.is_empty());
-    parts.collect::<Vec<_>>().join(", ")
 }
 
 fn given(value: &Value) -> Option<&Value> {
