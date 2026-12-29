@@ -1,0 +1,9 @@
+{
+  "name": "neosian-remote",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./server.js",
+    "./tui": "./tui.js"
+  }
+}

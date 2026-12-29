@@ -6,6 +6,7 @@
 const AGENT = 'claude-code';
 const OWN = 'neosian-remote'; // This plugin's name, on the prompts it submits.
 const NEXT = ['clear', 'resume', 'fork']; // SessionStart sources that follow in the same process.
+const READ = ['prompt', 'delivery']; // How a prompt comes into the conversation.
 const PERSON = ['composer', 'bridge']; // Where the person's own prompts come from.
 // Built-in commands that end by themselves. Another may open a panel, which only the terminal closes.
 const ENDS = ['clear', 'compact', 'context', 'init', 'review', 'security-review'];
@@ -29,6 +30,7 @@ let words = '';
 let paced = false;
 const asks = new Map(); // What Claude Code asks now, and how to answer it.
 let later = []; // The page's prompts that Claude Code has not begun.
+let typed = []; // What came from elsewhere while it worked, and is not read yet.
 
 function tell($, event) {
   if (early) { early.push(event); return; }
@@ -145,24 +147,30 @@ async function command($, id, text, waits) {
   if (known.source === 'builtin' && !ENDS.includes(name)) throw new Error('terminal');
   if (!waits) tell($, { kind: 'start', begun: id });
   const result = await $.command.run({ command: name, args });
-  ended($, result, () => begins(one => one.id === id));
+  ended($, result, id);
   // One for the agent begins a turn now. One that did nothing at all has ended too.
-  $.clock.after(PIECE * 8, () => { if (later.some(one => one.id === id)) ended($, { text: '' }, () => begins(one => one.id === id)); });
+  $.clock.after(PIECE * 8, () => { if (later.some(one => one.id === id)) ended($, { text: '' }, id); });
 }
 
 /** What a command showed, when it is over without the agent. */
-function ended($, result, begun) {
+function ended($, result, id) {
   const shown = result?.text ?? result?.context?.join('\n\n');
   if (turn !== null || shown === undefined) return;
-  tell($, { kind: 'start', begun: begun() });
+  if (!id || !begins($, one => one.id === id)) tell($, { kind: 'start', begun: null });
   if (shown) tell($, { kind: 'text', step: crypto.randomUUID(), add: shorter(shown) });
   tell($, { kind: 'end', stopped: false });
 }
 
-/** The prompt of the page that begins now, if it is one of them. */
-function begins(is) {
+/** A prompt of the page begins, if it is one of them. */
+function begins($, is) {
   const place = later.findIndex(is);
-  return place < 0 ? null : later.splice(place, 1)[0].id;
+  if (place >= 0) tell($, { kind: 'start', begun: later.splice(place, 1)[0].id });
+  return place >= 0;
+}
+
+/** The agent read what did not come from the page. */
+function reads($, { text, from }) {
+  tell($, { kind: 'said', id: null, text: shorter(text), from, later: false });
 }
 
 function hear($, line) {
@@ -181,6 +189,7 @@ function release($) {
   for (const { resolve } of asks.values()) resolve(null);
   asks.clear();
   later = [];
+  typed = [];
   $.ui.status(undefined);
 }
 
@@ -253,13 +262,28 @@ export function register(on) {
     return next(e);
   });
 
+  // Claude Code does not raise this for what this plugin submits.
   on('prompt.submit', async ($, e, next) => {
-    const { kind, name } = e.origin ?? {};
-    const own = kind === 'plugin' && name === OWN;
+    const { kind } = e.origin ?? {};
     // What nobody wrote and nobody named, such as an idle notice, is no news.
-    if (!own && typeof e.text === 'string' && e.text && !(e.isMeta && kind === 'unclassified'))
-      tell($, { kind: 'said', id: null, text: shorter(e.text), later: e.turnId !== undefined,
-        from: PERSON.includes(kind) ? 'terminal' : 'other' });
+    if (typeof e.text === 'string' && e.text && !(e.isMeta && kind === 'unclassified')) {
+      const said = { text: e.text, from: PERSON.includes(kind) ? 'terminal' : 'other' };
+      if (e.turnId !== undefined) typed.push(said);
+      else { typed = []; reads($, said); } // Nothing waited, or this would too.
+    }
+    return next(e);
+  });
+
+  // A prompt comes into the conversation: now it is read, if it ever is. Several
+  // that waited can begin one turn together.
+  on('session.append', async ($, e, next) => {
+    if ((typed.length || later.length) && !e.agentId && READ.includes(e.door)) {
+      const row = e.message.content.map(({ text }) => text ?? '').join('');
+      if (e.origin?.kind === 'plugin' && e.origin.name === OWN) begins($, ({ text }) => row.includes(text));
+      const read = typed.filter(({ text }) => row.includes(text.startsWith('/') ? text.split(/\s/)[0] : text));
+      typed = typed.filter(one => !read.includes(one));
+      for (const said of read) reads($, said);
+    }
     return next(e);
   });
 
@@ -267,7 +291,7 @@ export function register(on) {
     if (!e.agentId) {
       turn = e.turnId;
       const [, name] = /<command-name>(.*?)<\/command-name>/.exec(e.text) ?? [];
-      tell($, { kind: 'start', begun: begins(({ text }) => (name ? text.split(/\s/)[0] === name : e.text.includes(text))) });
+      if (!name || !begins($, ({ text }) => text.split(/\s/)[0] === name)) tell($, { kind: 'start', begun: null });
     }
     return next(e);
   });
@@ -277,7 +301,7 @@ export function register(on) {
     const shown = PERSON.includes(e.origin?.kind) && turn === null;
     if (shown) tell($, { kind: 'said', id: null, text: shorter(`/${e.command} ${e.args}`.trim()), from: 'terminal', later: false });
     const result = await next(e);
-    if (shown) ended($, result, () => null);
+    if (shown) ended($, result);
     return result;
   });
 

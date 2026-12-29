@@ -67,7 +67,8 @@ fn write(
         }
         Some(Change::Remote(executable)) => {
             let context = with_executable(context, executable);
-            remote_install::install(&context).map_err(|why| Failure::new(why, AFTER_FAILURE))
+            remote_install::install(client, &context)
+                .map_err(|why| Failure::new(why, AFTER_FAILURE))
         }
         None => Ok(()),
     }

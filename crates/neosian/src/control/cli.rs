@@ -156,7 +156,7 @@ fn prepared(
     let (mut agents, mut code) = (vec![], 0);
     let clients = remote_install::CLIENTS.into_iter();
     for client in clients.filter(|client| remote_install::expected(client, &context)) {
-        match remote_install::install(&context) {
+        match remote_install::install(client, &context) {
             Ok(()) => agents.push(client),
             Err(reason) => {
                 let words = [("agent", label(client)), ("why", &*one_line(&reason))];
@@ -202,21 +202,29 @@ fn off(home: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -> i
         return failed(&message, json, out, err);
     }
     let told = signed_in(home, 15).and_then(|signed| signed.host.delete("machine"));
-    let removed = context().and_then(|context| remote_install::remove(&context));
-    if let Err(reason) = &removed {
-        let words = [("agent", "Claude Code"), ("why", &*one_line(reason))];
-        writeln!(err, "{}", fill("off_failed", &words))?;
+    let context = context();
+    let mut removed = context.is_ok();
+    for client in remote_install::CLIENTS {
+        let gone = match &context {
+            Ok(context) => remote_install::remove(client, context),
+            Err(reason) => Err(reason.clone()),
+        };
+        if let Err(reason) = gone {
+            let words = [("agent", label(client)), ("why", &*one_line(&reason))];
+            writeln!(err, "{}", fill("off_failed", &words))?;
+            removed = false;
+        }
     }
     if told.is_err() {
         writeln!(err, "{}", say("off_untold"))?;
     }
     if json {
-        let row = json!({"event": "off", "host_told": told.is_ok(), "removed": removed.is_ok()});
+        let row = json!({"event": "off", "host_told": told.is_ok(), "removed": removed});
         writeln!(out, "{row}")?;
     } else {
         writeln!(out, "{}", say("off_done"))?;
     }
-    Ok(u8::from(told.is_err() || removed.is_err()))
+    Ok(u8::from(told.is_err() || !removed))
 }
 
 fn status(home: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
@@ -233,8 +241,8 @@ fn status(home: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -
         Err(fail) => return failed(&why(&fail), json, out, err),
     };
     let agents: Vec<&str> = context().map_or(vec![], |context| {
-        let on = remote_install::status(&context)["enabled"] == true;
-        remote_install::CLIENTS.into_iter().filter(|_| on).collect()
+        let on = |client: &&str| remote_install::status(client, &context)["enabled"] == true;
+        remote_install::CLIENTS.into_iter().filter(on).collect()
     });
     let state = match (found.state.as_str(), here) {
         ("allowed", true) => "on",

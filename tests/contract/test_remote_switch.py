@@ -181,6 +181,62 @@ def test_refreshing_renews_it_and_never_adds_it(
     assert (enabled(binary), script.read_text()) == (False, "// older")
 
 
+FILES = {
+    "opencode": (
+        ".config/opencode/plugins/neosian-remote",
+        {
+            "attached.js": "remote/attached.js",
+            "package.json": "opencode-remote/package.json",
+            "server.js": "opencode-remote/server.js",
+            "tui.js": "opencode-remote/tui.js",
+        },
+    ),
+    "pi": (
+        ".pi/agent/extensions/neosian-remote",
+        {"attached.js": "remote/attached.js", "index.ts": "pi-remote.ts"},
+    ),
+}
+
+
+@pytest.mark.parametrize("client", FILES)
+def test_a_client_with_files_has_them_while_it_is_on(
+    binary: Binary, host: RemoteHost, client: str
+) -> None:
+    where, files = FILES[client]
+    place = binary.directory / where
+    place.parents[1].mkdir(parents=True)
+    # An agent that neosian is not set up in is left alone.
+    host.person = "allowed"
+    assert rows(remote(binary, "on", "--json"))[-1]["agents"] == []
+    assert not place.exists()
+    setup = run(binary, "setup", "--client", client, "--write", "--json", env=TRUST)
+    assert setup.returncode == 0, setup.stderr
+    assert not place.exists()
+    assert rows(remote(binary, "on", "--json"))[-1]["agents"] == [client]
+    assert {one.name for one in place.iterdir()} == set(files)
+    for name, source in files.items():
+        shipped = (Path("assets/clients") / source).read_text()
+        started = json.dumps(str(binary.executable))
+        assert (place / name).read_text() == shipped.replace("__NEOSIAN__", started)
+    assert rows(remote(binary, "status", "--json"))[0]["agents"] == [client]
+
+    def refreshed() -> dict[str, str]:
+        result = run(binary, "setup", "--refresh", "--json", env=TRUST)
+        assert result.returncode == 0, (result.stdout, result.stderr)
+        parts = json.loads(result.stdout)["clients"][0]["parts"]
+        return {part["kind"]: part["action"] for part in parts}
+
+    assert refreshed()["remote"] != "update"
+    (place / "attached.js").write_text("// older")
+    assert refreshed()["remote"] == "update"
+    assert (place / "attached.js").read_text() != "// older"
+    # What the person put beside it stays theirs.
+    (place / "notes.md").write_text("mine")
+    assert rows(remote(binary, "off", "--json"))[0]["removed"] is True
+    assert [one.name for one in place.iterdir()] == ["notes.md"]
+    assert "remote" not in refreshed()
+
+
 def test_off_holds_here_when_the_host_or_claude_does_not_answer(
     binary: Binary, host: RemoteHost, claude: dict[str, str]
 ) -> None:

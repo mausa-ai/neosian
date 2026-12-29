@@ -46,16 +46,25 @@ What began a turn is said when it was not you: a message, a reminder or another 
 | Agent | Which sessions |
 |---|---|
 | Claude Code 2.1.358 or later | Every session you open after `neosian remote on` |
+| OpenCode 2.3.2 or later | Every session that is open in its window, up to eight tabs |
+| Pi 1.12.0 or later | The session in the terminal |
 
-For Claude Code, `on` installs the plugin `neosian-remote` and `off` takes it out.
-`neosian update` keeps it current. The status line says that remote control is on, and
-when a page follows the session.
+For each agent that neosian is set up in, `on` installs a plugin or an extension named
+`neosian-remote`, and `off` takes it out. `neosian update` keeps it current. The terminal
+says that remote control is on, and when a page follows the session. A session without a
+window, such as `claude -p`, is not on the page.
 
-In Claude Code a prompt that begins with `/` runs a command: your own, a plugin's, and
-of the built-in ones `/clear`, `/compact`, `/context`, `/init`, `/review` and
-`/security-review`. The others open a panel that only the terminal can close, so the
-page says that they work only there. A line that begins with `!` or `#` is ordinary text
-for the agent.
+Pi asks nobody before it acts, so nobody is asked on the page either.
+
+What you send while the agent works comes next. After a stop, Claude Code reads all that
+waited in one turn, OpenCode keeps it for the next one, and Pi puts it back into its
+input line at the terminal, as each does without the page.
+
+A prompt that begins with `/` runs a command. In Claude Code that is your own, a plugin's,
+and of the built-in ones `/clear`, `/compact`, `/context`, `/init`, `/review` and
+`/security-review`. In OpenCode and Pi it is each command they list, and `/compact`. The
+others open a panel that only the terminal can close, so the page says that they work only
+there. A line that begins with `!` or `#` is ordinary text for the agent.
 
 ## Turning it off
 

@@ -247,7 +247,7 @@ jobs:
           package-manager-cache: false
       - run: node tests/clients/pi_record.mjs
       - run: node tests/clients/mailbox.mjs
-      - run: node --test tests/clients/claude_cache.mjs tests/clients/claude_chat.mjs tests/clients/chat_notices.mjs tests/clients/claude_remote.mjs
+      - run: node --test tests/clients/claude_cache.mjs tests/clients/claude_chat.mjs tests/clients/chat_notices.mjs tests/clients/claude_remote.mjs tests/clients/remote_sessions.mjs
 
   audit:
     runs-on: ubuntu-24.04

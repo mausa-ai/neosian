@@ -89,6 +89,15 @@ async function asked(host, tool, input, own) {
   return box;
 }
 
+const OWN = { kind: 'plugin', name: 'neosian-remote', asUser: true };
+/** Claude Code reads a prompt. A plugin does not hear of it when it submitted that itself. */
+const reads = async (host, text, origin = OWN) => {
+  if (origin !== OWN) await host.run('prompt.submit', { text, origin });
+  await host.run('session.append', { door: 'prompt', origin, message: { type: 'user', content: [{ type: 'text', text }] } });
+};
+const over = (host, turnId, more = {}) => host.run('turn.complete', { turnId, reason: 'answer', isAborted: false, ...more });
+const begun = host => host.sent().filter(one => one.kind === 'start' && one.begun).map(one => one.begun);
+
 test('only an interactive session is attached', async () => {
   const host = await started();
   assert.deepEqual(host.children[0].argv, ['/bin/neosian', 'remote', 'attach', '--agent',
@@ -108,22 +117,21 @@ test('the person’s prompt enters as theirs, and is told once', async () => {
   const host = await started();
   await host.say({ do: 'prompt', id: 'a', text: 'Fix it' });
   assert.deepEqual(host.prompts, [{ text: 'Fix it', asUser: true }]);
-  // Claude Code hands every hook the prompt again, with this plugin's name on it.
-  const origin = { kind: 'plugin', name: 'neosian-remote', asUser: true };
-  await host.run('prompt.submit', { text: 'Fix it', origin });
+  await reads(host, 'Fix it');
   await host.run('turn.start', { turnId: 't1', text: 'Fix it' });
   assert.deepEqual(host.sent(), [
     { kind: 'said', id: 'a', text: 'Fix it', from: 'remote', later: false },
     { kind: 'start', begun: 'a' },
+    { kind: 'start', begun: null },
   ]);
   await host.say({ do: 'prompt', id: 'b', text: 'And that' });
-  await host.run('turn.complete', { turnId: 't1', reason: 'answer', isAborted: false });
-  await host.run('turn.start', { turnId: 't2', text: 'And that' });
+  await over(host, 't1');
   assert.deepEqual(host.sent(), [
     { kind: 'said', id: 'b', text: 'And that', from: 'remote', later: true },
     { kind: 'end', stopped: false },
-    { kind: 'start', begun: 'b' },
   ]);
+  await reads(host, 'And that');
+  assert.deepEqual(host.sent(), [{ kind: 'start', begun: 'b' }]);
 });
 
 test('prompts sent together stand in their order, the later ones as waiting', async () => {
@@ -132,14 +140,58 @@ test('prompts sent together stand in their order, the later ones as waiting', as
   await host.say({ do: 'prompt', id: 'b', text: '/greet dear Ada' });
   await host.say({ do: 'prompt', id: 'c', text: 'Two' });
   assert.deepEqual(host.sent().map(one => [one.id, one.later]), [['a', false], ['b', true], ['c', true]]);
+  await reads(host, 'One');
   await host.run('turn.start', { turnId: 't1', text: 'One' });
-  await host.run('turn.complete', { turnId: 't1', reason: 'answer', isAborted: false });
+  await over(host, 't1');
   // Claude Code names the command in the turn that it begins.
   await host.run('turn.start', { turnId: 't2',
     text: '<command-message>greet</command-message>\n<command-name>/greet</command-name>\n<command-args>dear Ada</command-args>' });
-  await host.run('turn.complete', { turnId: 't2', reason: 'answer', isAborted: false });
+  await over(host, 't2');
+  await reads(host, 'Two');
   await host.run('turn.start', { turnId: 't3', text: 'Two' });
-  assert.deepEqual(host.sent().filter(one => one.kind === 'start').map(one => one.begun), ['a', 'b', 'c']);
+  assert.deepEqual(begun(host), ['a', 'b', 'c']);
+});
+
+test('after a stop, all that waited is read in one turn', async () => {
+  const host = await started();
+  await host.run('turn.start', { turnId: 't1', text: 'Long' });
+  await host.say({ do: 'prompt', id: 'a', text: 'One' });
+  await host.say({ do: 'prompt', id: 'b', text: 'Two' });
+  await host.say({ do: 'stop' });
+  assert.deepEqual(host.aborted, ['t1']);
+  await over(host, 't1', { reason: 'aborted', isAborted: true });
+  assert.deepEqual(begun(host), []);
+  await reads(host, 'One');
+  await reads(host, 'Two');
+  await host.run('turn.start', { turnId: 't2', text: 'Two' }); // It names only the last.
+  assert.deepEqual(begun(host), ['a', 'b']);
+  await over(host, 't2');
+  await host.say({ do: 'prompt', id: 'c', text: 'Three' });
+  assert.equal(host.sent().at(-1).later, false);
+});
+
+test('what is typed while the agent works is told when it is read', async () => {
+  const host = await started();
+  const typed = text => host.run('prompt.submit', { text, turnId: 't1', origin: { kind: 'composer' } });
+  const row = (text, more = {}) => host.run('session.append', { door: 'delivery', origin: { kind: 'composer' },
+    message: { type: 'attachment', name: 'queued_command', content: [{ type: 'text', text: `<note>\n${text}\n</note>` }] }, ...more });
+  await host.run('turn.start', { turnId: 't1', text: 'Long' });
+  host.sent();
+  await typed('Also this');
+  await typed('/greet dear Ada');
+  await typed('Taken back');
+  await row('Also this', { agentId: 'sub' });
+  await row('Also this', { door: 'queue' });
+  assert.deepEqual(host.sent(), []);
+  await row('Also this');
+  await row('Also this');
+  await row('<command-name>/greet</command-name>');
+  assert.deepEqual(host.sent().map(one => [one.text, one.from, one.later]),
+    [['Also this', 'terminal', false], ['/greet dear Ada', 'terminal', false]]);
+  await over(host, 't1');
+  host.sent();
+  await reads(host, 'Taken back, and changed', { kind: 'composer' });
+  assert.deepEqual(host.sent().map(one => one.text), ['Taken back, and changed']);
 });
 
 test('a command runs as one, and only if the page can see it end', async () => {

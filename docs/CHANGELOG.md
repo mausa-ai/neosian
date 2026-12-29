@@ -12,8 +12,8 @@ phase close names the version.
   you allow the computer on your host's page. Then you can write a prompt there, answer
   what the agent asks and stop it, in the session that is open at the terminal. It is
   off by default, `neosian remote off` ends it at once and also works without a network,
-  and no tool or command can write there in your place. In this version for Claude Code
-  2.1.358 or later. It needs a host that offers it. See `neosian docs remote`.
+  and no tool or command can write there in your place. For Claude Code, OpenCode and
+  Pi. It needs a host that offers it. See `neosian docs remote`.
 
 ## [3.11.1] - 2026-12-29
 

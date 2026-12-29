@@ -44,7 +44,9 @@ fn plan(client: &str, context: &Context) -> Vec<Part> {
     }
     if client == "claude-code" {
         parts.extend(refresh_owned::cache(context, executable.clone()));
-        parts.extend(refresh_owned::remote(context, executable.clone()));
+    }
+    if remote_install::CLIENTS.contains(&client) {
+        parts.extend(refresh_owned::remote(client, context, executable.clone()));
     }
     // Elsewhere the recorder's own hook says it, refreshed with the hooks.
     if chat_notices::wakes(client) && chat_notices::takes(client, "user") {
@@ -61,7 +63,7 @@ fn touched(client: &str, parts: &[Part], context: &Context) -> BTreeSet<PathBuf>
             Some(Change::Skills) => paths.extend(codex_skills::owned(context)),
             Some(Change::Cache(_)) => paths.extend(cache_install::owned(context, "user")),
             Some(Change::Chat(_)) => paths.extend(chat_notices::owned(client, context)),
-            Some(Change::Remote(_)) => paths.extend(remote_install::owned(context)),
+            Some(Change::Remote(_)) => paths.extend(remote_install::owned(client, context)),
             _ => {}
         }
     }

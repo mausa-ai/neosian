@@ -3,6 +3,7 @@
 //! person turned off is noted beside the client's own settings.
 
 use super::{
+    adapter::Adapter,
     context::{Context, shell_join},
     files::{self, FIX, Failure},
     hooks,
@@ -17,7 +18,6 @@ const SOURCES: &str = "startup|resume|clear|fork";
 /// Codex ends a hook after ten minutes by default, and this one with its session.
 const SECONDS: u64 = 30 * 24 * 3600;
 const CHOICE: &str = "neosian-chat.json";
-const EXECUTABLE: &str = "__NEOSIAN__";
 
 const LISTENER: (&str, &str) = (
     "listener.js",
@@ -76,16 +76,15 @@ pub(super) fn off(client: &str, context: &Context) -> bool {
     files::read(&choice(client, context)).is_some_and(|found| found["notices"] == "off")
 }
 
-/// The files of an adapter that starts `executable`.
-fn parts(client: &str, executable: &str) -> Vec<(&'static str, String)> {
-    let files: &[_] = match client {
-        "opencode" => &OPENCODE,
-        "pi" => &PI,
-        _ => &[],
+/// The plugin of OpenCode or the extension of Pi.
+fn adapter(client: &str, context: &Context) -> Option<Adapter> {
+    let files = match client {
+        "opencode" => OPENCODE.to_vec(),
+        "pi" => PI.to_vec(),
+        _ => return None,
     };
-    let quoted = json!(executable).to_string();
-    let made = |&(name, text): &(&'static str, &str)| (name, text.replace(EXECUTABLE, &quoted));
-    files.iter().map(made).collect()
+    let place = place(client, context);
+    Some(Adapter { place, files })
 }
 
 /// Codex's hook command, and the executable in one that was written before.
@@ -170,8 +169,8 @@ fn put(client: &str, context: &Context, write: bool) -> Result<Value, Failure> {
     if let Some(document) = document {
         files::write(&place, &document, false)?;
     }
-    for (name, text) in parts(client, &context.executable) {
-        files::write_text(&place.join(name), &text)?;
+    if let Some(adapter) = adapter(client, context) {
+        adapter.write(&context.executable)?;
     }
     report["written"] = json!(true);
     report["applied"] = json!(true);
@@ -192,12 +191,8 @@ pub fn disable(client: &str, context: &Context, write: bool) -> Value {
             if let Some(document) = document {
                 files::write(&place, &document, false)?;
             }
-            for (name, _) in parts(client, "") {
-                let _ = fs::remove_file(place.join(name));
-            }
-            if client != "codex" {
-                // Only an empty directory can be removed; anything else stays.
-                let _ = fs::remove_dir(&place);
+            if let Some(adapter) = adapter(client, context) {
+                adapter.remove();
             }
         }
         Ok(
@@ -213,42 +208,30 @@ pub fn enable(client: &str, context: &Context) {
 }
 
 pub fn owned(client: &str, context: &Context) -> Vec<PathBuf> {
-    let place = place(client, context);
-    match client {
-        "codex" => vec![place],
-        _ => parts(client, "")
-            .iter()
-            .map(|(name, _)| place.join(name))
-            .collect(),
+    match adapter(client, context) {
+        Some(adapter) => adapter.owned(),
+        None => vec![place(client, context)],
     }
 }
 
 /// The executable the installed notices start, when they are installed.
 fn executable(client: &str, context: &Context) -> Option<String> {
-    let place = place(client, context);
-    if client == "codex" {
-        let document = files::read(&place)?;
-        let groups = document["hooks"][EVENT].as_array()?.iter();
-        return groups.flat_map(hooks::commands).find_map(runs);
+    if let Some(adapter) = adapter(client, context) {
+        return adapter.executable();
     }
-    let (name, _) = parts(client, "").pop()?;
-    let text = fs::read_to_string(place.join(name)).ok()?;
-    let line = text
-        .lines()
-        .find_map(|l| l.strip_prefix("const NEOSIAN = "))?;
-    serde_json::from_str(line.trim_end_matches(';')).ok()
+    let document = files::read(&place(client, context))?;
+    let groups = document["hooks"][EVENT].as_array()?.iter();
+    groups.flat_map(hooks::commands).find_map(runs)
 }
 
 pub fn status(client: &str, context: &Context) -> Value {
     let place = place(client, context);
     let executable = executable(client, context);
     let current = executable.as_ref().is_some_and(|executable| {
-        if client == "codex" {
-            return files::read(&place).is_some_and(|found| listens(&found, executable));
+        if let Some(adapter) = adapter(client, context) {
+            return adapter.is_current(executable);
         }
-        parts(client, executable).iter().all(|(name, text)| {
-            fs::read_to_string(place.join(name)).is_ok_and(|found| found == *text)
-        })
+        files::read(&place).is_some_and(|found| listens(&found, executable))
     });
     let off = off(client, context);
     json!({"directory":place,"installed":executable.is_some(),"current":current,

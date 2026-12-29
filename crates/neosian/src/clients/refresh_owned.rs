@@ -116,9 +116,9 @@ pub fn chat(client: &str, context: &Context, executable: Option<String>) -> Opti
     )
 }
 
-/// What lets the person direct Claude Code from their host's page, while it is on.
-pub fn remote(context: &Context, executable: Option<String>) -> Option<Part> {
-    let status = remote_install::status(context);
+/// What lets the person direct `client` from their host's page, while it is on.
+pub fn remote(client: &str, context: &Context, executable: Option<String>) -> Option<Part> {
+    let status = remote_install::status(client, context);
     if status["installed"] != true {
         return None;
     }
@@ -132,12 +132,12 @@ pub fn remote(context: &Context, executable: Option<String>) -> Option<Part> {
     if status["current"] == true && status["executable"] == executable {
         return Some(part);
     }
-    if runner::which("claude", &context.env).is_none() {
+    if client == "claude-code" && runner::which("claude", &context.env).is_none() {
         return Some(part.left_alone(format!("{NO_CLI}, {RETRY}")));
     }
     Some(
         part.update(Change::Remote(executable), None)
-            .guarded(&remote_install::owned(context)),
+            .guarded(&remote_install::owned(client, context)),
     )
 }
 

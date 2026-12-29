@@ -1,5 +1,6 @@
 //! Client registration and discovery (`shared/client_config.py`, §22.6).
 
+mod adapter;
 pub mod agent;
 mod agent_state;
 mod agy;
