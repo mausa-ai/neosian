@@ -2,10 +2,12 @@
 //! `neosian chat wait --notices` prints for a client whose background command
 //! starts a turn: only what a contact may start one with, one line each.
 
+use std::path::Path;
+
 use serde_json::Value;
 
-use super::turn;
-use super::words::{fill, say};
+use super::words::{fill, passage, say};
+use super::{checking, turn};
 use crate::clients::chat_notices;
 
 /// What an agent in `client` should know about hearing of messages, for the
@@ -28,7 +30,7 @@ pub fn instruction(client: Option<&str>) -> Option<String> {
 /// After an agent wrote to someone: how it can wait for the answer without
 /// looking again and again. None where neosian tells the session by itself,
 /// or for a client it knows nothing about.
-pub fn next(client: Option<&str>, session: Option<&str>) -> Option<String> {
+pub fn next(home: &Path, client: Option<&str>, session: Option<&str>) -> Option<String> {
     let client = client.filter(|name| turn::CLIENTS.contains(name))?;
     let key = match client {
         "muse-code" => "wait_monitor",
@@ -36,9 +38,10 @@ pub fn next(client: Option<&str>, session: Option<&str>) -> Option<String> {
         _ => "wait_background",
     };
     let executable = crate::program::path().ok()?.display().to_string();
+    let session = session.filter(|name| super::session::is_name(name));
     let mut argv = vec![executable, "chat".into(), "wait".into(), "--notices".into()];
     argv.extend(["--agent".into(), client.into()]);
-    if let Some(session) = session.filter(|name| super::session::is_name(name)) {
+    if let Some(session) = session {
         argv.extend(["--session".into(), session.into()]);
     }
     match client {
@@ -47,6 +50,20 @@ pub fn next(client: Option<&str>, session: Option<&str>) -> Option<String> {
         _ => argv.push("--once".into()),
     }
     let command = crate::clients::context::shell_join(&argv);
+    let checks = client == checking::CLIENT && !chat_notices::quiet(client);
+    if let Some(session) = session.filter(|_| checks) {
+        let prompt = checking::prompt();
+        let words = [
+            ("command", &*command),
+            ("prompt", &prompt),
+            ("every", checking::EVERY),
+        ];
+        let set = checking::has(home, session);
+        return Some(passage(
+            if set { "check_set" } else { "check_offer" },
+            &words,
+        ));
+    }
     Some(fill(key, &[("command", &command)]))
 }
 
@@ -83,23 +100,29 @@ pub fn line(event: &Value, session: &str, once: bool) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{habits, line, next};
+    use super::{habits, line};
     use serde_json::json;
 
     #[test]
     fn a_client_is_told_to_wait_as_it_can() {
+        let scratch = crate::testing::Scratch::new("chat-hearing");
+        let next = |client, session| super::next(scratch.path(), client, Some(session));
         assert!(habits(true).contains("end your turn") && habits(false).contains("use list"));
         for client in [None, Some("claude-code"), Some("stdio")] {
-            assert!(next(client, Some("s")).is_none());
+            assert!(next(client, "s").is_none());
         }
-        let said = |client| next(Some(client), Some("w-1")).unwrap();
+        let said = |client| next(Some(client), "w-1").unwrap();
         let command = "chat wait --notices --agent";
         assert!(said("muse-code").contains(&format!("{command} muse-code --session w-1")));
         assert!(!said("muse-code").contains("--once"));
         assert!(said("agy").contains(&format!("{command} agy --session w-1 --once")));
         assert!(said("vibe").contains("--session w-1 --once --timeout 240"));
-        let nameless = next(Some("cursor"), Some("a b; rm")).unwrap();
+        assert!(said("vibe").contains(&super::checking::prompt()));
+        let nameless = next(Some("cursor"), "a b; rm").unwrap();
         assert!(!nameless.contains("--session") && !nameless.contains("rm"));
+        // Without its session nobody could say whether it was scheduled.
+        let nameless = next(Some("vibe"), "a b; rm").unwrap();
+        assert!(!nameless.contains("cron") && nameless.contains("--timeout 240"));
     }
 
     #[test]

@@ -262,8 +262,8 @@ limits.
 When the host you are signed in to offers chats, setup also installs what tells
 an open session of Claude Code, Codex, OpenCode or Pi that a message arrived
 (`neosian docs chat`). Cursor, Muse Code, Mistral Vibe and Antigravity CLI hear of
-it at their own turns, from the recording hook; `neosian record --tools chat` is
-that hook where nothing is recorded. `setup --chat off --write` turns it off and later setups
+it at their own turns, and Vibe at a check its agent schedules, from the recording
+hook; `neosian record --tools chat` is that hook where nothing is recorded. `setup --chat off --write` turns it off and later setups
 leave it off; `--chat on` turns it on again.
 
 Version 2 retires provider configuration, chat/TUI, playground, evaluation,

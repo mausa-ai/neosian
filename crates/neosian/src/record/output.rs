@@ -105,6 +105,14 @@ fn cut_bytes(text: &str, limit: usize) -> &str {
     &text[..end]
 }
 
+/// Vibe's answer that ends a turn before the model is asked. Its terminal then
+/// shows neither the prompt nor this hook; elsewhere it shows the reason.
+pub fn end_turn(reason: &str, out: &mut impl Write) -> io::Result<()> {
+    let answer = json!({"decision": "deny", "reason": reason,
+        "hook_specific_output": {"hide_message": true}});
+    writeln!(out, "{}", dumps_spaced(&answer, true, false))
+}
+
 /// A successful call's stdout, by the client's contract.
 pub fn respond(
     envelope: &Envelope,

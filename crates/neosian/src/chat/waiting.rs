@@ -65,6 +65,7 @@ pub fn wait(home: &Path, args: &Waiting, out: &mut impl Write) -> io::Result<u8>
             model: None,
         }),
         closed: false,
+        brief: false,
         timeout: args.timeout.map(Duration::from_secs),
         hand: None,
     }
@@ -87,6 +88,7 @@ pub fn resume(home: &Path, out: &mut impl Write) -> io::Result<u8> {
         used: None,
         known: None,
         closed: true,
+        brief: false,
         timeout: None,
         hand: None,
     }

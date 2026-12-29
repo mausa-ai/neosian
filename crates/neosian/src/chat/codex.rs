@@ -238,6 +238,7 @@ pub fn listen(home: &Path) -> io::Result<u8> {
             model: None,
         }),
         closed: false,
+        brief: false,
         timeout: None,
         hand: Some(&hand),
     }

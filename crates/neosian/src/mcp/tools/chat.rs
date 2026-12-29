@@ -143,7 +143,7 @@ fn call(server: &Server, arguments: &Map<String, Value>) -> Outcome {
     let agent = config.agent.as_deref();
     match request.act(&config.home, agent) {
         Ok(answer) if matches!(request.command.as_str(), "send" | "start" | "ask") => {
-            let next = hearing::next(agent, request.session.as_deref());
+            let next = hearing::next(&config.home, agent, request.session.as_deref());
             Outcome::ok(
                 [Some(answer.text), next]
                     .into_iter()

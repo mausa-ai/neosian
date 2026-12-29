@@ -15,8 +15,10 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use super::event::record_payload;
+use super::output::end_turn;
 use super::payload::parse_payload;
 use super::settings::{Settings, cursor_project, environment, layout_of, resolve_mounts};
+use crate::chat::checking::Check;
 use crate::cli::usage;
 use crate::conversation::failed;
 use crate::conversation::sessions::sessions_mount;
@@ -236,6 +238,15 @@ pub fn run(args: &Record, out: &mut impl Write, err: &mut impl Write) -> io::Res
         fingerprint: None,
         guard: None,
     };
+    let named = payload["session_id"].as_str().unwrap_or_default();
+    // A check that found nothing is no turn: nothing of it is recorded.
+    let came = match crate::chat::checking::check(&payload, &settings.agent, named) {
+        Some(Check::Nothing) => {
+            return end_turn(&crate::chat::words::say("check_nothing"), out).map(|()| 0);
+        }
+        Some(Check::Told(told)) => Some(told),
+        None => None,
+    };
     let native_context = crate::native_memory::hooks::run(
         &settings.store,
         &settings.mounts,
@@ -258,6 +269,7 @@ pub fn run(args: &Record, out: &mut impl Write, err: &mut impl Write) -> io::Res
                 });
             }
             crate::chat::unread::join(&mut envelope.context, unread);
+            envelope.tell(came);
             envelope.tell(crate::chat::turn::told(&payload, &settings.agent, id));
             super::landing::startup::answer(startup, &mut envelope, &settings.agent, json, out)
                 .map(|()| 0)

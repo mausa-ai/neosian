@@ -10,6 +10,7 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::checking::{self, Checks};
 use super::host::Result;
 use super::machine;
 use super::service::{Chat, Chats, Message, within};
@@ -49,11 +50,13 @@ struct Seen {
 
 /// What is kept for one session, by the name its context banner gives it.
 #[derive(Default, Deserialize, Serialize)]
-struct Kept {
+pub(super) struct Kept {
     /// Before this time only a prompt looks, or nothing after a failure.
     next: u64,
     failed: bool,
     chats: BTreeMap<String, Seen>,
+    #[serde(default)]
+    pub(super) checks: Checks,
 }
 
 #[derive(Deserialize)]
@@ -76,7 +79,7 @@ impl Row {
     }
 }
 
-fn now() -> u64 {
+pub(super) fn now() -> u64 {
     let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
     since.map_or(0, |since| since.as_secs())
 }
@@ -87,12 +90,12 @@ fn file(home: &Path, session: &str) -> PathBuf {
 }
 
 impl Kept {
-    fn of(home: &Path, session: &str) -> Self {
+    pub(super) fn of(home: &Path, session: &str) -> Self {
         let text = std::fs::read_to_string(file(home, session)).unwrap_or_default();
         serde_json::from_str(&text).unwrap_or_default()
     }
 
-    fn save(&self, home: &Path, session: &str) -> bool {
+    pub(super) fn save(&self, home: &Path, session: &str) -> bool {
         let text = serde_json::to_string(self).expect("plain data");
         super::closed::keep(&file(home, session), &text)
     }
@@ -292,6 +295,13 @@ pub fn told(payload: &Payload, agent: &str, session: &str) -> Option<Told> {
         return None;
     }
     let (mut kept, now) = (Kept::of(&home, session), now());
+    if checking::scheduled(payload, agent) {
+        kept.checks.set = true;
+        kept.save(&home, session);
+    }
+    if prompt && !checking::is_check(payload, agent) {
+        kept.checks.seen(now);
+    }
     if now < kept.next && (!prompt || kept.failed) || crate::clients::chat_notices::quiet(agent) {
         return None;
     }

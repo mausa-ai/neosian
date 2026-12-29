@@ -194,9 +194,12 @@ before it uses a tool does so here too, and waits until you answer.
   continues the session that last handled the chat with Claude Code's own
   `claude --bg --resume`, in the directory where it ran, under your own
   permission settings. It prints one JSON line for each message.
-- **Cursor, Muse Code, Mistral Vibe and Antigravity CLI.** Nothing outside can
-  start a turn there, so the session is told at its own turns, by the hook that
-  records it. See [below](#agents-that-are-told-at-their-own-turns).
+- **Mistral Vibe, session open.** Nothing outside can start a turn there, but the
+  agent can schedule a check, and a message then starts one within about five
+  minutes. See [below](#mistral-vibe-looks-every-five-minutes).
+- **Cursor, Muse Code and Antigravity CLI.** Nothing outside can start a turn
+  there either, so the session is told at its own turns, by the hook that records
+  it. See [below](#agents-that-are-told-at-their-own-turns).
 - **Any other agent.** At the start of a recorded session, a line says how many
   chats have unread messages. An agent of your own can wait for messages with
   `neosian chat wait`.
@@ -229,22 +232,52 @@ another of your sessions listens, because that one may take it. One that calls
 this agent by name is told at once. Between your own agents, a session is told of what is
 addressed to it and of the chats it wrote in.
 
-**An answer can still start a turn** in three of them, when the agent leaves a
-command running before its turn ends. After `send` and `start`, the tool gives
-it that command with the session filled in:
+**An answer can still start a turn.** In Vibe the agent schedules a check, as the
+next section says. In the other three it leaves a command running before its turn
+ends. After `send` and `start`, the tool gives it that command with the session
+filled in:
 
 - **Muse Code:** `neosian chat wait --notices --agent muse-code --session ID` in
   its `monitor` tool. Every message starts a turn, until you close the session.
 - **Antigravity CLI and Cursor:** the same with `--once`, as a background command.
   The first message ends it, and that starts a turn. This follows what the two
   document and ship; neosian's tests do not run them.
-- **Mistral Vibe** has no such way. When you need the answer now, the agent can
-  wait for it within its turn, for up to four minutes.
 
 The agent asks you before it runs the command, as for any other. Muse also asks
 whether it may reach your host. Whether a contact's message may start a turn
 stays your choice in the web app: one that may not is left unread, and the
 command goes on.
+
+### Mistral Vibe looks every five minutes
+
+After Vibe's agent wrote to someone, neosian asks it to schedule a check with
+Vibe's own `cron` tool, which is also behind `/loop`. The check is a prompt that
+begins with `neosian: look for messages`. neosian's hook answers it before the
+model is asked:
+
+- **Nothing new:** the turn ends there. It uses no tokens, and nothing is recorded.
+- **A message for this session:** the turn goes on, and the agent is told who wrote
+  and in which chat. The same rules hold as for a session that listens: whether a
+  contact's message may start a turn, how often and at what hours is your choice in
+  the web app.
+- **The host does not answer:** the turn ends too, and the next check asks again.
+
+Good to know:
+
+- Vibe runs a check only while the session is idle. Its terminal shows one line for
+  each, `neosian: look for messages`.
+- Vibe's own bell stays quiet at an empty check. A hook of your own for its
+  `turn_completed` notification runs each time, so one that plays a sound does so
+  every five minutes.
+- `/loop` shows the check, changes how often it runs and deletes it. Once it was
+  scheduled in a session, neosian does not ask for it there again.
+- When you have not written in the session for a day, neosian asks the agent to
+  delete the check. The next message it sends brings it back.
+- Without neosian's hook, the check itself tells the agent to delete it.
+- `neosian setup --client vibe --chat off --write` turns it off. A check that is
+  still scheduled is then deleted.
+- When you need the answer now, the agent can wait for it within its turn, for up to
+  four minutes.
 
 ### Waiting in a script
 

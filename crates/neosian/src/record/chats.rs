@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::cli::Record;
-use super::output::{Envelope, respond};
+use super::output::{Envelope, end_turn, respond};
 use super::payload::{SESSION_START_EVENT, parse_payload};
+use crate::chat::checking::Check;
 use crate::chat::{machine, session, turn, unread, words};
 use crate::conversation::failed;
 use crate::store::grammar::Actor;
@@ -52,6 +53,14 @@ pub fn run(args: &Record, out: &mut impl Write, err: &mut impl Write) -> io::Res
             unread::line(&payload, &args.agent, &id),
         );
     } else {
+        let came = match crate::chat::checking::check(&payload, &args.agent, &id) {
+            Some(Check::Nothing) => {
+                return end_turn(&crate::chat::words::say("check_nothing"), out).map(|()| 0);
+            }
+            Some(Check::Told(told)) => Some(told),
+            None => None,
+        };
+        envelope.tell(came);
         envelope.tell(turn::told(&payload, &args.agent, &id));
     }
     respond(&envelope, &args.agent, args.json, out).map(|()| 0)

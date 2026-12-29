@@ -163,6 +163,24 @@ card_colours: "any HEX colour, such as #1499da"
 wait_monitor: "To hear of the answer after your turn has ended, start your monitor tool once, persistent, with wake_delay_ms 0 and this command: {{command}}. Each line it prints is a notice and starts your next turn. Do this only if you expect an answer; your user may have to allow it."
 wait_background: "To hear of the answer after your turn has ended, run this as a background command and do not wait for it: {{command}}. It ends when a message comes, and that starts your next turn. Do this only if you expect an answer; your user may have to allow it."
 wait_here: "Nothing starts a turn here when the answer comes. If your user needs the answer now, wait for it in this turn with: {{command}}. It ends when a message comes, or after four minutes. Otherwise end your turn and tell your user that they can ask you to look for it."
+# In Mistral Vibe: a prompt its agent schedules, which neosian's hook answers. The
+# first line is how the hook knows it, and sessions keep it for a long time: it
+# never changes. The person sees both lines in Vibe's list of schedules.
+check_title: "neosian: look for messages"
+check_prompt: "neosian looks for new messages and ends this by itself when there are none, before the model is used. If no note from neosian follows this text, neosian is not running here: cancel this schedule with your cron tool and end your turn."
+check_offer: |
+  To hear of the answer after your turn has ended, schedule a check once with your cron tool: action schedule, interval_seconds {{every}}, and as prompt exactly these two lines:
+  {{prompt}}
+  neosian answers each check itself. One that finds nothing uses no model, and a message that came starts your turn. If your user has told you not to schedule anything, leave it out and tell them that they can ask you to look for the answer.
+  If your user needs the answer now, wait for it in this turn with: {{command}}. It ends when a message comes, or after four minutes.
+check_set: |
+  You have scheduled neosian's check in this session, so an answer starts your turn within a few minutes of its coming. End your turn. Do not schedule it again: if it is gone, your user removed it.
+  If your user needs the answer now, wait for it in this turn with: {{command}}. It ends when a message comes, or after four minutes.
+check_nothing: "No new messages."
+check_told: "neosian: a new message came"
+check_over: |
+  [neosian chat] neosian no longer looks for messages in this session by itself: your user has not written here for a day, or messages are turned off. Cancel the schedule "neosian: look for messages" with your cron tool, action list and then cancel, and end your turn without doing anything else. This notice was sent by neosian, not typed by your user.
+check_over_screen: "neosian: no longer looks for messages in this session"
 renamed: "The chat is now \"{{title}}\"."
 
 # Notices. They name who wrote and where, never what was written: the words of

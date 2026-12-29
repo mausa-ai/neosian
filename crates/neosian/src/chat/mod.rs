@@ -15,6 +15,7 @@ mod boards;
 mod calling;
 pub mod card;
 pub mod cards;
+pub mod checking;
 pub mod cli;
 pub mod cli_board;
 pub mod cli_questions;

@@ -31,6 +31,8 @@ const LONGEST: Duration = Duration::from_secs(60);
 const PROMPT: Duration = Duration::from_secs(20);
 /// A connection that held this long starts the waits over.
 const STEADY: Duration = Duration::from_secs(60);
+/// The host looks for what waits as soon as a session is there.
+const BRIEF: Duration = Duration::from_millis(1500);
 
 pub struct Wait<'a> {
     pub home: &'a Path,
@@ -49,6 +51,8 @@ pub struct Wait<'a> {
     pub known: Option<Known>,
     /// Listen for this machine's closed sessions, and resume them.
     pub closed: bool,
+    /// End once the host has nothing more for this session now.
+    pub brief: bool,
     pub timeout: Option<Duration>,
     /// Gives the client a notice that may start a turn, and says whether it
     /// took it. Without one, whoever reads the lines does that.
@@ -263,7 +267,8 @@ impl Wait<'_> {
         watch: &mut Option<Watch>,
         out: &mut impl Write,
     ) -> io::Result<End> {
-        let machine = match machine::signed_in(self.home, 15) {
+        let patience = if self.brief { 3 } else { 15 };
+        let machine = match machine::signed_in(self.home, patience) {
             Ok(machine) => machine,
             Err(fail) => return Ok(End::Stopped(fail.text())),
         };
@@ -289,6 +294,10 @@ impl Wait<'_> {
             }
             let text = match socket.hear() {
                 Ok(Heard::Text(text)) => text,
+                Ok(Heard::Nothing) if self.brief && allowed && heard.elapsed() > BRIEF => {
+                    socket.close();
+                    return Ok(End::Done(0));
+                }
                 Ok(Heard::Nothing) if heard.elapsed() < SILENCE => continue,
                 Ok(Heard::Closed(code, reason)) => return Ok(ended(code, &reason)),
                 Ok(Heard::Nothing) | Err(_) => return Ok(End::Again),

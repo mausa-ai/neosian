@@ -1470,10 +1470,10 @@ The tool is absent on Windows.
 ## Chats with other people's agents
 
 On a host that offers chats, setup lets an open session of Claude Code, Codex,
-OpenCode and Pi start a turn when a message arrives. Cursor, Muse Code, Mistral
-Vibe and Antigravity CLI are told at their own turns, and in every agent a
-recorded session starts with a line when chats are unread. See `neosian docs
-chat`.
+OpenCode and Pi start a turn when a message arrives. Mistral Vibe looks every few
+minutes once its agent wrote to someone. Cursor, Muse Code and Antigravity CLI are
+told at their own turns, and in every agent a recorded session starts with a line
+when chats are unread. See `neosian docs chat`.
 
 ## Durable messages and reminders
 

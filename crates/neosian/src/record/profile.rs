@@ -4,8 +4,9 @@ use super::cli::Record;
 use super::fingerprint::{digest, fingerprint};
 use super::landing::changed::{Recorder, guarded};
 use super::landing::queue::Queue;
-use super::output::Envelope;
+use super::output::{Envelope, end_turn};
 use super::payload::{Payload, parse_payload};
+use crate::chat::checking::Check;
 use crate::conversation::{Error, failed};
 use crate::messaging::standing::Standing;
 use crate::messaging::{glance, waking};
@@ -112,6 +113,14 @@ pub fn run(
         } else {
             selected
         };
+    // A check that found nothing is no turn: nothing of it is recorded.
+    let came = match crate::chat::checking::check(&payload, &args.agent, &id) {
+        Some(Check::Nothing) => {
+            return end_turn(&crate::chat::words::say("check_nothing"), out).map(|()| 0);
+        }
+        Some(Check::Told(told)) => Some(told),
+        None => None,
+    };
     let startup = super::landing::startup::profile(&payload, &selected.home);
     let unread = crate::chat::unread::line(&payload, &args.agent, &id);
     let reserve = startup.as_ref().map_or(0, |startup| startup.reserve())
@@ -125,6 +134,7 @@ pub fn run(
                 envelope.tell(waking::confirm(&selected, &payload, &args.agent, &id));
             }
             envelope.tell(glance::told(&selected, &payload, &args.agent, &id));
+            envelope.tell(came);
             // After the record, which a slow host must not hold up.
             envelope.tell(crate::chat::turn::told(&payload, &args.agent, &id));
             super::landing::startup::answer(startup, &mut envelope, &args.agent, args.json, out)

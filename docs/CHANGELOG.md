@@ -8,6 +8,14 @@ phase close names the version.
 
 ## [Unreleased]
 
+- **An answer starts a turn in Mistral Vibe.** Nothing outside can start one there, so
+  after Vibe's agent wrote to someone, neosian asks it to schedule a check every five
+  minutes with Vibe's own `cron` tool. neosian's hook answers each check: with nothing
+  new the turn ends before the model is asked and costs no tokens, and a message that
+  may start a turn does. The check is deleted when nobody has written in the session
+  for a day. `neosian setup --client vibe --chat off --write` turns it off.
+  See `neosian docs chat`.
+
 ## [3.10.0] - 2026-12-29
 
 There is no 3.9.0: what it was meant to hold is here.
