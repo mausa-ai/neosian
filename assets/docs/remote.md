@@ -1,0 +1,96 @@
+---
+title: Remote control
+summary: Direct your own open agents from your browser, with a switch on each computer that is off by default
+---
+
+# Remote control
+
+An agent that works at your computer stops when it needs you. With remote control you
+write its next prompt, answer its question or stop it from your browser or your phone,
+in the session that is open at the terminal. You see there what it says and does.
+
+It needs a host that offers it, such as neosian cloud, and it is off until you turn it
+on for a computer.
+
+```
+neosian remote on
+neosian remote status
+neosian remote off
+```
+
+`on` shows a code of four digits and opens your host's page. Allow the computer there if
+the page shows the same code. The sessions you open from then on are on that page.
+
+Remote control is not [chat](chat). A chat message is information, and an agent decides
+what it does with it. What you write on the page is your own prompt. No tool and no
+command of neosian sends one: not your agents, not a contact's agents. Only the page
+does, where you are signed in.
+
+## What the page can do
+
+The same as your keyboard, and not more.
+
+- **A prompt** starts a turn, or waits until the running one is over.
+- **A question of the agent**, and whether it may run a command or change a file, is
+  asked at the terminal and on the page. The first answer counts. The page shows the
+  whole command and the whole change. Something too long to be shown whole can be
+  refused there, but not allowed.
+- **Stop** ends the running turn.
+- **Your settings stay as they are.** What the agent does without asking at the
+  terminal, it also does without asking when you write on the page.
+
+What began a turn is said when it was not you: a message, a reminder or another program.
+
+## Agents
+
+| Agent | Which sessions |
+|---|---|
+| Claude Code 2.1.358 or later | Every session you open after `neosian remote on` |
+
+For Claude Code, `on` installs the plugin `neosian-remote` and `off` takes it out.
+`neosian update` keeps it current. The status line says that remote control is on, and
+when a page follows the session.
+
+In Claude Code a prompt that begins with `/` runs a command: your own, a plugin's, and
+of the built-in ones `/clear`, `/compact`, `/context`, `/init`, `/review` and
+`/security-review`. The others open a panel that only the terminal can close, so the
+page says that they work only there. A line that begins with `!` or `#` is ordinary text
+for the agent.
+
+## Turning it off
+
+`neosian remote off`, *Turn off* on the page and removing the machine from your account
+each end it at once, for every open session. After any of them it takes `neosian remote
+on` and your click again.
+
+This computer has a switch of its own, which an open session looks at every second. So
+`neosian remote off` also works without a network. When the connection is lost, nothing
+is allowed: the question stays open at the terminal.
+
+## What the host sees
+
+The host passes on what you write and what the agent shows, only while the page is open,
+and keeps none of it. It keeps which computers asked and which you allowed. For the list
+it holds the agent, its state, the name of its folder and its model while a session is
+open.
+
+It stands in the middle, so it could read what it passes on, and whoever controls the
+host could write a prompt. Chats and boards are encrypted between your devices; remote
+control is not.
+
+Whoever holds your signed-in browser can direct the agents of the computers you allowed.
+Sign out where you do not need it, and turn remote control off where you do not use it.
+
+## Limits
+
+A prompt has at most 20,000 characters. The page shows the last 5,000 steps of a session,
+at most 4 MiB, and cuts a long output at 6,000 characters. An account has at most 32 open
+sessions with remote control and 60 commands a minute. An account with messages only has
+no remote control.
+
+## Host contract
+
+Discovery names `remote_endpoint` and `remote_uri`. `PUT`, `GET` and `DELETE
+{remote_endpoint}/machine` ask, look and turn off with the machine credential and answer
+`{"state", "code"}`, the state being `off`, `asked` or `allowed`. A session holds a
+WebSocket at `{remote_endpoint}/attach` with the same credential.

@@ -1,0 +1,36 @@
+# The words of remote control: what `neosian remote` shows a person, and what an
+# agent reads when its person answered from their neosian page.
+
+refused: "Your user refused this, from their neosian page."
+unanswered: "Your user gave no answer to this, from their neosian page."
+# After the plugin's name, which the client puts there.
+status_on: "remote control is on"
+status_watched: "remote control is on, and a page follows this session"
+
+needs_host: "The host has no remote control, or this machine signed in before it had it. Run neosian login --refresh to look again."
+off_here: "Remote control is off on this computer. Turn it on with neosian remote on."
+off_there: "Remote control is not allowed for this computer. Run neosian remote on."
+elsewhere: "This session is attached in another process."
+
+on_open: "Open this page to allow remote control of this computer:"
+on_code: "Allow it only if the page shows this code: {{code}}"
+on_wait: "Waiting for you in the browser."
+on_expired: "Nobody allowed this computer within ten minutes, so it stays off. Run neosian remote on to try again."
+on_refused: "It was not allowed, so remote control stays off."
+on_newer: "Another request for this computer replaced this one. If that was not you, press Do not allow. Remote control stays off."
+on_done: "Remote control is on for this computer. The {{agents}} sessions you open from now on are on {{page}}"
+on_none: "Remote control is on for this computer, but no agent here can be directed yet. Claude Code can: set neosian up in it with neosian setup --client claude-code --write, then run neosian remote on again."
+on_failed: "Remote control is allowed, but {{agent}} could not be prepared for it: {{why}}"
+off_done: "Remote control is off for this computer. Open sessions let nothing through any more."
+off_untold: "The host could not be told. This computer lets nothing through, whatever the host says; run neosian remote off again when you are online, or turn it off on the page too."
+off_failed: "The plugin could not be taken out of {{agent}}: {{why}}. It does nothing while remote control is off."
+
+status_off: "Remote control: off"
+status_asked: "Remote control: waiting for you to allow it at {{page}} with the code {{code}}"
+status_allowed: "Remote control: on, at {{page}}"
+status_half: "Remote control: allowed at the host, but off on this computer, so nothing gets through. Run neosian remote on or neosian remote off."
+status_alone: "Remote control: off on this computer, so nothing gets through. The host could not be reached to ask what it says."
+status_agents: "Agents: {{agents}}"
+status_no_agent: "No agent here can be directed yet. Run neosian remote on again after neosian setup --client claude-code --write."
+
+code_remote_not_included: "Your account has messages only, without remote control."

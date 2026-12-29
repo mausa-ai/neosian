@@ -33,6 +33,7 @@ mod refresh_output;
 mod refresh_owned;
 mod refresh_parts;
 mod refresh_write;
+pub mod remote_install;
 pub mod rename;
 pub(crate) mod runner;
 mod selection;

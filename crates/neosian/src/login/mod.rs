@@ -175,11 +175,15 @@ fn failure(
 }
 
 /// Read the host's discovery document again, for a login older than what the
-/// host offers now. The host and the origin of every endpoint stay the same.
-pub(crate) fn rediscover(home: &std::path::Path) -> Result<()> {
+/// host offers now, unless it `offers` that already. The host and the origin of
+/// every endpoint stay the same.
+pub(crate) fn rediscover(
+    home: &std::path::Path,
+    offers: impl Fn(&host::Discovery) -> bool,
+) -> Result<()> {
     let _op = local::lock(home)?;
     let mut state = local::state(home)?.ok_or("no managed login in this home")?;
-    if state.discovery.chat_endpoint.is_some() {
+    if offers(&state.discovery) {
         return Ok(());
     }
     state.discovery = host::Discovery::get(&host::agent(15)?, &state.host)?;
@@ -239,6 +243,7 @@ fn disconnect(args: &Logout, err: &mut impl Write) -> Result<Value> {
     local::write(&home, local::STATE, &s)?;
     local::remove(&home, local::CREDENTIAL)?;
     crate::chat::machine::forget(&home)?;
+    crate::control::switch::turn_off(&home)?;
     if args.forget {
         apply::forget(&home, &s)?;
         writeln!(

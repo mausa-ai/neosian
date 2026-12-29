@@ -42,6 +42,7 @@ const GROUPS: [(&str, &[(&str, &str)]); 2] = [
             ("status", "see what is connected"),
             ("doctor", "find what is wrong or switched off"),
             ("update", "install the newest version"),
+            ("remote", "direct your open agents from your phone"),
             ("logout", "disconnect it"),
         ],
     ),

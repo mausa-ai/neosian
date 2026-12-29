@@ -9,6 +9,7 @@ use super::{
     refresh::documents,
     refresh_owned::with_executable,
     refresh_parts::{Change, Part},
+    remote_install,
 };
 use crate::store::fileio;
 use serde_json::Value;
@@ -63,6 +64,10 @@ fn write(
         Some(Change::Chat(executable)) => {
             let context = with_executable(context, executable);
             step(chat_notices::install(client, &context, "user", true))
+        }
+        Some(Change::Remote(executable)) => {
+            let context = with_executable(context, executable);
+            remote_install::install(&context).map_err(|why| Failure::new(why, AFTER_FAILURE))
         }
         None => Ok(()),
     }

@@ -105,6 +105,8 @@ enum Command {
     Questions(crate::chat::cli_questions::Questions),
     /// Answer a question in place of your agent.
     Answer(crate::chat::cli_questions::Answer),
+    /// Direct your own open agents from your neosian page.
+    Remote(crate::control::cli::Remote),
     /// What your agents plan, do and decided in a project.
     Board(crate::chat::cli_board::Board),
     /// Record an agent's session from hooks, or manage held/queued turns.
@@ -294,6 +296,7 @@ where
             crate::chat::cli_questions::questions(&args, &mut out, &mut err)
         }
         Command::Answer(args) => crate::chat::cli_questions::answer(&args, &mut out, &mut err),
+        Command::Remote(args) => crate::control::cli::run(&args, &mut out, &mut err),
         Command::Board(args) => crate::chat::cli_board::run(&args, &mut out, &mut err),
         Command::Record(args) => record::cli::run(&args, &mut out, &mut err),
         Command::Mcp(args) => mcp::cli::run(&args, &mut out, &mut err),

@@ -56,8 +56,13 @@ fn trust() -> io::Result<rustls::ClientConfig> {
 impl Socket {
     /// Listen on `endpoint`, the host's HTTPS chat address.
     pub fn open(endpoint: &str, token: &str) -> Result<Self, Refusal> {
+        Self::connect(&format!("{endpoint}/listen"), token, FRAME)
+    }
+
+    /// Connect to `address`, an HTTPS one, for frames of at most `frame` bytes.
+    pub fn connect(address: &str, token: &str, frame: usize) -> Result<Self, Refusal> {
         let gone = |_: io::Error| Refusal::Unreachable;
-        let url = format!("{endpoint}/listen").replacen("https://", "wss://", 1);
+        let url = address.replacen("https://", "wss://", 1);
         let uri: ureq::http::Uri = url.parse().map_err(|_| Refusal::Unreachable)?;
         let host = uri.host().unwrap_or_default().trim_matches(['[', ']']);
         let name = ServerName::try_from(host.to_owned()).map_err(|_| Refusal::Unreachable)?;
@@ -68,8 +73,8 @@ impl Socket {
         let request =
             ClientRequestBuilder::new(uri).with_header("Authorization", format!("Bearer {token}"));
         let config = WebSocketConfig::default()
-            .max_message_size(Some(FRAME))
-            .max_frame_size(Some(FRAME));
+            .max_message_size(Some(frame))
+            .max_frame_size(Some(frame));
         let stream = rustls::StreamOwned::new(session, stream);
         match client_with_config(request, stream, Some(config)) {
             Ok((socket, _)) => {
@@ -82,6 +87,11 @@ impl Socket {
             }
             Err(_) => Err(Refusal::Unreachable),
         }
+    }
+
+    /// Wait at most this long in one look at the connection.
+    pub fn look(&self, longest: Duration) {
+        let _ = self.0.get_ref().sock.set_read_timeout(Some(longest));
     }
 
     pub fn say(&mut self, frame: &serde_json::Value) -> Result<(), Refusal> {

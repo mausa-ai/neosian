@@ -8,6 +8,7 @@ skills
 messaging
 chat
 board
+remote
 changes
 exchange
 stores

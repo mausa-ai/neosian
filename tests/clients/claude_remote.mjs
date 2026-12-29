@@ -1,0 +1,364 @@
+// Execute the shipped remote control plugin with a deterministic public-host
+// double, without a Claude installation, a neosian binary or a network.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+const moduleUrl = new URL('../../assets/clients/claude-remote/hooks/register.js', import.meta.url);
+let serial = 0;
+const settle = async () => { for (let turn = 0; turn < 60; turn += 1) await Promise.resolve(); };
+const line = value => JSON.stringify(value) + '\n';
+
+async function harness(extra = {}) {
+  const handlers = [];
+  const children = [];
+  const prompts = [];
+  const statuses = [];
+  const timers = [];
+  const aborted = [];
+  const commands = [];
+  const $ = {
+    plugin: { root: '/plugin' },
+    clock: { after: (ms, fn) => { timers.push({ ms, fn }); return { cancel: () => {} }; } },
+    session: { id: async () => 'native-1' },
+    turn: { abort: async ({ turnId }) => { aborted.push(turnId); } },
+    command: {
+      list: async () => [{ name: 'compact', source: 'builtin' }, { name: 'model', source: 'builtin' },
+        { name: 'context', source: 'builtin' }, { name: 'greet', source: 'user' }],
+      run: async args => { commands.push(args); return extra.command?.(args) ?? {}; },
+    },
+    fs: { read: async () => extra.bridge ?? '{"neosian":"/bin/neosian"}' },
+    ui: { status: text => { statuses.push(text); } },
+    prompt: { submit: args => { prompts.push(args); return extra.submit?.(args) ?? new Promise(() => {}); } },
+    process: extra.old ? {} : {
+      open: async ({ argv }) => {
+        const one = { argv, sent: [], closed: false, pieces: [], wake: null };
+        children.push(one);
+        return { token: one, pid: 1 };
+      },
+      read: ({ token }) => new Promise((resolve, reject) => {
+        const next = () => {
+          if (token.closed) return reject(new Error('closed'));
+          if (!token.pieces.length) { token.wake = next; return undefined; }
+          token.wake = null;
+          return resolve(token.pieces.shift());
+        };
+        next();
+      }),
+      send: async ({ token, text }) => {
+        if (token.closed) throw new Error('closed');
+        token.sent.push(JSON.parse(text));
+      },
+      close: async ({ token }) => { token.closed = true; token.wake?.(); },
+    },
+  };
+  const { register } = await import(moduleUrl.href + '?case=' + (serial += 1));
+  register((event, handler) => { handlers.push({ event, handler }); });
+  const raise = (event, e = {}, core = async seen => seen) => {
+    const hooks = handlers.filter(one => one.event === event);
+    assert.equal(hooks.length, 1, event);
+    return hooks[0].handler($, e, core);
+  };
+  const run = async (...args) => { const result = await raise(...args); await settle(); return result; };
+  const say = async (value, child = children.at(-1)) => {
+    child.pieces.push({ stream: 'stdout', text: line(value) });
+    child.wake?.();
+    await settle();
+  };
+  const exit = async (child = children.at(-1)) => {
+    child.pieces.push({ exit: { code: 1, signal: null } });
+    child.wake?.();
+    await settle();
+  };
+  const sent = () => children.at(-1).sent.splice(0);
+  return { raise, run, say, exit, sent, children, prompts, statuses, timers, aborted, commands };
+}
+
+async function started(extra) {
+  const host = await harness(extra);
+  await host.run('session.start', { isInteractive: true, cwd: '/work/shop', surface: 'terminal' });
+  await host.say({ event: 'ready', status: 'on' });
+  return host;
+}
+
+/** Claude Code asks, and waits as its dialog does. Without an answer it stays open. */
+async function asked(host, tool, input, own) {
+  const box = {};
+  void host.raise('classic.PermissionRequest', { tool_name: tool, tool_input: input }, async () => own)
+    .then(result => { box.result = result; });
+  await settle();
+  return box;
+}
+
+test('only an interactive session is attached', async () => {
+  const host = await started();
+  assert.deepEqual(host.children[0].argv, ['/bin/neosian', 'remote', 'attach', '--agent',
+    'claude-code', '--session', 'native-1', '--folder', '/work/shop']);
+  assert.deepEqual(host.statuses, ['on']);
+  const headless = await harness();
+  await headless.run('session.start', { isInteractive: false, cwd: '/x', surface: null });
+  assert.equal(headless.children.length, 0);
+  for (const extra of [{ old: true }, { bridge: '{"neosian":""}' }, { bridge: 'no' }]) {
+    const quiet = await harness(extra);
+    await quiet.run('session.start', { isInteractive: true, cwd: '/x', surface: 'terminal' });
+    assert.equal(quiet.children.length + quiet.timers.length, 0);
+  }
+});
+
+test('the person’s prompt enters as theirs, and is told once', async () => {
+  const host = await started();
+  await host.say({ do: 'prompt', id: 'a', text: 'Fix it' });
+  assert.deepEqual(host.prompts, [{ text: 'Fix it', asUser: true }]);
+  // Claude Code hands every hook the prompt again, with this plugin's name on it.
+  const origin = { kind: 'plugin', name: 'neosian-remote', asUser: true };
+  await host.run('prompt.submit', { text: 'Fix it', origin });
+  await host.run('turn.start', { turnId: 't1', text: 'Fix it' });
+  assert.deepEqual(host.sent(), [
+    { kind: 'said', id: 'a', text: 'Fix it', from: 'remote', later: false },
+    { kind: 'start', begun: 'a' },
+  ]);
+  await host.say({ do: 'prompt', id: 'b', text: 'And that' });
+  await host.run('turn.complete', { turnId: 't1', reason: 'answer', isAborted: false });
+  await host.run('turn.start', { turnId: 't2', text: 'And that' });
+  assert.deepEqual(host.sent(), [
+    { kind: 'said', id: 'b', text: 'And that', from: 'remote', later: true },
+    { kind: 'end', stopped: false },
+    { kind: 'start', begun: 'b' },
+  ]);
+});
+
+test('prompts sent together stand in their order, the later ones as waiting', async () => {
+  const host = await started();
+  await host.say({ do: 'prompt', id: 'a', text: 'One' });
+  await host.say({ do: 'prompt', id: 'b', text: '/greet dear Ada' });
+  await host.say({ do: 'prompt', id: 'c', text: 'Two' });
+  assert.deepEqual(host.sent().map(one => [one.id, one.later]), [['a', false], ['b', true], ['c', true]]);
+  await host.run('turn.start', { turnId: 't1', text: 'One' });
+  await host.run('turn.complete', { turnId: 't1', reason: 'answer', isAborted: false });
+  // Claude Code names the command in the turn that it begins.
+  await host.run('turn.start', { turnId: 't2',
+    text: '<command-message>greet</command-message>\n<command-name>/greet</command-name>\n<command-args>dear Ada</command-args>' });
+  await host.run('turn.complete', { turnId: 't2', reason: 'answer', isAborted: false });
+  await host.run('turn.start', { turnId: 't3', text: 'Two' });
+  assert.deepEqual(host.sent().filter(one => one.kind === 'start').map(one => one.begun), ['a', 'b', 'c']);
+});
+
+test('a command runs as one, and only if the page can see it end', async () => {
+  const command = ({ command: name }) => (name === 'context' ? { context: ['# 8 %', 'of it'] } : {});
+  const host = await started({ command });
+  await host.say({ do: 'prompt', id: 'a', text: '/context' });
+  const told = host.sent();
+  assert.deepEqual(host.commands, [{ command: 'context', args: '' }]);
+  assert.deepEqual(told.map(one => one.kind), ['said', 'start', 'start', 'text', 'end']);
+  assert.equal(told[3].add, '# 8 %\n\nof it');
+  // One that shows nothing ends as well, a moment later.
+  await host.say({ do: 'prompt', id: 'b', text: '/compact keep the plan' });
+  assert.deepEqual(host.commands[1], { command: 'compact', args: 'keep the plan' });
+  host.timers.at(-1).fn();
+  await settle();
+  assert.deepEqual(host.sent().map(one => one.kind), ['said', 'start', 'start', 'end']);
+  await host.say({ do: 'prompt', id: 'c', text: '/model opus' });
+  await host.say({ do: 'prompt', id: 'd', text: '/nothing' });
+  await host.say({ do: 'prompt', id: 'e', text: '/' });
+  const why = host.sent().filter(one => one.kind === 'refused').map(one => one.why);
+  assert.deepEqual(why, ['terminal', 'unknown', 'unknown']);
+  assert.equal(host.commands.length, 2);
+  assert.equal(host.prompts.length, 0);
+  // Nothing waits any more.
+  await host.say({ do: 'prompt', id: 'f', text: 'Go on' });
+  assert.equal(host.sent()[0].later, false);
+});
+
+test('a command given at the terminal is on the page too', async () => {
+  const host = await started();
+  await host.run('command.run', { command: 'compact', args: '', origin: { kind: 'composer' } }, async () => ({ text: 'Compacted' }));
+  assert.deepEqual(host.sent().map(one => one.text ?? one.add ?? one.kind), ['/compact', 'start', 'Compacted', 'end']);
+});
+
+test('a prompt that does not enter is said to be refused', async () => {
+  const host = await started({ submit: async ({ text }) => {
+    if (text === 'throws') throw new Error('no');
+    return { drop: 'a hook of the person' };
+  } });
+  await host.say({ do: 'prompt', id: 'a', text: 'drops' });
+  await host.say({ do: 'prompt', id: 'b', text: 'throws' });
+  const why = host.sent().filter(one => one.kind === 'refused').map(one => one.why);
+  assert.deepEqual(why, ['a hook of the person', 'no']);
+});
+
+test('what began a turn is named, and nobody else speaks as the person', async () => {
+  const host = await started();
+  const from = async (origin, more = {}) => {
+    await host.run('prompt.submit', { text: 'Hello', origin, ...more });
+    return host.sent().map(one => one.from);
+  };
+  assert.deepEqual(await from({ kind: 'composer' }), ['terminal']);
+  assert.deepEqual(await from({ kind: 'plugin', name: 'neosian-chat' }), ['other']);
+  assert.deepEqual(await from({ kind: 'plugin', name: 'x', asUser: true }), ['other']);
+  assert.deepEqual(await from({ kind: 'task-notification' }, { isMeta: true }), ['other']);
+  assert.deepEqual(await from({ kind: 'unclassified' }, { isMeta: true }), []);
+  assert.deepEqual(await from(undefined), ['other']);
+});
+
+test('the page answers what Claude Code asks, with exactly that answer', async () => {
+  const host = await started();
+  const input = { command: 'rm x', description: 'Remove x', run_in_background: false, dangerouslyDisableSandbox: true };
+  const yes = await asked(host, 'Bash', input);
+  const [ask] = host.sent();
+  assert.deepEqual({ ...ask, id: 0 }, { kind: 'ask', tool: 'Bash', detail: 'rm x', before: null,
+    change: null, more: 'dangerouslyDisableSandbox: true', why: 'Remove x', plan: false,
+    questions: null, id: 0 });
+  await host.say({ do: 'answer', id: 'another', allow: true });
+  assert.equal(yes.result, undefined);
+  await host.say({ do: 'answer', id: ask.id, allow: true, answers: null });
+  assert.deepEqual(yes.result, { decision: { behavior: 'allow' } });
+  assert.deepEqual(host.sent(), [{ kind: 'answered', id: ask.id, by: 'remote', allow: true, answers: null }]);
+
+  const no = await asked(host, 'Bash', input);
+  const [second] = host.sent();
+  assert.notEqual(second.id, ask.id);
+  // An answer that is not a clear yes is a no, and the first one counts.
+  await host.say({ do: 'answer', id: second.id, allow: 'true', message: 'Refused.' });
+  await host.say({ do: 'answer', id: second.id, allow: true });
+  assert.deepEqual(no.result, { decision: { behavior: 'deny', message: 'Refused.' } });
+  assert.equal(host.sent().length, 1);
+});
+
+test('files, plans and questions are asked with all that decides', async () => {
+  const host = await started();
+  const ask = async (tool, input) => { await asked(host, tool, input); return host.sent()[0]; };
+  const edit = await ask('Edit', { file_path: '/work/shop/a.js', old_string: 'a', new_string: '', replace_all: true });
+  assert.deepEqual([edit.detail, edit.before, edit.change, edit.more], ['a.js', 'a', '', 'replace_all: true']);
+  const outside = await ask('Write', { file_path: '/work/shop/../../etc/x', content: 'b' });
+  assert.deepEqual([outside.detail, outside.change], ['/work/shop/../../etc/x', 'b']);
+  assert.equal((await ask('ExitPlanMode', { plan: '# Do it' })).plan, true);
+  const other = await ask('mcp__a__b', { one: 1, description: 'x' });
+  assert.deepEqual([other.detail, other.why], ['{\n  "one": 1\n}', 'x']);
+});
+
+test('the person’s answers to a question go back with it', async () => {
+  const host = await started();
+  const questions = [{ question: 'Colour?', header: 'C', multiSelect: false,
+    options: [{ label: 'Blue', description: 'Calm' }, { label: 'Red' }] }];
+  const box = await asked(host, 'AskUserQuestion', { questions });
+  const [ask] = host.sent();
+  assert.deepEqual(ask.questions, [{ question: 'Colour?', multiSelect: false,
+    options: [{ label: 'Blue', description: 'Calm' }, { label: 'Red' }] }]);
+  await host.say({ do: 'answer', id: ask.id, allow: true, answers: { 'Colour?': 'Red' } });
+  assert.deepEqual(box.result.decision,
+    { behavior: 'allow', updatedInput: { questions, answers: { 'Colour?': 'Red' } } });
+  assert.deepEqual(host.sent()[0].answers, ['Red']);
+});
+
+test('the terminal’s answer closes the question here, and only that one', async () => {
+  const host = await started();
+  const one = await asked(host, 'Bash', { command: 'a' });
+  const two = await asked(host, 'Bash', { command: 'b' });
+  const [first, second] = host.sent();
+  // Another call that needed no answer runs meanwhile.
+  await host.run('tool.run', { tool: 'Bash', command: 'ls', tool_use_id: '0' });
+  assert.deepEqual(host.sent(), []);
+  await host.run('tool.run', { tool: 'Bash', command: 'a', tool_use_id: '1' });
+  assert.deepEqual(host.sent(), [{ kind: 'answered', id: first.id, by: 'elsewhere', allow: null, answers: null }]);
+  assert.equal(one.result, undefined);
+  assert.equal(two.result, undefined);
+  // Refused there: the call ends without having run.
+  await host.run('tool.call', { tool: 'Bash', command: 'b', tool_use_id: '2' }, async () => ({ deny: 'No.' }));
+  const told = host.sent();
+  assert.deepEqual(told.map(event => event.kind), ['tool', 'answered', 'done']);
+  assert.equal(told[1].id, second.id);
+  assert.deepEqual([told[2].ok, told[2].output], [false, 'No.']);
+  await host.say({ do: 'answer', id: second.id, allow: true });
+  assert.deepEqual(host.sent(), []);
+});
+
+test('terminal and page in the same moment: one answer, for its own question', async () => {
+  const host = await started();
+  for (let time = 0; time < 100; time += 1) {
+    const command = 'step ' + time;
+    const box = await asked(host, 'Bash', { command });
+    const { id } = host.sent()[0];
+    const page = () => host.say({ do: 'answer', id, allow: false, message: 'No.' });
+    const terminal = () => host.run('tool.run', { tool: 'Bash', command });
+    await Promise.all(time % 2 ? [page(), terminal()] : [terminal(), page()]);
+    const told = host.sent();
+    assert.equal(told.length, 1);
+    assert.equal(told[0].id, id);
+    assert.equal(box.result?.decision !== undefined, told[0].by === 'remote');
+  }
+});
+
+test('without the process nothing is allowed and the terminal has the question', async () => {
+  const host = await started();
+  const box = await asked(host, 'Bash', { command: 'a' }, { reason: 'own' });
+  await host.exit();
+  assert.deepEqual(box.result, { reason: 'own' });
+  assert.equal(host.statuses.at(-1), undefined);
+  const after = await asked(host, 'Bash', { command: 'a' }, { reason: 'own' });
+  assert.deepEqual(after.result, { reason: 'own' });
+  // It comes back soon, and after that with a long pause, unless it said why it stopped.
+  const again = host.timers.findIndex(one => one.ms === 2000);
+  assert.ok(again >= 0);
+  host.timers.splice(again, 1)[0].fn();
+  await settle();
+  assert.equal(host.children.length, 2);
+  await host.exit();
+  assert.equal(host.timers.filter(one => one.ms === 60000).length, 1);
+  const off = await started();
+  await off.say({ event: 'stopped', reason: 'off' });
+  await off.exit();
+  assert.equal(off.timers.filter(one => one.ms >= 2000).length, 0);
+});
+
+test('the person’s own hooks decide first', async () => {
+  const host = await started();
+  const box = await asked(host, 'Bash', { command: 'a' }, { decision: { behavior: 'deny' } });
+  assert.deepEqual(box.result, { decision: { behavior: 'deny' } });
+  assert.deepEqual(host.sent(), []);
+});
+
+test('a turn is followed step by step, without its subagents', async () => {
+  const host = await started();
+  await host.run('turn.start', { turnId: 't', text: 'Go' });
+  const step = async (e, ...texts) => {
+    const pieces = async function* () {
+      for (const text of texts) yield { kind: 'text', text };
+      return 'done';
+    };
+    const all = host.raise('turn.step', { turnId: 't', index: 0, model: 'opus', ...e }, pieces);
+    let piece = await all.next();
+    while (!piece.done) piece = await all.next();
+    assert.equal(piece.value, 'done');
+    await settle();
+  };
+  await step({}, 'Good ', 'day');
+  await step({ agentId: 'sub' }, 'hidden');
+  await host.run('tool.call', { agentId: 'sub', tool: 'Bash', command: 'x', tool_use_id: '1' });
+  await host.run('tool.call', { tool: 'Read', file_path: '/work/shop/b.js', tool_use_id: '2' },
+    async () => ({ text: 'inside' }));
+  await host.say({ do: 'stop' });
+  assert.deepEqual(host.aborted, ['t']);
+  await host.run('turn.complete', { turnId: 't', reason: 'aborted', isAborted: true });
+  await host.say({ do: 'stop' });
+  assert.deepEqual(host.aborted, ['t']);
+  assert.deepEqual(host.sent(), [
+    { kind: 'start', begun: null },
+    { kind: 'model', model: 'opus' },
+    { kind: 'text', step: 't:0', add: 'Good day' },
+    { kind: 'tool', id: '2', tool: 'Read', detail: 'b.js' },
+    { kind: 'done', id: '2', ok: true, output: 'inside' },
+    { kind: 'end', stopped: true },
+  ]);
+});
+
+test('another conversation in the same window is another session', async () => {
+  const host = await started();
+  await host.run('classic.SessionStart', { source: 'clear', session_id: 'native-2' });
+  assert.equal(host.children.length, 2);
+  assert.equal(host.children[0].closed, true);
+  assert.equal(host.children[1].argv[6], 'native-2');
+  await host.run('classic.SessionStart', { source: 'compact', session_id: 'native-2' });
+  await host.run('classic.SessionStart', { source: 'resume', session_id: '../x y' });
+  assert.equal(host.children.length, 2);
+  await host.run('session.end', {});
+  assert.ok(host.children.every(one => one.closed));
+});

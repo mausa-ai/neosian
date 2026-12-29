@@ -44,6 +44,7 @@ pub enum Change {
     Skills,
     Cache(String),
     Chat(String),
+    Remote(String),
 }
 
 pub struct Part {

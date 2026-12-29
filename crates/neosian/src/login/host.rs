@@ -98,6 +98,12 @@ pub struct Discovery {
     /// Where a person lets a machine read their chats.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_connect_uri: Option<String>,
+    /// Where a person directs their own open agents; absent when the host has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_endpoint: Option<String>,
+    /// The page where they do that, and allow a computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote_uri: Option<String>,
     pub scopes: Vec<String>,
 }
 
@@ -138,6 +144,8 @@ impl Discovery {
             &self.feedback_endpoint,
             &self.chat_endpoint,
             &self.chat_connect_uri,
+            &self.remote_endpoint,
+            &self.remote_uri,
         ]
         .into_iter()
         .flatten()

@@ -1,0 +1,367 @@
+// Lets the person direct this session from their neosian page as well. The
+// process it runs, `neosian remote attach`, holds the connection; this module
+// tells it what the session does and carries out what the person sent. The one
+// way in is the pipe from that process. Claude Code owns the turn, the question
+// and every permission: this only brings the person's answer to it.
+const AGENT = 'claude-code';
+const OWN = 'neosian-remote'; // This plugin's name, on the prompts it submits.
+const NEXT = ['clear', 'resume', 'fork']; // SessionStart sources that follow in the same process.
+const PERSON = ['composer', 'bridge']; // Where the person's own prompts come from.
+// Built-in commands that end by themselves. Another may open a panel, which only the terminal closes.
+const ENDS = ['clear', 'compact', 'context', 'init', 'review', 'security-review'];
+const SHOWN = 8000; // The process shortens what the page shows; this only spares the pipe.
+const PIECE = 250; // How often what Claude says is passed on, in milliseconds.
+const SOON = 2000; // A process that ended by accident is started again after this,
+const AGAIN = 60000; // and after this when it does not last.
+const TRIES = 5;
+
+let interactive = false;
+let folder = '';
+let life = 0; // Counts conversations: a process of an earlier one ends itself.
+let child;
+let early; // What is said before the process is there.
+let sending = Promise.resolve();
+let tries = 0;
+let turn = null;
+let model = '';
+let step = '';
+let words = '';
+let paced = false;
+const asks = new Map(); // What Claude Code asks now, and how to answer it.
+let later = []; // The page's prompts that Claude Code has not begun.
+
+function tell($, event) {
+  if (early) { early.push(event); return; }
+  const token = child;
+  if (token === undefined) return;
+  // One after the other, or the page would show them in another order.
+  sending = sending.then(() => $.process.send({ token, text: JSON.stringify(event) + '\n' })).catch(() => {});
+}
+
+function flush($) {
+  if (!words) return;
+  const add = words;
+  words = '';
+  tell($, { kind: 'text', step, add });
+}
+
+const shorter = text => (text.length > SHOWN ? text.slice(0, SHOWN) : text);
+const strings = (...all) => all.find(one => typeof one === 'string' && one !== '');
+
+/** A file of the project by its name there; any other by its whole path. */
+function named(path) {
+  const inside = typeof path === 'string' && path.startsWith(folder + '/') && !path.includes('/../');
+  return inside ? path.slice(folder.length + 1) : path;
+}
+
+/** What a call does, in few words, for the list of steps. */
+function detail(input) {
+  return shorter(strings(input.command, named(input.file_path), input.url, input.pattern, input.query,
+    input.questions?.[0]?.question, input.description) ?? '');
+}
+
+function output(result) {
+  if (typeof result?.deny === 'string') return shorter(result.deny);
+  if (typeof result?.text === 'string') return shorter(result.text);
+  const inner = result?.result;
+  if (typeof inner === 'string') return shorter(inner);
+  return shorter([inner?.stdout, inner?.stderr].filter(one => typeof one === 'string' && one).join('\n'));
+}
+
+/** Everything the person has to see before they say yes: nothing of it is left out. */
+function question(tool, input) {
+  const { description, ...rest } = input;
+  const take = key => { const value = rest[key]; delete rest[key]; return value; };
+  const text = value => (typeof value === 'string' ? value : undefined);
+  const asked = { kind: 'ask', tool, detail: '', before: null, change: null, more: '',
+    why: text(description) ?? '', plan: false, questions: null };
+  if (Array.isArray(rest.questions)) {
+    asked.questions = take('questions').map(one => ({ question: String(one.question), multiSelect: one.multiSelect === true,
+      options: (one.options ?? []).map(({ label, description: means }) => ({ label: String(label), description: text(means) })) }));
+    return asked;
+  }
+  if (text(rest.plan) !== undefined) return { ...asked, plan: true, detail: take('plan') };
+  const main = ['command', 'file_path', 'url'].find(key => text(rest[key]) !== undefined);
+  if (!main) return { ...asked, detail: JSON.stringify(rest, null, 2) };
+  asked.detail = main === 'file_path' ? named(take(main)) : take(main);
+  asked.before = text(rest.old_string) === undefined ? null : take('old_string');
+  const change = ['new_string', 'content', 'new_source'].find(key => text(rest[key]) !== undefined);
+  asked.change = change ? take(change) : null;
+  // What is off is as if it were not there.
+  asked.more = Object.entries(rest).filter(([, value]) => value !== false).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join(', ');
+  return asked;
+}
+
+const same = (one, other) => JSON.stringify(one) === JSON.stringify(other);
+
+/** One question is over. Whoever comes first says how; the other finds it gone. */
+function settle($, id, by, allow, given, decision) {
+  const ask = asks.get(id);
+  if (!ask) return;
+  asks.delete(id);
+  tell($, { kind: 'answered', id, by, allow, answers: given ? Object.values(given).map(String) : null });
+  ask.resolve(decision);
+}
+
+/** A call that runs or ended was answered, if not on the page then at the terminal. */
+function elsewhere($, e) {
+  for (const [id, { tool, input }] of asks) {
+    if (tool !== e.tool || !Object.keys(input).every(key => same(input[key], e[key]))) continue;
+    settle($, id, 'elsewhere', null, null, null);
+    return; // Two calls of the same are asked for one by one.
+  }
+}
+
+function answer($, told) {
+  const ask = asks.get(told.id);
+  if (!ask) return;
+  const allow = told.allow === true;
+  const given = allow && told.answers && typeof told.answers === 'object' ? told.answers : null;
+  let decision = { behavior: 'allow' };
+  if (!allow) decision = { behavior: 'deny', message: told.message };
+  else if (given) decision.updatedInput = { ...ask.input, answers: given };
+  settle($, told.id, 'remote', allow, given, decision);
+}
+
+function prompt($, { id, text }) {
+  const waits = turn !== null || later.length > 0;
+  later.push({ id, text });
+  tell($, { kind: 'said', id, text, from: 'remote', later: waits });
+  const refused = why => {
+    later = later.filter(one => one.id !== id);
+    tell($, { kind: 'refused', id, why: String(why?.message ?? why) });
+  };
+  if (text.startsWith('/')) { command($, id, text, waits).catch(refused); return; }
+  // The person wrote it, so the agent reads it as the person's words.
+  Promise.resolve($.prompt.submit({ text, asUser: true }))
+    .then(result => { if (result?.drop !== undefined) refused(result.drop); }, refused);
+}
+
+/** What begins with a slash is a command, as it is at the terminal. */
+async function command($, id, text, waits) {
+  const [, name, args] = /^\/(\S*)\s*([^]*)$/.exec(text);
+  const known = (await $.command.list()).find(one => one.name === name);
+  if (!known) throw new Error('unknown');
+  if (known.source === 'builtin' && !ENDS.includes(name)) throw new Error('terminal');
+  if (!waits) tell($, { kind: 'start', begun: id });
+  const result = await $.command.run({ command: name, args });
+  ended($, result, () => begins(one => one.id === id));
+  // One for the agent begins a turn now. One that did nothing at all has ended too.
+  $.clock.after(PIECE * 8, () => { if (later.some(one => one.id === id)) ended($, { text: '' }, () => begins(one => one.id === id)); });
+}
+
+/** What a command showed, when it is over without the agent. */
+function ended($, result, begun) {
+  const shown = result?.text ?? result?.context?.join('\n\n');
+  if (turn !== null || shown === undefined) return;
+  tell($, { kind: 'start', begun: begun() });
+  if (shown) tell($, { kind: 'text', step: crypto.randomUUID(), add: shorter(shown) });
+  tell($, { kind: 'end', stopped: false });
+}
+
+/** The prompt of the page that begins now, if it is one of them. */
+function begins(is) {
+  const place = later.findIndex(is);
+  return place < 0 ? null : later.splice(place, 1)[0].id;
+}
+
+function hear($, line) {
+  let told;
+  try { told = JSON.parse(line); } catch { return true; }
+  if (told.event === 'stopped') return false; // Something only the person can change.
+  if (typeof told.status === 'string') $.ui.status(told.status);
+  if (told.do === 'prompt') prompt($, told);
+  if (told.do === 'answer') answer($, told);
+  if (told.do === 'stop' && turn !== null) Promise.resolve($.turn.abort({ turnId: turn })).catch(() => {});
+  return true;
+}
+
+/** Without the process nobody can answer here, so what is open is the terminal's again. */
+function release($) {
+  for (const { resolve } of asks.values()) resolve(null);
+  asks.clear();
+  later = [];
+  $.ui.status(undefined);
+}
+
+async function close($) {
+  const token = child;
+  child = undefined;
+  early = undefined;
+  if (token === undefined) return;
+  release($);
+  try { await $.process.close({ token }); } catch { /* It ended by itself. */ }
+}
+
+async function attach($, id) {
+  const mine = ++life;
+  await close($);
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) return;
+  let again = false;
+  const began = Date.now();
+  early = [];
+  model = '';
+  if (turn !== null) early.push({ kind: 'start', begun: null });
+  try {
+    const { neosian } = JSON.parse(await $.fs.read($.plugin.root + '/bridge.json'));
+    if (typeof neosian !== 'string' || !neosian) throw new Error('no neosian');
+    const { token } = await $.process.open({
+      argv: [neosian, 'remote', 'attach', '--agent', AGENT, '--session', id, '--folder', folder] });
+    if (mine !== life) { await $.process.close({ token }); return; }
+    child = token;
+    again = true;
+    const before = early ?? [];
+    early = undefined;
+    for (const event of before) tell($, event);
+    let rest = '';
+    for (;;) {
+      const piece = await $.process.read({ token });
+      if (mine !== life || piece.exit) break;
+      if (piece.stream !== 'stdout' || typeof piece.text !== 'string') continue;
+      const lines = (rest + piece.text).split('\n');
+      rest = lines.pop() ?? '';
+      for (const line of lines) if (!hear($, line)) again = false;
+    }
+  } catch { /* One that cannot start, as on an older Claude Code, is not tried again. */ }
+  if (mine !== life) return;
+  child = undefined;
+  early = undefined;
+  release($);
+  if (Date.now() - began > AGAIN) tries = 0;
+  if (again && tries < TRIES) {
+    tries += 1;
+    $.clock.after(tries === 1 ? SOON : AGAIN, () => { if (mine === life) void attach($, id); });
+  }
+}
+
+export function register(on) {
+  on('session.start', async ($, e, next) => {
+    interactive = e.isInteractive;
+    folder = e.cwd;
+    turn = null;
+    if (interactive) void attach($, await $.session.id());
+    return next(e);
+  });
+
+  // /clear and a resume start another conversation in the same process.
+  on('classic.SessionStart', async ($, e, next) => {
+    if (interactive && NEXT.includes(e.source) && typeof e.session_id === 'string') {
+      turn = null;
+      tries = 0;
+      void attach($, e.session_id);
+    }
+    return next(e);
+  });
+
+  on('prompt.submit', async ($, e, next) => {
+    const { kind, name } = e.origin ?? {};
+    const own = kind === 'plugin' && name === OWN;
+    // What nobody wrote and nobody named, such as an idle notice, is no news.
+    if (!own && typeof e.text === 'string' && e.text && !(e.isMeta && kind === 'unclassified'))
+      tell($, { kind: 'said', id: null, text: shorter(e.text), later: e.turnId !== undefined,
+        from: PERSON.includes(kind) ? 'terminal' : 'other' });
+    return next(e);
+  });
+
+  on('turn.start', async ($, e, next) => {
+    if (!e.agentId) {
+      turn = e.turnId;
+      const [, name] = /<command-name>(.*?)<\/command-name>/.exec(e.text) ?? [];
+      tell($, { kind: 'start', begun: begins(({ text }) => (name ? text.split(/\s/)[0] === name : e.text.includes(text))) });
+    }
+    return next(e);
+  });
+
+  // A command that the person gave at the terminal.
+  on('command.run', async ($, e, next) => {
+    const shown = PERSON.includes(e.origin?.kind) && turn === null;
+    if (shown) tell($, { kind: 'said', id: null, text: shorter(`/${e.command} ${e.args}`.trim()), from: 'terminal', later: false });
+    const result = await next(e);
+    if (shown) ended($, result, () => null);
+    return result;
+  });
+
+  on('turn.step', async function* ($, e, next) {
+    const pieces = next(e);
+    if (e.agentId) return yield* pieces;
+    flush($);
+    step = `${e.turnId}:${e.index}`;
+    if (e.model !== model) {
+      model = e.model;
+      tell($, { kind: 'model', model });
+    }
+    for (;;) {
+      const piece = await pieces.next();
+      if (piece.done) {
+        flush($);
+        return piece.value;
+      }
+      if (piece.value.kind === 'text') {
+        words += piece.value.text;
+        if (!paced) {
+          paced = true;
+          $.clock.after(PIECE, () => { paced = false; flush($); });
+        }
+      }
+      yield piece.value;
+    }
+  });
+
+  on('turn.complete', async ($, e, next) => {
+    const result = await next(e);
+    if (!e.agentId) {
+      turn = null;
+      flush($);
+      for (const id of [...asks.keys()]) settle($, id, 'elsewhere', null, null, null);
+      const failed = ['error', 'refusal'].includes(e.reason) ? shorter(e.answer || e.reason) : undefined;
+      tell($, { kind: 'end', stopped: e.isAborted === true, failed });
+    }
+    return result;
+  });
+
+  // The person's own hooks and settings come first. Only what Claude Code then
+  // still asks at the terminal is asked on the page too.
+  on('classic.PermissionRequest', async ($, e, next) => {
+    const own = await next(e);
+    if (child === undefined || own?.decision) return own;
+    const input = e.tool_input && typeof e.tool_input === 'object' ? e.tool_input : {};
+    const id = crypto.randomUUID();
+    const decision = await new Promise(resolve => {
+      asks.set(id, { tool: e.tool_name, input, resolve });
+      flush($);
+      tell($, { ...question(e.tool_name, input), id });
+    });
+    return decision ? { ...own, decision } : own;
+  });
+
+  // Only an allowed call gets here, whoever allowed it.
+  on('tool.run', async ($, e, next) => {
+    elsewhere($, e);
+    return next(e);
+  });
+
+  on('tool.call', async ($, e, next) => {
+    if (child === undefined) return next(e);
+    const id = e.tool_use_id ?? crypto.randomUUID();
+    const shown = !e.agentId;
+    if (shown) {
+      flush($);
+      tell($, { kind: 'tool', id, tool: e.tool, detail: detail(e) });
+    }
+    let done = { ok: false, output: '' };
+    try {
+      const result = await next(e);
+      done = { ok: !result?.deny && !result?.isError, output: output(result) };
+      return result;
+    } finally {
+      elsewhere($, e);
+      if (shown) tell($, { kind: 'done', id, ...done });
+    }
+  });
+
+  on('session.end', async ($, e, next) => {
+    life += 1;
+    await close($);
+    return next(e);
+  });
+}

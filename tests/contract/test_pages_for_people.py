@@ -18,6 +18,7 @@ EVERYDAY = [
     "status",
     "doctor",
     "update",
+    "remote",
     "logout",
     "memory",
     "search",

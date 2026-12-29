@@ -1,0 +1,8 @@
+{
+  "name": "neosian-remote",
+  "version": "1.0.0",
+  "description": "Direct your own open Claude Code sessions from your signed-in neosian page, on a computer where you turned that on.",
+  "author": { "name": "Mausa" },
+  "homepage": "https://neosian.com/docs/remote",
+  "license": "Apache-2.0"
+}

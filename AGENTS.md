@@ -24,6 +24,12 @@ development and tests only (DESIGN §40).
   tool or command adds, accepts or approves people or keys: a person does, in
   the browser. A closed session is resumed only by `neosian chat resume`, which
   a person runs, through the client's own command.
+- **Remote control is a person's own prompt.** `neosian remote` carries what a
+  person writes on their host's page into their own open session. No tool, no
+  command and no chat may ever send a prompt, an answer or a stop. It is off
+  until the person turns it on at the computer and in the browser, and either
+  side turns it off alone. The client decides what it asks; neosian never
+  allows anything, and a lost connection allows nothing.
 - **Prompts are data.** Shipped tool descriptions and agent instructions
   live in `assets/` YAML or markdown with frontmatter, never Rust strings.
 - **Money = integer micro-USD** with ceiling division; floats only at

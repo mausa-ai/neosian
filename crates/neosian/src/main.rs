@@ -12,6 +12,7 @@ mod chat;
 mod cli;
 mod clients;
 mod config;
+mod control;
 mod conversation;
 mod docs;
 mod exchange;

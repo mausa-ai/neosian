@@ -7,7 +7,7 @@ use super::{
     context::Context,
     hooks,
     refresh_parts::{Change, Part, RETRY},
-    runner, targets,
+    remote_install, runner, targets,
 };
 use std::path::PathBuf;
 
@@ -113,6 +113,31 @@ pub fn chat(client: &str, context: &Context, executable: Option<String>) -> Opti
     Some(
         part.update(Change::Chat(executable), None)
             .guarded(&chat_notices::owned(client, context)),
+    )
+}
+
+/// What lets the person direct Claude Code from their host's page, while it is on.
+pub fn remote(context: &Context, executable: Option<String>) -> Option<Part> {
+    let status = remote_install::status(context);
+    if status["installed"] != true {
+        return None;
+    }
+    let part = Part::new("remote", status["directory"].as_str().unwrap_or("").into());
+    if status["enabled"] != true {
+        return Some(part.off());
+    }
+    let Some(executable) = executable else {
+        return Some(part.left_alone(ANOTHER));
+    };
+    if status["current"] == true && status["executable"] == executable {
+        return Some(part);
+    }
+    if runner::which("claude", &context.env).is_none() {
+        return Some(part.left_alone(format!("{NO_CLI}, {RETRY}")));
+    }
+    Some(
+        part.update(Change::Remote(executable), None)
+            .guarded(&remote_install::owned(context)),
     )
 }
 

@@ -339,7 +339,8 @@ pub fn run(args: &Chat, out: &mut impl Write, err: &mut impl Write) -> io::Resul
 fn connect(home: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
     let standing = || {
         // A login from before the host offered chats learns of them here.
-        crate::login::rediscover(home).map_err(Fail::Said)?;
+        crate::login::rediscover(home, |found| found.chat_endpoint.is_some())
+            .map_err(Fail::Said)?;
         machine::signed_in(home, 15)?.standing(home, true)
     };
     let page = match standing() {
