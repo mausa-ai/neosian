@@ -55,7 +55,7 @@ class _Server:
         listener = socket.socket(socket.AF_UNIX)
         listener.bind(path)
         listener.listen()
-        _note("server")
+        _note("server", window=os.environ["CODEX_INTERNAL_ORIGINATOR_OVERRIDE"])
         self.line, _ = listener.accept()
         self.heard = b""
         while b"\r\n\r\n" not in self.heard:

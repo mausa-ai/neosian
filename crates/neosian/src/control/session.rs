@@ -154,15 +154,16 @@ impl Session {
         self.working = true;
     }
 
-    /// The agent read a prompt of the page, or `text` that came from the terminal.
-    pub fn said(&mut self, id: Option<&str>, text: &str) {
+    /// The agent read a prompt of the page, or `text` that came `from` elsewhere: the
+    /// terminal, or `other` when no person wrote it.
+    pub fn said(&mut self, id: Option<&str>, text: &str, from: &str) {
         let place = self.later.iter().position(|one| Some(one.as_str()) == id);
         if let Some(place) = place {
             let begun = self.later.remove(place);
             self.tell(&json!({"kind": "start", "begun": begun}));
         } else if !text.is_empty() {
             self.tell(
-                &json!({"kind": "said", "id": null, "text": text, "from": "terminal",
+                &json!({"kind": "said", "id": null, "text": text, "from": from,
                 "later": false}),
             );
         }

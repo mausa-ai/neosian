@@ -25,7 +25,7 @@ use super::wait::{Notice, Wait, here};
 const AGENT: &str = "codex";
 /// How Codex marks a session of its terminal window. A helper agent's session
 /// has the same mark, and names its parent as the source.
-const WINDOW: &str = "codex-tui";
+pub const WINDOW: &str = "codex-tui";
 const LOOK: Duration = Duration::from_secs(1);
 /// The host hears that a session was used at most this often.
 const OFTEN: Duration = Duration::from_secs(60);

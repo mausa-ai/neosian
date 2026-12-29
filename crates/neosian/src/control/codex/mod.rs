@@ -447,7 +447,7 @@ impl<Line: Wire> Side<Line> {
         let mut about = json!({"threadId": id});
         let method = match (prompt.as_deref(), command(text)) {
             (Some(prompt), Some("compact")) => {
-                thread.session.said(Some(prompt), "");
+                thread.session.said(Some(prompt), "", "");
                 "thread/compact/start"
             }
             (Some(prompt), Some(name)) => {

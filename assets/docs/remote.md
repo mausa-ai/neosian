@@ -66,8 +66,9 @@ What comes after `codex` goes to Codex as you wrote it. It is the same terminal,
 your settings and your sign-in. A Codex server runs beside it for this one terminal,
 reachable only by your user on this computer, and ends with it. This needs macOS or
 Linux. When you open another session in the terminal with `/new` or `/resume`, the page
-shows that one. What a subagent asks is asked on the page too. A *Refuse* ends Codex's
-turn, as *No* does at its terminal.
+shows that one. Notices of [chat](chat) messages reach it as in any Codex window. What a
+subagent asks is asked on the page too. A *Refuse* ends Codex's turn, as *No* does at its
+terminal.
 
 Pi asks nobody before it acts, so nobody is asked on the page either.
 
@@ -78,8 +79,8 @@ into its input line at the terminal, as each does without the page.
 A prompt that begins with `/` runs a command. In Claude Code that is your own, a plugin's,
 and of the built-in ones `/clear`, `/compact`, `/context`, `/init`, `/review` and
 `/security-review`. In OpenCode and Pi it is each command they list, and `/compact`. In
-Codex it is `/compact`. The others open a panel that only the terminal can close, so the page says that they work only
-there. A line that begins with `!` or `#` is ordinary text for the agent.
+Codex it is `/compact`. The others open a panel that only the terminal can close, so the
+page says that they work only there. A line that begins with `!` or `#` is ordinary text for the agent.
 
 ## Turning it off
 

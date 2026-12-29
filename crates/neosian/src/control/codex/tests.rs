@@ -228,6 +228,20 @@ fn a_prompt_waits_for_the_turn_and_only_the_page_s_own_begins_one() {
 }
 
 #[test]
+fn what_no_person_wrote_is_told_apart() {
+    let (mut stage, page) = Stage::ready();
+    for (id, from) in [
+        ("7824e1bf-e7c3-4c5d-8134-8d6f75206b70", "terminal"),
+        ("01a2c34f-b037-7293-906f-e5c9cec9e565", "other"),
+    ] {
+        let mut said = typed("Hello");
+        said["clientId"] = json!(id);
+        stage.item("started", said);
+        assert_eq!(heard(&page).pop().unwrap()["from"], from);
+    }
+}
+
+#[test]
 fn a_command_is_carried_out_only_where_it_means_the_same() {
     let (mut stage, page) = Stage::ready();
     stage.sends(&page, &prompt("a", "/model"));

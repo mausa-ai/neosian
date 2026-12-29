@@ -20,6 +20,12 @@ pub enum Aside {
     Plan(String),
 }
 
+/// Whether `codex queue` brought a prompt, as neosian's notices and other programs
+/// do. The IDs it gives begin with the time, those of a window are random.
+fn is_queued(id: Option<&str>) -> bool {
+    id.and_then(|id| id.as_bytes().get(14)) == Some(&b'7')
+}
+
 pub struct Thread {
     pub session: Session,
     pub folder: PathBuf,
@@ -168,7 +174,9 @@ impl Thread {
                 if self.sent.as_ref() == Some(&text) {
                     self.sent = None;
                 } else {
-                    self.session.said(one["clientId"].as_str(), &text);
+                    let id = one["clientId"].as_str();
+                    let from = if is_queued(id) { "other" } else { "terminal" };
+                    self.session.said(id, &text, from);
                     self.settle();
                 }
             }

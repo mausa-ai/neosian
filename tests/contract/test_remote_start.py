@@ -128,7 +128,10 @@ def test_the_page_directs_a_session_of_the_terminal(
         assert process.wait(15) == 7
     assert process.stderr is not None
     assert host.url + "/page" in process.stderr.read()
-    assert gone(note(binary, "server")["pid"])
+    server = note(binary, "server")
+    # Notices of messages go to sessions that are recorded as a window's.
+    assert server["window"] == "codex-tui"
+    assert gone(server["pid"])
     assert not Path(terminal["folder"]).exists()
 
 

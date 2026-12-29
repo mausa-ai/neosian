@@ -19,7 +19,7 @@ use tokio::signal::unix::{SignalKind, signal};
 use super::codex::{Side, Unix};
 use super::session::Session;
 use super::words::fill;
-use crate::chat::crypto::random;
+use crate::chat::{codex, crypto::random};
 use crate::harness::tree::{self, SIGTERM};
 
 /// How long Codex's server may take to listen.
@@ -77,6 +77,8 @@ pub fn codex(home: &Path, program: &Path, args: &[OsString]) -> Started {
     let address = format!("unix://{}", socket.display());
     let server = Command::new(program)
         .args(["app-server", "--listen", &address])
+        // Its sessions are the terminal's, whichever of the two says hello first.
+        .env("CODEX_INTERNAL_ORIGINATOR_OVERRIDE", codex::WINDOW)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(File::create(&log).map_err(not)?)
