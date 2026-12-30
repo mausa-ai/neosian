@@ -1,5 +1,5 @@
 use super::ledger::{DAILY, Woken};
-use super::{Switch, account, named, patience, refused, running};
+use super::{LONGEST, Switch, account, named, patience, refused, running};
 use crate::messaging::standing::millis;
 use crate::messaging::types::{InboxMessage, decode};
 use crate::testing::Scratch;
@@ -65,7 +65,7 @@ fn one_turn_at_a_time_and_a_reserved_one_counts_for_a_minute() {
     assert!(running(home) && Woken::check(home).is_some_and(|turn| turn.id == "b"));
     assert!(Woken::check(home).is_none());
     Woken::end(home, "b");
-    assert!(!running(home));
+    assert!(!running(home) && !Woken::begun(home));
     // One that was counted and then not begun counts no more.
     assert!(Woken::begin(home, &item("c")) && Woken::confirm(home, "c"));
     Woken::refuse(home, "c", true);
@@ -105,4 +105,19 @@ fn a_notice_names_its_reminder() {
     assert_eq!(named(&format!("A plugin sent a message:\n{line}\n")), found);
     assert_eq!(named("Tell me about [neosian reminder]"), None);
     assert_eq!(named("[neosian reminder — message 26f2]"), None);
+}
+
+#[test]
+fn a_turn_that_nobody_ended_does_not_stop_the_others_for_ever() {
+    let scratch = Scratch::new("woken-lost");
+    let home = scratch.path();
+    assert!(Woken::begin(home, &item("a")) && Woken::confirm(home, "a"));
+    // A listener looks once a minute, so one has seen it at its longest time.
+    Woken::backdate(home, LONGEST + 2 * MINUTE);
+    assert!(running(home) && !Woken::of(home).admits(millis()));
+    Woken::backdate(home, 4 * MINUTE);
+    assert!(!running(home) && Woken::of(home).admits(millis()));
+    // Whoever looks first can still tell the person of it.
+    assert!(Woken::begun(home) && Woken::check(home).is_some_and(|turn| turn.id == "a"));
+    assert!(Woken::begin(home, &item("b")) && !Woken::begun(home));
 }

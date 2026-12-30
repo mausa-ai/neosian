@@ -126,7 +126,7 @@ pub fn run(
     let reserve = startup.as_ref().map_or(0, |startup| startup.reserve())
         + crate::chat::unread::room(unread.as_ref());
     // Before the record, which another call of the same turn may overtake.
-    let begins = Standing::note(&selected.home, &id, &payload);
+    let begins = Standing::note(&selected.home, &id, &args.agent, &payload);
     match process(args, selected.clone(), &payload, reserve, err) {
         Ok(mut envelope) => {
             crate::chat::unread::join(&mut envelope.context, unread);

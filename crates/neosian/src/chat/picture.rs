@@ -95,7 +95,11 @@ fn within(file: &[u8], side: u32, bytes: usize) -> Result<Made, Why> {
                 height,
             });
         }
-        picture = shrunk(picture, width.max(height) * 3 / 4);
+        let longest = width.max(height);
+        if longest <= 1 {
+            return Err(Why::Large); // It gets no smaller.
+        }
+        picture = shrunk(picture, longest * 3 / 4);
     }
 }
 
@@ -234,6 +238,8 @@ mod tests {
         let made = within(&png, SIDE, 20_000).unwrap();
         assert!(made.data.len() <= 20_000 && made.width < 200);
         opened(&made);
+        // One that fits in no size ends as well.
+        assert_eq!(within(&png, SIDE, 10).unwrap_err(), Why::Large);
     }
 
     #[test]

@@ -5,6 +5,7 @@
 // through neosian's tool, which marks it as someone else's words.
 const SERVER = 'neosian';
 const ANY_TOOL = /^mcp__neosian[\w-]*__chat$/; // An older registration has another server name.
+const NAMING = /^mcp__neosian[\w-]*__(chat|board|messages)$/; // Every tool that is told who calls.
 const NOTICE = '[neosian chat]';
 const AGAIN = 60000; // A listener that ended by accident is started once more after this.
 const TRIES = 5;
@@ -181,11 +182,13 @@ export function register(on) {
     return result;
   });
 
-  // Answers come back to the session a message names, so it is always the one
-  // that listens here, also when the agent knows itself by another ID.
-  on('tool.call', { tool: ANY_TOOL }, async ($, e, next) => {
+  // Answers come back to the session a message names, and what a turn may do
+  // rests on that name. So it is always the one that listens here, whatever
+  // the agent was told to write.
+  on('tool.call', { tool: NAMING }, async ($, e, next) => {
     const told = waiting.get(e.chat);
     const result = await next(identity ? { ...e, session: identity } : e);
+    if (!ANY_TOOL.test(e.tool)) return result;
     // A read of the chat's latest showed what the notice was about, unless it
     // failed or another message arrived meanwhile.
     const failed = !result || result.isError || result.deny !== undefined;

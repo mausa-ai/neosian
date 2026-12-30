@@ -354,6 +354,31 @@ fn two_terminals_never_follow_one_session() {
 }
 
 #[test]
+fn a_claim_on_a_file_that_was_removed_meanwhile_holds_nothing() {
+    let home = crate::testing::Scratch::new("remote-muse-race");
+    let path = home.path().join("one");
+    let open = |path: &Path| {
+        let mut options = private();
+        options.read(true).write(true).create(true).truncate(false);
+        options.open(path)
+    };
+    let mut first = Claim::hold(path.clone(), open);
+    let mut opened = 0;
+    // The second opens the file, and the first is over before it has the lock.
+    let second = Claim::hold(path.clone(), |path| {
+        let file = open(path);
+        opened += 1;
+        drop(first.take());
+        file
+    });
+    assert!(second.is_some() && opened == 2);
+    // A third finds the file that the second one holds.
+    assert!(Claim::hold(path.clone(), open).is_none());
+    drop(second);
+    assert!(!path.exists());
+}
+
+#[test]
 fn a_shorter_context_is_work_with_an_end() {
     let mut stage = Stage::ready();
     stage.sends(prompt("a", "/compact keep the plan"));

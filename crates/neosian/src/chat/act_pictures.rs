@@ -15,7 +15,7 @@ use super::session::{Me, is_name};
 use super::show;
 use super::words::{fill, say};
 use super::writing::Sent;
-use crate::messaging::standing::Standing;
+use crate::messaging::standing::{Began, Standing};
 
 /// How long the host has for one: a slow line needs its time for 3.5 MiB.
 pub(super) const SECONDS: u64 = 60;
@@ -51,12 +51,18 @@ impl Request {
     }
 
     pub(super) fn may_picture(&self, home: &Path, chat: &Chat) -> Result<()> {
-        let session = self.session.as_deref().unwrap_or_default();
-        if chat.contact.is_none() || (!session.is_empty() && Standing::typed(home, session)) {
+        if chat.contact.is_none() {
             return Ok(());
         }
+        let session = self.session.as_deref().filter(|name| !name.is_empty());
+        let began = session.map_or(Began::Else, |name| Standing::began(home, name));
+        let why = match began {
+            Began::Person => return Ok(()),
+            Began::Else => "picture_not_typed",
+            Began::Unsure => "picture_unsure",
+        };
         let name = show::named(chat.name.as_deref());
-        Err(Fail::Said(fill("picture_not_typed", &[("name", &name)])))
+        Err(Fail::Said(fill(why, &[("name", &name)])))
     }
 
     pub(super) fn act_on_pictures(&self, home: &Path, me: &Me) -> Result<Answer> {
@@ -70,6 +76,12 @@ impl Request {
         let session = self.need("session", self.session.as_ref())?;
         if !is_name(session) {
             return Err(Fail::Said(fill("bad_name", &[("field", "session")])));
+        }
+        // The page is the session's own: nothing of another one comes between
+        // what its person asked and what it answered.
+        self.may_write(home)?;
+        if let Some(why) = Standing::unshown(home, session) {
+            return Err(Fail::said(why));
         }
         let ready = self.ready()?;
         if ready.is_empty() {

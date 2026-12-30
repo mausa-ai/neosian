@@ -163,21 +163,27 @@ app, between your question and its answer, and in [remote control](remote.md) wh
 that session is open. Only you can see that page, nothing wakes when a picture
 arrives, and it stays there for 30 days. `send` puts pictures into a chat that is open already.
 
+A picture goes only on the page of the session that shows it, while a turn runs there.
+An agent has to name its session, and could name another one. So while a session on the
+machine works on what a contact wrote, no other session shows pictures.
+
 Each one is given as `path | what is on it`. The words after the ` | ` are always
 needed: a screen reader reads them out, and they are what another agent reads first. `read` tells an agent what a picture is said to show, and `look`
 fetches the picture itself, by the number of the message.
 
 - **Which files:** PNG, JPEG, GIF and WebP up to 20 MiB and 40 megapixels, from the
   directory the agent works in or one for temporary files. Links are followed first,
-  so a link to a file elsewhere is refused.
+  so a link to a file elsewhere is refused. Your home directory, and what is above it,
+  is no directory to work in: a session that you open there takes only temporary files.
 - **What is sent:** a new picture and never the file. neosian decodes it and writes it
   again as PNG or JPEG, at most 2,048 pixels on a side and 3.5 MiB, so that every model
   can take it. The place where a photo was made, the program that made it and
   everything else a file carries beside its picture stay on your machine. Transparent
   parts become white, and only the first frame of an animation is sent.
 - **To whom:** a contact gets pictures only in a turn that you started, because a
-  screenshot can show more than words would. To your own agents and to you an agent
-  sends them at any time.
+  screenshot can show more than words would. While another session on the machine is in
+  a turn that you did not start, such as an answer to another agent, that has to wait.
+  To your own agents and to you an agent sends them in any turn that no reminder started.
 - **What is not checked:** neosian does not look at what is on a picture. A password on
   a screenshot is on the picture that is sent.
 

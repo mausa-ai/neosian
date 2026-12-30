@@ -127,8 +127,9 @@ itself keeps these limits, whatever an agent remembers of them:
   before you wrote again, is only shown.
 - Only a reminder saved by neosian 3.7.0 or newer. One that an older neosian saved
   or changed is only shown, because nothing checked where it came from.
-- No chat message from such a turn, to a contact or to your own agents. It can save
-  a reminder for you.
+- No chat message and no picture from such a turn, to a contact, to your own agents or
+  to you. It can save a reminder for you. While it runs, no other session on the machine
+  writes in a chat either, because it could give the name of that one as its own.
 
 An agent has to name its session, and neosian does not take its word alone: a turn
 must be running there, and while another session works on a contact's message or on
@@ -146,7 +147,8 @@ waking on, or look through `neosian messages list` now and then.
 The notice says where the reminder is and not what it says. The agent claims it,
 checks whether it is still needed, and completes it or puts it off. If it has not
 finished after half an hour, or two hours while it holds a claim, you get a
-reminder that says so: it may be waiting for your answer in its session. `woken_at`
+reminder that says so: it may be waiting for your answer in its session. Soon after
+those two hours it no longer keeps other reminders from starting a turn. `woken_at`
 in `neosian messages view ID --json` is when a reminder last started a turn.
 
 One session gets a reminder, also when several machines are open: it is reserved for

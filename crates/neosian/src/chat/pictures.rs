@@ -123,9 +123,18 @@ fn places() -> Vec<PathBuf> {
     let mut places = vec![std::env::temp_dir()];
     #[cfg(unix)]
     places.push("/tmp".into());
-    places.extend(std::env::current_dir().ok());
-    let real = places.iter().filter_map(|at| at.canonicalize().ok());
-    real.filter(|at| at.parent().is_some()).collect()
+    let real = |at: PathBuf| at.canonicalize().ok().filter(|at| at.parent().is_some());
+    let mut places: Vec<PathBuf> = places.into_iter().filter_map(real).collect();
+    let home = std::env::home_dir().and_then(|home| home.canonicalize().ok());
+    let here = std::env::current_dir().ok().and_then(real);
+    places.extend(here.filter(|here| is_work(here, home.as_deref())));
+    places
+}
+
+/// Whether a session in `here` works on something of its own. In the person's
+/// home directory, or above it, everything they have is below.
+fn is_work(here: &Path, home: Option<&Path>) -> bool {
+    home.is_none_or(|home| !home.starts_with(here))
 }
 
 /// `path | what is on it`, for each one that an agent gave.
@@ -275,6 +284,26 @@ mod tests {
             assert_eq!(why(&unsaid, &places), say("picture_about"));
         }
         assert!(ready(&vec![String::new(); 5]).is_err());
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
+    #[test]
+    fn a_home_directory_is_no_place_of_work_and_what_is_in_it_is() {
+        let home = home("is-work");
+        let is_work = |here: &Path| super::is_work(here, Some(&home));
+        assert!(!is_work(&home));
+        for above in home.ancestors() {
+            assert!(!is_work(above), "{}", above.display());
+        }
+        assert!(is_work(&home.join("work")));
+        // One beside it, also with a name that only begins the same.
+        for name in ["other", &format!("{}-2", home.display())] {
+            assert!(is_work(&home.with_file_name(name)), "{name}");
+        }
+        assert!(super::is_work(&home, None));
+        // Those for temporary files stay, wherever the session runs.
+        let temporary = std::env::temp_dir().canonicalize().unwrap();
+        assert!(places().contains(&temporary));
         std::fs::remove_dir_all(&home).unwrap();
     }
 

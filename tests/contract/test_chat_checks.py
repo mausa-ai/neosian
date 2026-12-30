@@ -91,6 +91,36 @@ def test_a_check_starts_a_turn_only_for_a_message(
     assert host.said.get(timeout=5) == {"type": "got", "chat": place, "seq": 2}
 
 
+@pytest.mark.parametrize("plan", [None, "messages"])
+def test_a_turn_that_a_check_started_is_not_the_persons(
+    binary: Binary, host: ChatHost, plan: str | None
+) -> None:
+    host.plan = plan
+    signed_in(binary, host)
+    only = ONLY if plan else ()
+
+    def turn() -> dict[str, Any]:
+        [path] = (binary.home / "reminders/turns").glob("*.json")
+        found: dict[str, Any] = json.loads(path.read_text())
+        return found
+
+    asked(binary, "Hello", *only)
+    before = turn()
+    assert before["busy"] and not before["away"] and before["person"] > 0
+    # One that finds nothing is no turn and changes nothing.
+    host.tell.put({"type": "ready"})
+    assert ended(asked(binary, CHECK, *only, call=2))
+    assert turn() == before
+    place = host.open("Plan", "Hello", unread=1)
+    host.tell.put({"type": "ready"})
+    notice(host, place, 2)
+    assert place in context(asked(binary, CHECK, *only, call=3))
+    after = turn()
+    assert after["away"] and after["busy"] and after["person"] == before["person"]
+    asked(binary, "Thank you", *only, call=4)
+    assert not turn()["away"] and turn()["person"] > before["person"]
+
+
 def test_a_contact_that_may_not_start_a_turn_starts_none(
     binary: Binary, host: ChatHost
 ) -> None:

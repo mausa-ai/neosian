@@ -367,7 +367,7 @@ def test_a_closed_session_is_resumed_where_it_ran(
         assert host.said.get(timeout=10)["type"] == "got"
         where, *arguments = json.loads((commands / "ran.jsonl").read_text())
         assert Path(where).resolve() == binary.directory.resolve()
-        assert arguments == ["--bg", "--resume", "native-1", told["notice"]]
+        assert arguments == ["--bg", "--resume", "native-1", "--", told["notice"]]
         assert session in told["notice"] and "Are you there" not in told["notice"]
         # A session this machine never saw, a name that is a path, and a
         # client that is gone resume nothing and do not end the listener.

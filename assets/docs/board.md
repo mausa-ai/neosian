@@ -94,7 +94,8 @@ open tasks as they are worded now, and the decisions. Finished and dropped tasks
 earlier wordings stay behind, because they were written when nobody else read them. The
 agent first gets to read what your contact would, and it goes out when the agent repeats
 the call with the mark from that answer. It cannot be taken back. An agent can do this
-only in a turn that you started by writing, not in one that a chat or a reminder did.
+only in a turn that you started by writing, not in one that a chat or a reminder did,
+and not while such a turn runs in another session on the machine.
 
 In the chat it is a new board. It says who brought it along and how much was left out,
 and older times on it are shown as that side told them. The tasks keep their names. The

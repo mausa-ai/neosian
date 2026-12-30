@@ -12,6 +12,7 @@ use super::payload::{SESSION_START_EVENT, parse_payload};
 use crate::chat::checking::Check;
 use crate::chat::{machine, session, turn, unread, words};
 use crate::conversation::failed;
+use crate::messaging::standing::Standing;
 use crate::store::grammar::Actor;
 
 pub fn run(args: &Record, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
@@ -60,6 +61,8 @@ pub fn run(args: &Record, out: &mut impl Write, err: &mut impl Write) -> io::Res
             Some(Check::Told(told)) => Some(told),
             None => None,
         };
+        // What the chat tool may do in this turn rests on it.
+        Standing::note(&home, &id, &args.agent, &payload);
         envelope.tell(came);
         envelope.tell(turn::told(&payload, &args.agent, &id));
     }

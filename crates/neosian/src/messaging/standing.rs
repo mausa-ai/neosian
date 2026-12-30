@@ -8,8 +8,9 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::chat::checking::is_check;
 use crate::messaging::waking::LONGEST;
-use crate::record::payload::{PROMPT_EVENT, Payload, STOP_EVENT};
+use crate::record::payload::{PROMPT_EVENT, Payload, STOP_EVENT, TOOL_EVENT};
 
 /// The first words of the notice that starts a turn for a reminder.
 pub const REMINDER: &str = "[neosian reminder";
@@ -17,6 +18,8 @@ pub const REMINDER: &str = "[neosian reminder";
 const DELIVERY: &str = "[neosian delivery";
 const CHAT: &str = "[neosian chat]";
 const TASK: &str = "<task-notification>";
+/// Milliseconds after which a turn that still works is noted anew.
+const AGAIN: u64 = 600_000;
 
 /// Kept for one session, by the name its context banner gives it.
 #[derive(Clone, Default, Deserialize, PartialEq, Serialize)]
@@ -34,10 +37,21 @@ pub struct Standing {
     pub contact: bool,
     /// The client's permission mode at the last prompt.
     pub mode: String,
-    /// When the last turn began or ended, and when the person last wrote, in
-    /// milliseconds.
+    /// When the last turn began, was last seen at work or ended, and when the
+    /// person last wrote, in milliseconds.
     pub used: u64,
     pub person: u64,
+}
+
+/// Who began the turn that a session names.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Began {
+    Person,
+    /// Something else, or nothing is known of it.
+    Else,
+    /// The person began the named one. Another runs beside it that something else
+    /// began, and an agent can name a session that is not its own.
+    Unsure,
 }
 
 pub fn millis() -> u64 {
@@ -62,13 +76,32 @@ fn begins(prompt: &str, mark: &str) -> bool {
 }
 
 impl Standing {
+    /// What is known of `session` now.
     pub fn of(home: &Path, session: &str) -> Self {
-        let text = std::fs::read_to_string(file(home, session)).unwrap_or_default();
-        let mut now: Self = serde_json::from_str(&text).unwrap_or_default();
+        let mut now = Self::kept(home, session);
+        now.busy = now.runs_yet();
         // It could have been this one.
         let read = std::fs::read_to_string(unnamed(home)).unwrap_or_default();
         now.contact |= read.parse().is_ok_and(|read: u64| read > now.person);
         now
+    }
+
+    /// Whether its turn can still run. A session that crashed, or whose person
+    /// stopped it, never says that the turn is over.
+    fn runs_yet(&self) -> bool {
+        self.busy && self.used > millis().saturating_sub(LONGEST)
+    }
+
+    /// Whether the last turn of `session` was seen to end. One that was not may
+    /// still run, however long ago it began.
+    pub fn ended(home: &Path, session: &str) -> bool {
+        !Self::kept(home, session).busy
+    }
+
+    /// The same as it was written down.
+    fn kept(home: &Path, session: &str) -> Self {
+        let text = std::fs::read_to_string(file(home, session)).unwrap_or_default();
+        serde_json::from_str(&text).unwrap_or_default()
     }
 
     fn save(&self, home: &Path, session: &str) {
@@ -77,23 +110,35 @@ impl Standing {
     }
 
     /// Take note of a hook's call: whether a turn of the session begins with it.
-    pub fn note(home: &Path, session: &str, payload: &Payload) -> bool {
+    pub fn note(home: &Path, session: &str, agent: &str, payload: &Payload) -> bool {
         let text = |key: &str| payload.get(key).and_then(Value::as_str).unwrap_or("");
         if !text("agent_id").is_empty() {
             return false; // A subagent's.
         }
         match text("hook_event_name") {
             PROMPT_EVENT => {
-                Self::prompted(home, session, text("prompt"), text("permission_mode"));
+                // Vibe's schedule wrote it, and no person.
+                let check = is_check(payload, agent);
+                let mode = text("permission_mode");
+                Self::prompted(home, session, text("prompt"), mode, check);
                 return true;
             }
             "MailboxReceived" => {
-                Self::prompted(home, session, text("text"), "");
+                Self::prompted(home, session, text("text"), "", false);
             }
             STOP_EVENT => {
-                let mut now = Self::of(home, session);
+                let mut now = Self::kept(home, session);
                 if now.busy {
                     (now.busy, now.used) = (false, millis());
+                    now.save(home, session);
+                }
+            }
+            // It works on, also after an end that another hook took back.
+            TOOL_EVENT => {
+                let mut now = Self::kept(home, session);
+                let since = millis().saturating_sub(now.used);
+                if now.used > 0 && (!now.busy || since >= AGAIN) {
+                    (now.busy, now.used) = (true, millis());
                     now.save(home, session);
                 }
             }
@@ -102,11 +147,11 @@ impl Standing {
         false
     }
 
-    fn prompted(home: &Path, session: &str, prompt: &str, mode: &str) -> Self {
-        let before = Self::of(home, session);
+    fn prompted(home: &Path, session: &str, prompt: &str, mode: &str, check: bool) {
+        let before = Self::kept(home, session);
         let (chat, task) = (begins(prompt, CHAT), begins(prompt, TASK));
         let reminder = begins(prompt, REMINDER) || begins(prompt, DELIVERY);
-        let (away, used) = (chat || task || reminder, millis());
+        let (away, used) = (chat || task || reminder || check, millis());
         let now = Self {
             busy: true,
             away,
@@ -119,7 +164,6 @@ impl Standing {
             person: if away { before.person } else { used },
         };
         now.save(home, session);
-        now
     }
 
     /// The session read a chat with a contact.
@@ -128,7 +172,7 @@ impl Standing {
             crate::chat::closed::keep(&unnamed(home), &millis().to_string());
             return;
         };
-        let mut now = Self::of(home, session);
+        let mut now = Self::kept(home, session);
         if !now.contact {
             now.contact = true;
             now.save(home, session);
@@ -137,26 +181,52 @@ impl Standing {
 
     /// Whether a turn runs on this machine now that is `such`.
     fn runs(home: &Path, such: impl Fn(&Self) -> bool) -> bool {
-        let since = millis().saturating_sub(LONGEST);
-        let kept = std::fs::read_dir(home.join("reminders/turns")).ok();
-        let texts = kept.into_iter().flatten().flatten();
-        let mut turns = texts.filter_map(|one| {
-            let text = std::fs::read_to_string(one.path()).ok()?;
-            serde_json::from_str::<Self>(&text).ok()
-        });
-        turns.any(|turn| turn.busy && turn.used > since && such(&turn))
+        Self::beside(home, "", such)
     }
 
-    /// Whether the person began the turn that `session` is in. One that nothing
-    /// is known of has a client that tells nothing, or is a wrong name: then no
-    /// turn may run here that something else began.
-    pub fn typed(home: &Path, session: &str) -> bool {
+    /// The same of every session but this one.
+    fn beside(home: &Path, session: &str, such: impl Fn(&Self) -> bool) -> bool {
+        let own = file(home, session);
+        let kept = std::fs::read_dir(home.join("reminders/turns")).ok();
+        let paths = kept.into_iter().flatten().flatten().map(|one| one.path());
+        let mut turns = paths.filter(|path| *path != own).filter_map(|path| {
+            let text = std::fs::read_to_string(path).ok()?;
+            serde_json::from_str::<Self>(&text).ok()
+        });
+        turns.any(|turn| turn.runs_yet() && such(&turn))
+    }
+
+    /// Who began the turn that `session` is in. One that nothing is known of has
+    /// a client that tells nothing, or is a wrong name. For the person's own no
+    /// turn may run here that something else began: it could be the one that asks.
+    pub fn began(home: &Path, session: &str) -> Began {
         let named = Self::of(home, session);
-        let known = match named.used {
-            0 => !Self::runs(home, |turn| turn.away),
-            _ => named.busy && !named.away,
-        };
-        known && !crate::harness::is_child()
+        let theirs = named.used == 0 || (named.busy && !named.away);
+        match theirs && !crate::harness::is_child() {
+            true if !Self::runs(home, |turn| turn.away) => Began::Person,
+            true if named.used > 0 => Began::Unsure,
+            _ => Began::Else,
+        }
+    }
+
+    /// Whether a turn runs on this machine that a reminder started. Whoever asks
+    /// can be the one in it, also when it names another session.
+    pub fn woken(home: &Path) -> bool {
+        Self::runs(home, |turn| turn.reminder)
+    }
+
+    /// Why nothing goes on the page of `session` now, as the name of a sentence:
+    /// no turn runs in it, or one runs beside it that read a contact's words and
+    /// could have named it.
+    pub fn unshown(home: &Path, session: &str) -> Option<&'static str> {
+        let named = Self::of(home, session);
+        if named.used > 0 && !named.busy {
+            return Some("show_idle");
+        }
+        // Who read them without a name could be any of those that run.
+        let such = |turn: &Self| turn.contact || named.contact;
+        let own = Self::kept(home, session).contact;
+        (!own && Self::beside(home, session, such)).then_some("show_elsewhere")
     }
 
     /// Why what `session` writes into a reminder may come from a contact, as the
@@ -183,74 +253,4 @@ impl Standing {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::Standing;
-    use crate::testing::Scratch;
-    use serde_json::json;
-
-    fn prompt(home: &std::path::Path, text: &str) -> Standing {
-        let event = json!({"hook_event_name": "UserPromptSubmit", "prompt": text,
-            "permission_mode": "default"});
-        assert!(Standing::note(home, "s", event.as_object().unwrap()));
-        Standing::of(home, "s")
-    }
-
-    #[test]
-    fn a_turn_is_known_by_what_started_it() {
-        let scratch = Scratch::new("standing");
-        let home = scratch.path();
-        let chat = "[neosian chat] An agent of \"Ada\" wrote to you.";
-        let task = "<task-notification>\n<status>completed</status>";
-        assert_eq!(Standing::refusal(home, "s"), Some("wake_unknown"));
-        let person = prompt(home, "Please go on");
-        assert!(!person.away && person.mode == "default");
-        assert_eq!(Standing::refusal(home, "s"), None);
-        // What a contact wrote stays with the session until the person writes.
-        assert!(prompt(home, chat).away);
-        Standing::heard(home, Some("s"));
-        prompt(home, task);
-        assert_eq!(Standing::refusal(home, "s"), Some("wake_contact"));
-        prompt(home, "Thank you");
-        assert_eq!(Standing::refusal(home, "s"), None);
-        // A background task of a woken turn goes on with it, also after a chat.
-        // One that a chat started may be answered, but it wakes nothing either.
-        let woken = "The neosian-chat plugin sent a message:\n[neosian reminder — message 1]";
-        prompt(home, woken);
-        assert_eq!(Standing::refusal(home, "s"), Some("wake_chain"));
-        assert!(prompt(home, task).reminder);
-        assert!(!prompt(home, chat).reminder);
-        assert_eq!(Standing::refusal(home, "s"), Some("wake_chain"));
-        assert!(prompt(home, task).reminder);
-        assert!(!prompt(home, "Thank you").reminder && !prompt(home, task).reminder);
-        // A turn is over with its Stop, and a subagent's calls are not the session's.
-        for (more, busy) in [("a-1", true), ("", false)] {
-            let stop = json!({"hook_event_name": "Stop", "agent_id": more});
-            assert!(!Standing::note(home, "s", stop.as_object().unwrap()));
-            assert_eq!(Standing::of(home, "s").busy, busy);
-        }
-        // Another session's name helps only while a turn runs in it, and no turn
-        // that is held back does beside it.
-        let refusal = || Standing::refusal(home, "s");
-        assert_eq!(refusal(), Some("wake_unknown"));
-        prompt(home, "Go on");
-        assert_eq!(refusal(), None);
-        Standing::heard(home, Some("t"));
-        assert_eq!(refusal(), None);
-        let mut other = Standing::of(home, "t");
-        (other.busy, other.used) = (true, super::millis());
-        other.save(home, "t");
-        assert_eq!(refusal(), Some("wake_elsewhere"));
-        // A woken turn beside it may have it save nothing that wakes, but what the
-        // session finds out itself comes from no contact.
-        (other.contact, other.chain) = (false, true);
-        other.save(home, "t");
-        assert_eq!(refusal(), Some("wake_elsewhere"));
-        assert_eq!(Standing::doubt(home, "s"), None);
-        other.busy = false;
-        other.save(home, "t");
-        // One that did not say its name could have been any session here.
-        assert_eq!(refusal(), None);
-        std::fs::write(super::unnamed(home), (super::millis() + 1).to_string()).unwrap();
-        assert_eq!(Standing::refusal(home, "s"), Some("wake_contact"));
-    }
-}
+mod tests;

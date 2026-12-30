@@ -93,7 +93,8 @@ A prompt that begins with `/` runs a command. In Claude Code that is your own, a
 and of the built-in ones `/clear`, `/compact`, `/context`, `/init`, `/review` and
 `/security-review`. In OpenCode and Pi it is each command they list, and `/compact`. In
 Muse Code it is each skill, and `/compact`. In Codex it is `/compact`. The others open a panel that only the terminal can close, so the
-page says that they work only there. A line that begins with `!` or `#` is ordinary text for the agent.
+page says that they work only there. A line that begins with `!`, `#` or a
+path such as `/etc/hosts` is ordinary text for the agent.
 
 ## Turning it off
 

@@ -37,6 +37,30 @@ struct Stored {
     generation: u64,
 }
 
+impl Stored {
+    /// Take note that keys of `generation` were opened here, and refuse older ones
+    /// than the newest that were.
+    fn has_opened(&self, home: &Path, generation: u64) -> Result<()> {
+        if self.opened && generation == self.generation {
+            return Ok(());
+        }
+        // Read anew and alone: of two calls at once the one with the older keys
+        // must not have the last word.
+        let _lock = local::lock_secret(home, "chat.lock").map_err(Fail::Said)?;
+        let kept = local::read_secret::<Self>(home, FILE).map_err(Fail::Said)?;
+        let kept = kept.filter(|kept| kept.credential == self.credential);
+        let mut kept = kept.ok_or_else(|| Fail::said("needs_connect"))?;
+        if generation < kept.generation {
+            return Err(Fail::said("old_keys"));
+        }
+        if !kept.opened || generation > kept.generation {
+            (kept.opened, kept.generation) = (true, generation);
+            local::write_secret(home, FILE, &kept).map_err(Fail::Said)?;
+        }
+        Ok(())
+    }
+}
+
 /// A key not yet stored: made before a sign-in, kept once it succeeded.
 pub struct NewKey {
     secret: crypto::Key,
@@ -200,7 +224,7 @@ impl Machine {
     /// Register this machine's key, making one when `make` allows it, and
     /// open the keyring the person sealed to it.
     pub fn standing(&self, home: &Path, make: bool) -> Result<Standing> {
-        let (mut found, holder) = match stored(home, &self.state)? {
+        let (found, holder) = match stored(home, &self.state)? {
             Some(found) => found,
             None if make => {
                 NewKey::make().keep(home, &self.state).map_err(Fail::Said)?;
@@ -225,14 +249,7 @@ impl Machine {
         // A keyring without this machine's proof was not sealed by the person.
         let keyring = Keyring::open(&answer.account_id, &holder, &sealed)
             .map_err(|_| Fail::said("needs_connect"))?;
-        let generation = keyring.generation();
-        if generation < found.generation {
-            return Err(Fail::said("old_keys"));
-        }
-        if !found.opened || generation > found.generation {
-            (found.opened, found.generation) = (true, generation);
-            local::write_secret(home, FILE, &found).map_err(Fail::Said)?;
-        }
+        found.has_opened(home, keyring.generation())?;
         Ok(Standing::Open(keyring))
     }
 
@@ -242,5 +259,43 @@ impl Machine {
             Standing::Waiting(_) => Err(Fail::said("needs_connect")),
             Standing::NotSetUp => Err(Fail::said("needs_setup")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FILE, Fail, Stored, local};
+    use crate::testing::Scratch;
+
+    #[test]
+    fn the_newest_keys_a_machine_opened_stay_the_oldest_it_takes() {
+        let scratch = Scratch::new("chat-generation");
+        let home = scratch.path();
+        // As an earlier neosian kept it.
+        let text = "chat_format = 1\ncredential = \"c\"\nsecret = \"s\"\nopened = true\n";
+        let early: Stored = toml::from_str(text).unwrap();
+        assert_eq!(early.generation, 0);
+        local::write_secret(home, FILE, &early).unwrap();
+        let kept = || local::read_secret::<Stored>(home, FILE).unwrap().unwrap();
+        let old = || Fail::said("old_keys").text();
+        assert!(early.has_opened(home, 4).is_ok());
+        assert_eq!((kept().generation, kept().opened), (4, true));
+        for older in [1, 3] {
+            assert_eq!(kept().has_opened(home, older).unwrap_err().text(), old());
+        }
+        assert!(kept().has_opened(home, 4).is_ok() && kept().has_opened(home, 6).is_ok());
+        // A call that read the file before another one opened newer keys.
+        assert_eq!(early.has_opened(home, 5).unwrap_err().text(), old());
+        assert_eq!(kept().generation, 6);
+        // Another sign-in meanwhile has its own key, and its own beginning.
+        let other = Stored {
+            credential: "d".into(),
+            generation: 0,
+            opened: false,
+            ..kept()
+        };
+        local::write_secret(home, FILE, &other).unwrap();
+        assert!(early.has_opened(home, 9).is_err());
+        assert_eq!((kept().generation, kept().opened), (0, false));
     }
 }

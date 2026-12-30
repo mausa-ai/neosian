@@ -107,7 +107,8 @@ pub fn resume(known: &Known, notice: &str) -> Result<(), String> {
         return Err(fill("resume_unsupported", &[("agent", &known.agent)]));
     }
     let mut child = Command::new("claude")
-        .args(["--bg", "--resume", &known.native, notice])
+        // Whatever the notice begins with, it is a prompt and no option.
+        .args(["--bg", "--resume", &known.native, "--", notice])
         .current_dir(&known.directory)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

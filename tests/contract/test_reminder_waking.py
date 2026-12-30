@@ -335,6 +335,21 @@ def test_a_woken_turn_writes_in_no_chat_and_starts_no_other(
     for place, name in ((mine, session), (theirs, other)):
         assert chat(binary, "send", place, "Done", "--session", name).returncode != 0
     assert "a reminder started this one" in asked(binary, session)
+    # Nor does the name of one that the person works in: it could have read it.
+    hook(binary, PROMPT, "two", prompt="Tell them")
+    (binary.directory / "shot.png").write_bytes(b"")
+    shot = ("--picture", "shot.png", "--about", "The page")
+    for words in (("send", theirs, "Done"), ("send", mine, "Done"), ("show", *shot)):
+        sent = chat(binary, *words, "--session", other)
+        assert "cannot be certain that you are not in it" in sent.stderr, sent.stderr
+    # It shows nobody a picture either.
+    sent = chat(binary, "show", *shot, "--session", session)
+    assert "cannot write in a chat" in sent.stderr, sent.stderr
+    # When its turn is over the others write again, though its work is not done.
+    hook(binary, "Stop", last_assistant_message="Later")
+    sent = chat(binary, "send", mine, "Done", "--session", other)
+    assert sent.returncode == 0, sent.stderr
+    assert "it can write in no chat" in chat(binary, "send", mine, "Done").stderr
     # A chat's notice after it may be answered, and wakes nothing either.
     hook(binary, PROMPT, prompt="[neosian chat] An agent wrote.")
     sent = chat(binary, "send", mine, "Done", "--session", session)

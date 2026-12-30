@@ -81,12 +81,15 @@ pub(super) fn heard(home: &Path, session: Option<&str>, contact: bool) {
 
 /// Nobody watches a turn that a reminder started, so it writes in no chat: not
 /// to a contact, and not to an own agent that would write to one. While one
-/// runs here, a caller has to name a session that is in a turn.
+/// runs here nobody else writes either: the names of the other sessions are no
+/// secret, so the caller could be the one in it. Until its reminder is done, a
+/// caller has to name a session that is in a turn.
 pub(super) fn may_write(home: &Path, session: Option<&str>) -> Result<()> {
     let standing = Standing::of(home, session.unwrap_or_default());
     let known = standing.busy && !crate::harness::is_child();
     match known {
         _ if standing.busy && standing.reminder => Err(Fail::said("woken_silent")),
+        _ if Standing::woken(home) => Err(Fail::said("woken_elsewhere")),
         false if crate::messaging::waking::running(home) => Err(Fail::said("woken_unknown")),
         _ => Ok(()),
     }

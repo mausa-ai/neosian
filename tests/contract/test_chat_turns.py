@@ -161,8 +161,18 @@ def test_the_host_is_asked_seldom_and_left_alone_when_it_is_down(
     before = asked()
     assert said(binary, "vibe", "prompt")[0] == ""
     assert asked() == before
-    # Nothing was missed: it is told when the host is there again.
+    # That the person is here is kept all the same: it holds Vibe's schedule.
     kept = next((binary.home / "login/chat-turns").glob("*.json"))
+    state = json.loads(kept.read_text())
+    assert state["failed"] is True and state["checks"]["person"] > 0
+    state["checks"]["person"] = 1
+    kept.write_text(json.dumps(state))
+    said(binary, "vibe", "tool")
+    assert json.loads(kept.read_text()) == state
+    said(binary, "vibe", "prompt")
+    assert json.loads(kept.read_text())["checks"]["person"] > 1
+    assert asked() == before
+    # Nothing was missed: it is told when the host is there again.
     kept.write_text(json.dumps(json.loads(kept.read_text()) | {"failed": False}))
     assert "neosian chat]" in said(binary, "vibe", "prompt")[0]
 
@@ -292,8 +302,11 @@ def test_a_client_with_chats_alone_gets_a_hook_that_records_nothing(
         text, _ = said(binary, client, "start", "--tools", "chat")
         assert "this session is native-1" in text
         said(binary, client, "prompt", "--tools", "chat")
-    new = {str(path) for path in binary.home.rglob("*")} - before
-    assert new and all("login/chat-" in path for path in new), new
+    new = {path for path in binary.home.rglob("*") if str(path) not in before}
+    # Beside what it was told of, only who began its turn and when.
+    ours = ("login/chat-", "home/reminders")
+    assert new and all(any(one in str(path) for one in ours) for path in new), new
+    assert not [path for path in new if path.is_file() and "hello" in path.read_text()]
     # Memory added later records with the same hook.
     setup(binary, "--write", "--client", "cursor", "--root", str(binary.home))
     assert "--tools" not in (binary.directory / PLACES["cursor"]).read_text()

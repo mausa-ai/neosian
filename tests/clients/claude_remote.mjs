@@ -224,6 +224,19 @@ test('a command runs as one, and only if the page can see it end', async () => {
   assert.equal(host.sent()[0].later, false);
 });
 
+test('a prompt that begins with a path is a prompt', async () => {
+  const host = await started({ command: () => ({ text: 'ran' }) });
+  const texts = ['/Users/ada/app.py review this', '/etc/hosts', '//example.org/a what is this?', '/a/b\nand /context'];
+  for (const [id, text] of texts.entries()) await host.say({ do: 'prompt', id: String(id), text });
+  assert.deepEqual(host.prompts, texts.map(text => ({ text, asUser: true })));
+  assert.deepEqual([host.commands, host.sent().filter(one => one.kind === 'refused')], [[], []]);
+  // A path behind the name belongs to the command, on one line or on several.
+  await host.say({ do: 'prompt', id: 'c', text: '/compact keep /etc/hosts' });
+  await host.say({ do: 'prompt', id: 'd', text: '/compact\n/etc/hosts\nand the plan' });
+  assert.deepEqual(host.commands.map(one => one.args), ['keep /etc/hosts', '/etc/hosts\nand the plan']);
+  assert.equal(host.prompts.length, texts.length);
+});
+
 test('a command given at the terminal is on the page too', async () => {
   const host = await started();
   await host.run('command.run', { command: 'compact', args: '', origin: { kind: 'composer' } }, async () => ({ text: 'Compacted' }));
@@ -313,7 +326,14 @@ test('files, plans and questions are asked with all that decides', async () => {
   assert.deepEqual([edit.detail, edit.before, edit.change, edit.more], ['a.js', 'a', '', 'replace_all: true']);
   const outside = await ask('Write', { file_path: '/work/shop/../../etc/x', content: 'b' });
   assert.deepEqual([outside.detail, outside.change], ['/work/shop/../../etc/x', 'b']);
-  assert.equal((await ask('ExitPlanMode', { plan: '# Do it' })).plan, true);
+  const plan = await ask('ExitPlanMode', { plan: '# Do it' });
+  assert.deepEqual([plan.plan, plan.detail, plan.more], [true, '# Do it', '']);
+  // What comes with a plan or a question is agreed to with it.
+  const wide = await ask('ExitPlanMode', { plan: '# Do it', allowedPrompts: [{ tool: 'Bash', prompt: 'delete' }], remote: false });
+  assert.deepEqual([wide.plan, wide.detail, wide.more], [true, '# Do it', 'allowedPrompts: [{"tool":"Bash","prompt":"delete"}]']);
+  const questions = [{ question: 'Colour?', multiSelect: false, options: [{ label: 'Red' }] }];
+  const asks = await ask('AskUserQuestion', { questions, plan: 'x', description: 'why', metadata: { source: 'y' }, off: false });
+  assert.deepEqual([asks.questions.length, asks.plan, asks.why, asks.more], [1, false, 'why', 'plan: "x", metadata: {"source":"y"}']);
   const other = await ask('mcp__a__b', { one: 1, description: 'x' });
   assert.deepEqual([other.detail, other.why], ['{\n  "one": 1\n}', 'x']);
 });

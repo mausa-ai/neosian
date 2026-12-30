@@ -12,6 +12,28 @@ phase close names the version.
   new keys. A host that was broken into could have handed another machine the keys from
   before, and the removed machine could then have read what was written there. A machine
   now remembers the newest keys it has opened and refuses older ones.
+- **What a turn may do rests on who really started it.** Some turns that you did not start
+  counted as yours: every turn on a machine with messages alone, and one that Vibe's
+  scheduled look for messages began. An agent could also give the name of another session
+  that you work in. A contact now gets a picture or an old board only while no turn runs on
+  the machine that something else started. While a turn runs that a reminder started, no
+  session there writes in a chat. In Claude Code, the tools for boards and reminders now get
+  the session's real name too, as the one for chats did.
+- **A picture goes only on the page of the session that shows it.** That session must be in a
+  turn, a turn that a reminder started shows none, and none is shown elsewhere while a
+  session works on what a contact wrote. In a session that you open in your home directory,
+  only temporary files count as pictures to send.
+- **A session that crashed holds nobody up for good.** Its turn counts as over after two
+  hours without work, and so does a reminder's turn that nobody saw the end of.
+- **Remote control shows all that comes with a plan.** What Claude Code gives beside it, such
+  as permissions that it asks for, was left out. What comes beside a question is passed on
+  too, though the page does not show it yet. A prompt that begins with a path, such as
+  `/Users/ada/app.py`, is a prompt now and no unknown command. One very large event no
+  longer keeps the page from all that follow it.
+- Vibe's schedule remembers that you were there also while the host did not answer. Two
+  terminals can no longer follow one Muse session when one of them closes at the wrong
+  moment. A picture that fits in no size is refused, and a closed session is resumed with
+  its notice as a prompt, whatever it begins with.
 
 ## [3.13.0] - 2026-12-30
 

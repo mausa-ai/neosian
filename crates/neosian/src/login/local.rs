@@ -150,6 +150,12 @@ pub fn lock(home: &Path) -> Result<fs::File> {
         .map_err(|_| "cannot lock login configuration".into())
 }
 
+/// Hold what is kept beside the login under `name` for one change at a time.
+pub fn lock_secret(home: &Path, name: &str) -> Result<fs::File> {
+    crate::store::lock::acquire(&path(home, name)?)
+        .map_err(|_| "cannot lock private login configuration".into())
+}
+
 const OFF: &str = "capture-off.toml";
 
 #[derive(Serialize, Deserialize, PartialEq)]

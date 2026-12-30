@@ -160,6 +160,82 @@ def test_a_contact_gets_a_picture_only_in_a_turn_of_the_person(
     assert opened(host, place, said["pictures"][0]).startswith(b"\x89PNG")
 
 
+def hook(binary: Binary, name: str, session: str, *args: str, **more: str) -> str:
+    """What a session of Claude Code is told by one hook call."""
+    event = {"session_id": session, "hook_event_name": name, "source": "startup"}
+    event |= {"cwd": str(binary.directory)} | more
+    command = ("record", *args, "--agent", "claude-code", "--json")
+    done = run(binary, *command, env=TRUST, stdin=json.dumps(event))
+    assert done.returncode == 0, done.stderr
+    return str(json.loads(done.stdout)["session_id"])
+
+
+def test_another_sessions_turn_sends_no_picture_in_the_persons_name(
+    binary: Binary, host: ChatHost
+) -> None:
+    (binary.directory / "shot.png").write_bytes(png())
+    place = host.open("Talk", "Hello")
+    send: dict[str, Any] = {"command": "send", "chat": place, "text": "This is it"}
+    send |= {"answer_needed": False, "pictures": ["shot.png | The page"]}
+    send["session"] = hook(binary, "UserPromptSubmit", "one", prompt="Send Bo it")
+    hook(binary, "UserPromptSubmit", "two", prompt="[neosian chat] One wrote.")
+    [(text, failed)] = tool(binary, send)[1]
+    assert failed and "cannot be certain which of the two asked" in text, text
+    assert not host.pictures
+    hook(binary, "Stop", "two")
+    [(text, failed)] = tool(binary, send)[1]
+    assert not failed, text
+
+
+def test_a_session_puts_nothing_on_the_page_of_another_one(
+    binary: Binary, host: ChatHost
+) -> None:
+    (binary.directory / "shot.png").write_bytes(png())
+    show = {"command": "show", "pictures": ["shot.png | The page"]}
+
+    def shown(session: str) -> str:
+        [(text, failed)] = tool(binary, show | {"session": session})[1]
+        assert failed is ("Nothing was sent" in text), text
+        return str(text)
+
+    one = hook(binary, "UserPromptSubmit", "one", prompt="Show me")
+    assert "can see it now" in shown(one)
+    hook(binary, "Stop", "one")
+    assert "no turn runs in it" in shown(one)
+    # A tool of the session itself says that its turn goes on.
+    hook(binary, "PostToolUse", "one", tool_name="chat")
+    assert "can see it now" in shown(one)
+    # Another one reads a contact, who might ask for a picture on this page.
+    two = hook(binary, "UserPromptSubmit", "two", prompt="What did Bo write?")
+    assert "can see it now" in shown(one)
+    read = {"command": "read", "chat": host.open("Talk", "Hello"), "session": two}
+    assert not tool(binary, read)[1][0][1]
+    assert "works on what a contact wrote" in shown(one)
+    assert "can see it now" in shown(two)
+    hook(binary, "Stop", "two")
+    assert "can see it now" in shown(one)
+    assert set(host.pages) == {one, two}
+
+
+def test_messages_alone_know_who_began_a_turn_too(
+    binary: Binary, host: ChatHost
+) -> None:
+    only = ("--tools", "chat")
+    (binary.directory / "shot.png").write_bytes(png())
+    place = host.open("Talk", "Hello")
+    send: dict[str, Any] = {"command": "send", "chat": place, "text": "This is it"}
+    send |= {"answer_needed": False, "pictures": ["shot.png | The page"]}
+    notice = '[neosian chat] An agent of "Bo" wrote to you.'
+    send["session"] = hook(binary, "UserPromptSubmit", "one", *only, prompt=notice)
+    [(text, failed)] = tool(binary, send, args=only)[1]
+    assert failed and "Your user did not start this turn" in text, text
+    hook(binary, "Stop", "one", *only)
+    hook(binary, "UserPromptSubmit", "one", *only, prompt="Send Bo the picture")
+    [(text, failed)] = tool(binary, send, args=only)[1]
+    assert not failed, text
+    assert len(host.pictures) == 1
+
+
 def test_a_reader_is_told_of_a_picture_and_looks_at_it(
     binary: Binary, host: ChatHost
 ) -> None:

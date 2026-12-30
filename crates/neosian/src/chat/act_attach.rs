@@ -13,7 +13,7 @@ use super::service::{Chat, Chats};
 use super::show;
 use super::show_board as shown;
 use super::words::board::{fill, say};
-use crate::messaging::standing::Standing;
+use crate::messaging::standing::{Began, Standing};
 
 impl Request {
     /// Make a board, or say whether the project here uses one.
@@ -84,8 +84,13 @@ impl Request {
             return Err(Fail::said("bad_title"));
         }
         let name = show::named(chat.name.as_deref());
-        if !Standing::typed(home, self.need("session", self.session.as_ref())?) {
-            return Err(Fail::Said(fill("not_typed", &[("name", &name)])));
+        let why = match Standing::began(home, self.need("session", self.session.as_ref())?) {
+            Began::Person => None,
+            Began::Else => Some("not_typed"),
+            Began::Unsure => Some("typed_unsure"),
+        };
+        if let Some(why) = why {
+            return Err(Fail::Said(fill(why, &[("name", &name)])));
         }
         let held = chats.hold(one)?;
         self.may_write(home, &held)?;

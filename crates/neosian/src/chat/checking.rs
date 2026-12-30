@@ -96,7 +96,7 @@ fn word<'a>(payload: &'a Payload, key: &str) -> &'a str {
 }
 
 /// Whether this hook call is a check and not something the person wrote.
-pub(super) fn is_check(payload: &Payload, agent: &str) -> bool {
+pub(crate) fn is_check(payload: &Payload, agent: &str) -> bool {
     agent == CLIENT && moment(payload, agent) == Some(true) && ours(word(payload, "prompt"))
 }
 

@@ -299,10 +299,15 @@ pub fn told(payload: &Payload, agent: &str, session: &str) -> Option<Told> {
         kept.checks.set = true;
         kept.save(&home, session);
     }
-    if prompt && !checking::is_check(payload, agent) {
+    let person = prompt && !checking::is_check(payload, agent);
+    if person {
         kept.checks.seen(now);
     }
     if now < kept.next && (!prompt || kept.failed) || crate::clients::chat_notices::quiet(agent) {
+        // That the person is here counts also while the host is left alone.
+        if person {
+            kept.save(&home, session);
+        }
         return None;
     }
     // Noted before the host is asked, so that parallel tools ask once.

@@ -59,7 +59,7 @@ fn idle(home: &Path, session: &str) -> Option<u64> {
     let (switch, standing) = (Switch::of(home), Standing::of(home, session));
     let idle = millis().saturating_sub(standing.used) / 1000;
     let written = millis().saturating_sub(standing.person) / 1000 <= IDLE;
-    let ready = standing.used > 0 && !standing.busy && written;
+    let ready = standing.used > 0 && Standing::ended(home, session) && written;
     let fits = ready && switch.admits(&standing.mode) && !glance::muted(home);
     (fits && Woken::of(home).admits(millis())).then_some(idle)
 }
@@ -152,7 +152,8 @@ impl Watch {
         }
         self.next = Instant::now() + LOOK;
         let idle = idle(&self.home, &self.session);
-        if idle.is_none() && !running(&self.home) {
+        // The person hears of a turn that never ended, also when it counts no more.
+        if idle.is_none() && !Woken::begun(&self.home) {
             return None;
         }
         let selected = crate::profile::resolve::selected(None, &self.directory).ok()??;

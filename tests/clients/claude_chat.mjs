@@ -281,6 +281,30 @@ test('a chat call names the session that listens, whatever the agent said', asyn
   assert.deepEqual(await host.raise('tool.call', other), other);
 });
 
+test('boards and reminders are called by the session that listens too', async () => {
+  const host = await started();
+  const calls = ['mcp__neosian__board', 'mcp__neosian__messages', 'mcp__neosian-memory__messages']
+    .map(tool => ({ tool, command: 'list', session: 'another' }));
+  for (const call of calls) assert.deepEqual(await host.raise('tool.call', call), call);
+  await host.say(line({ event: 'ready', session: 'w-1' }));
+  for (const call of calls) {
+    assert.deepEqual(await host.raise('tool.call', call), { ...call, session: 'w-1' });
+  }
+  for (const tool of ['mcp__neosian__memory', 'mcp__other__messages', 'mcp__neosian__messages_all']) {
+    const call = { tool, command: 'list', session: 'another' };
+    assert.deepEqual(await host.raise('tool.call', call), call);
+  }
+  // Only reading the chat itself takes its notice away.
+  await host.raise('turn.start', {});
+  await host.say(told(ROOM, 'Bo'));
+  for (const call of calls) await host.raise('tool.call', { ...call, command: 'read', chat: ROOM });
+  await host.raise('turn.complete', { reason: 'answer' });
+  assert.equal(host.prompts.length, 1);
+  // Nor do they make a session one that can read chats.
+  const without = await started({ tools: () => ['mcp__neosian__board', 'mcp__neosian__messages'] });
+  assert.equal(without.children.length, 0);
+});
+
 test('another conversation in the same process gets its own listener', async () => {
   const host = await started();
   await host.raise('turn.start', {});

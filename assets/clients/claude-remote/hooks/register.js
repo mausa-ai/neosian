@@ -10,6 +10,7 @@ const READ = ['prompt', 'delivery']; // How a prompt comes into the conversation
 const PERSON = ['composer', 'bridge']; // Where the person's own prompts come from.
 // Built-in commands that end by themselves. Another may open a panel, which only the terminal closes.
 const ENDS = ['clear', 'compact', 'context', 'init', 'review', 'security-review'];
+const COMMAND = /^\/([^\s/]*)(?:\s+([^]*))?$/; // Not a path.
 const SHOWN = 8000; // The process shortens what the page shows; this only spares the pipe.
 const PIECE = 250; // How often what Claude says is passed on, in milliseconds.
 const SOON = 2000; // A process that ended by accident is started again after this,
@@ -71,6 +72,11 @@ function output(result) {
   return shorter([inner?.stdout, inner?.stderr].filter(one => typeof one === 'string' && one).join('\n'));
 }
 
+/** What else a call was given. What is off is as if it were not there. */
+function others(rest) {
+  return Object.entries(rest).filter(([, value]) => value !== false).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join(', ');
+}
+
 /** Everything the person has to see before they say yes: nothing of it is left out. */
 function question(tool, input) {
   const { description, ...rest } = input;
@@ -81,17 +87,16 @@ function question(tool, input) {
   if (Array.isArray(rest.questions)) {
     asked.questions = take('questions').map(one => ({ question: String(one.question), multiSelect: one.multiSelect === true,
       options: (one.options ?? []).map(({ label, description: means }) => ({ label: String(label), description: text(means) })) }));
-    return asked;
+    return { ...asked, more: others(rest) };
   }
-  if (text(rest.plan) !== undefined) return { ...asked, plan: true, detail: take('plan') };
+  if (text(rest.plan) !== undefined) return { ...asked, plan: true, detail: take('plan'), more: others(rest) };
   const main = ['command', 'file_path', 'url'].find(key => text(rest[key]) !== undefined);
   if (!main) return { ...asked, detail: JSON.stringify(rest, null, 2) };
   asked.detail = main === 'file_path' ? named(take(main)) : take(main);
   asked.before = text(rest.old_string) === undefined ? null : take('old_string');
   const change = ['new_string', 'content', 'new_source'].find(key => text(rest[key]) !== undefined);
   asked.change = change ? take(change) : null;
-  // What is off is as if it were not there.
-  asked.more = Object.entries(rest).filter(([, value]) => value !== false).map(([key, value]) => `${key}: ${JSON.stringify(value)}`).join(', ');
+  asked.more = others(rest);
   return asked;
 }
 
@@ -148,15 +153,15 @@ function prompt($, { id, text }) {
     later = later.filter(one => one.id !== id);
     tell($, { kind: 'refused', id, why: String(why?.message ?? why) });
   };
-  if (text.startsWith('/')) { command($, id, text, waits).catch(refused); return; }
+  const [found, name, args] = COMMAND.exec(text) ?? [];
+  if (found) { command($, id, name, args ?? '', waits).catch(refused); return; }
   // The person wrote it, so the agent reads it as the person's words.
   Promise.resolve($.prompt.submit({ text, asUser: true }))
     .then(result => { if (result?.drop !== undefined) refused(result.drop); }, refused);
 }
 
 /** What begins with a slash is a command, as it is at the terminal. */
-async function command($, id, text, waits) {
-  const [, name, args] = /^\/(\S*)\s*([^]*)$/.exec(text);
+async function command($, id, name, args, waits) {
   const known = (await $.command.list()).find(one => one.name === name);
   if (!known) throw new Error('unknown');
   if (known.source === 'builtin' && !ENDS.includes(name)) throw new Error('terminal');

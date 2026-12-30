@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::messaging::standing::millis;
 use crate::messaging::types::{InboxMessage, RESERVATION_SECONDS};
+use crate::messaging::waking::LONGEST;
 use crate::store::fileio::{atomic_write, private, private_mkdir};
 
 const HOURLY: usize = 10;
@@ -16,6 +17,11 @@ const HOURLY: usize = 10;
 pub const DAILY: usize = 3;
 const HOUR: u64 = 3_600_000;
 const DAY: u64 = 24 * HOUR;
+/// Between two looks at a turn that runs.
+const LOOKED: u64 = 60_000;
+/// One that nobody ended counts no more. The listeners look once more before,
+/// so that the person hears of it.
+const LOST: u64 = LONGEST + 5 * LOOKED;
 /// How long another process may hold the file.
 const PATIENCE: Duration = Duration::from_secs(1);
 
@@ -71,9 +77,13 @@ impl Woken {
 
     /// Whether a turn runs, or is about to.
     fn runs(&self, now: u64) -> bool {
-        let lapsed = |turn: &Turn| turn.at + RESERVATION_SECONDS as u64 * 1000 <= now;
-        let turn = self.now.as_ref();
-        turn.is_some_and(|turn| turn.confirmed || !lapsed(turn))
+        self.now.as_ref().is_some_and(|turn| {
+            let most = match turn.confirmed {
+                true => LOST,
+                false => RESERVATION_SECONDS as u64 * 1000,
+            };
+            turn.at + most > now
+        })
     }
 
     /// Whether this machine may start another one at all.
@@ -139,10 +149,15 @@ impl Woken {
         });
     }
 
+    /// Whether a turn began here that nobody has seen the end of.
+    pub fn begun(home: &Path) -> bool {
+        Self::of(home).now.is_some_and(|turn| turn.confirmed)
+    }
+
     /// The running turn, for one listener and once a minute.
     pub fn check(home: &Path) -> Option<Turn> {
         let now = millis();
-        let due = |turn: &Turn| turn.confirmed && turn.checked + 60_000 <= now;
+        let due = |turn: &Turn| turn.confirmed && turn.checked + LOOKED <= now;
         Self::of(home).now.filter(due)?;
         Self::change(home, |woken| {
             let turn = woken.now.as_mut().filter(|turn| due(turn))?;

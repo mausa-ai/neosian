@@ -53,6 +53,7 @@ which_board: "Say with board where this belongs: {{boards}}. What a contact read
 other_people: "The people on this board are not the ones in that chat, so it cannot go there. create makes a new one for the chat."
 too_many: "More than {{most}} entries would go along. Finish or drop some tasks first, or make a new board for the chat with create."
 not_typed: "Your user did not start this turn, so what {{name}} has not seen yet does not go out in it. Make a new board for the chat with create and write there what they need, or attach this one after your user has written to you."
+typed_unsure: "Another session on this machine works in a turn that your user did not start, and neosian cannot be certain which of the two asked, so what {{name}} has not seen yet does not go out now. Try again when that turn is over, or make a new board for the chat with create and write there what they need."
 attach_first: "Nothing is attached yet. This is what {{name}} would read, with their agents, in the chat {{chat}}. It cannot be taken back. {{left}} finished or dropped tasks stay behind, and so do earlier wordings. If something here is not for {{name}}, change it first, or make a new board for the chat with create. If all of it is, repeat this call with confirm {{mark}}."
 no_task: "There is no task '{{task}}' on the boards here. show lists them."
 many_tasks: "Several tasks fit '{{task}}'. Name one in full: {{tasks}}."

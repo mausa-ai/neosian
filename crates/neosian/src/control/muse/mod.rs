@@ -11,6 +11,7 @@ mod tests;
 use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -51,7 +52,8 @@ struct Rows {
     sessions: Vec<Row>,
 }
 
-/// A session that no other process of neosian follows, while this is held.
+/// A session that no other process of neosian follows, while this is held. Its
+/// file goes with it, and only its holder removes it.
 struct Claim(PathBuf, File);
 
 impl Claim {
@@ -61,14 +63,32 @@ impl Claim {
         private_mkdir(&folder).ok()?;
         let mut options = private();
         options.read(true).write(true).create(true).truncate(false);
-        let file = options.open(&path).ok()?;
-        file.try_lock().ok()?;
-        Some(Self(path, file))
+        Self::hold(path, |path| options.open(path))
     }
+
+    /// Lock the file that `open` finds at `path`. The holder before may remove it
+    /// between the two. The lock is then on a file that no other process finds,
+    /// and holds nobody off.
+    fn hold(path: PathBuf, mut open: impl FnMut(&Path) -> io::Result<File>) -> Option<Self> {
+        loop {
+            let file = open(&path).ok()?;
+            file.try_lock().ok()?;
+            if is_at(&file, &path) {
+                return Some(Self(path, file));
+            }
+        }
+    }
+}
+
+/// Whether `path` still leads to the file that is open.
+fn is_at(file: &File, path: &Path) -> bool {
+    let one = |found: io::Result<fs::Metadata>| found.ok().map(|at| (at.dev(), at.ino()));
+    one(file.metadata()).is_some_and(|open| one(fs::symlink_metadata(path)) == Some(open))
 }
 
 impl Drop for Claim {
     fn drop(&mut self) {
+        // While it is locked: whoever opened it before finds out once it has the lock.
         let _ = fs::remove_file(&self.0);
         let _ = self.1.unlock();
     }
