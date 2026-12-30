@@ -8,6 +8,13 @@ phase close names the version.
 
 ## [Unreleased]
 
+- **Your agents can show you pictures.** `show` in the `chat` tool puts up to four on the
+  page of the agent's session in your host's web app, between your question and its answer.
+  `send` puts them into an open chat, and `look` lets an agent see one it was sent. They
+  are encrypted on your machine. What is sent is a new picture without the place, the
+  program and whatever else the file held, and only from the directory the agent works in
+  or a temporary one. A contact gets one only in a turn you started. It needs a host that
+  offers it. See `neosian docs chat`.
 - **A question of Claude Code waits for you on the page.** In remote control, an answer
   counted only within 40 seconds, or 10 where Claude Code runs its plugins faster. After
   that the page said "You allowed it", and Claude Code still waited at the terminal. An

@@ -11,6 +11,7 @@ use serde_json::json;
 
 use super::act::Request;
 use super::cards::Change;
+use super::cli_pictures::Pictures;
 use super::host::Fail;
 use super::machine::{self, Standing};
 use super::service::with;
@@ -128,6 +129,8 @@ enum Command {
         #[arg(long)]
         reply_to: Option<u64>,
         #[command(flatten)]
+        pictures: Pictures,
+        #[command(flatten)]
         writing: Writing,
         #[command(flatten)]
         shared: Shared,
@@ -174,6 +177,8 @@ enum Command {
     },
     #[command(flatten)]
     Question(super::cli_questions::Command),
+    #[command(flatten)]
+    Picture(super::cli_pictures::Command),
     /// Listen for messages and print one JSON line for each.
     Wait(Waiting),
     /// What setup adds to an agent's own hooks: listen for the session whose
@@ -222,7 +227,7 @@ pub fn run(args: &Chat, out: &mut impl Write, err: &mut impl Write) -> io::Resul
         Err(message) => return failed(&Fail::Said(message), false, out, err),
     };
     let mut request = Request::default();
-    let mut agent = None;
+    let (mut agent, mut save) = (None, None);
     let shared = match &args.command {
         Command::Connect(shared) => return connect(&home, shared.json, out, err),
         Command::Status(shared) => return status(&home, shared.json, out, err),
@@ -240,6 +245,11 @@ pub fn run(args: &Chat, out: &mut impl Write, err: &mut impl Write) -> io::Resul
         Command::Question(asked) => {
             let (by, shared) = asked.request(&mut request);
             agent = by;
+            shared
+        }
+        Command::Picture(pictured) => {
+            let (by, file, shared) = pictured.request(&mut request);
+            (agent, save) = (by, file);
             shared
         }
         Command::Contacts(shared) => {
@@ -280,10 +290,12 @@ pub fn run(args: &Chat, out: &mut impl Write, err: &mut impl Write) -> io::Resul
             chat,
             text: said,
             reply_to,
+            pictures,
             writing: by,
             shared,
         } => {
             request.command = "send".into();
+            request.pictured.files = pictures.given();
             request.reply_to = *reply_to;
             (request.chat, request.text) = (Some(chat.clone()), text(said)?);
             agent = by.fill(&mut request);
@@ -328,7 +340,8 @@ pub fn run(args: &Chat, out: &mut impl Write, err: &mut impl Write) -> io::Resul
             shared
         }
     };
-    match request.act(&home, agent.as_deref()) {
+    let done = request.act(&home, agent.as_deref());
+    match done.and_then(|answer| super::cli_pictures::saved(answer, save)) {
         Ok(answer) if shared.json => writeln!(out, "{}", answer.json).map(|()| 0),
         Ok(answer) => writeln!(out, "{}", answer.text).map(|()| 0),
         Err(fail) => failed(&fail, shared.json, out, err),

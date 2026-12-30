@@ -5,10 +5,11 @@
 use serde_json::Value;
 
 use super::card::Card;
-use super::crypto::{Refused, b64, derive, joined, key, labelled, random};
+use super::crypto::{Refused, b64, derive, joined, key, labelled, random, unb64};
 use super::envelope::{About, Envelope, Kind, TEXT_BYTES, Tag, Tags};
 use super::keys::{Bundle, Holder, Keyring, follow};
 use super::people::{Listed, Person, one_line};
+use super::pictures::Picture;
 
 fn vectors() -> Value {
     serde_json::from_str(include_str!("vectors.json")).unwrap()
@@ -109,6 +110,22 @@ fn members_open_messages_and_every_change_is_refused() {
         for reader in [&ada, &bo] {
             assert!(envelope.read(reader, &sign).is_err(), "{}", case["why"]);
         }
+    }
+}
+
+#[test]
+fn a_picture_opens_and_nothing_that_was_changed_does() {
+    let all = &vectors()["pictures"];
+    let opened = |case: &Value| {
+        let listed = Picture::list(&serde_json::json!([case["picture"]]));
+        let sealed = unb64(text(&case["sealed"])).unwrap();
+        listed[0].open(text(&case["chat"]), &sealed)
+    };
+    assert_eq!(b64(&opened(all).unwrap()), text(&all["data"]));
+    let refused = all["refused"].as_array().unwrap();
+    assert_eq!(refused.len(), 7);
+    for case in refused {
+        assert!(opened(case).is_err(), "{}", case["why"]);
     }
 }
 

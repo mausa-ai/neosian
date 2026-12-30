@@ -118,6 +118,7 @@ impl Request {
                 Ok(Answer {
                     text: shown::boards(&found),
                     json: json!({"boards": found.iter().map(shown::listed).collect::<Vec<_>>()}),
+                    seen: None,
                 })
             }
             "show" => self.show(home, chats),
@@ -169,6 +170,7 @@ impl Request {
             return Ok(Answer {
                 text: shown::task(held, task, &me),
                 json: json!({"board": held.chat.id, "task": shown::row(held, task)}),
+                seen: None,
             });
         }
         for held in &mut boards {
@@ -187,6 +189,7 @@ impl Request {
         Ok(Answer {
             text,
             json: json!({"boards": json}),
+            seen: None,
         })
     }
 
@@ -230,6 +233,7 @@ impl Request {
         Ok(Answer {
             text: read_by(&held.chat, fill(key, &[("task", short(&id))])),
             json: json!({"board": held.chat.id, "id": id}),
+            seen: None,
         })
     }
 
@@ -364,6 +368,7 @@ impl Request {
                 fill(&format!("did_{}", self.command), &name),
             ),
             json: json!({"board": held_here.chat.id, "task": shown::row(held_here, task)}),
+            seen: None,
         })
     }
 }

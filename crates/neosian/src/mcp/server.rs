@@ -5,6 +5,8 @@
 //! MCP's vocabulary (text content, in-band `isError`, the reminder as a
 //! second block).
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value, json};
 
 use super::rpc::{Answer, Handler, INVALID_PARAMS, negotiate};
@@ -121,8 +123,10 @@ impl Server {
     pub fn with_chat(mut self, config: super::tools::chat::Config) -> Self {
         self.tools.push(super::tools::chat::tool(&config));
         self.tools.push(super::tools::board::tool());
-        if let Some(looks) = crate::chat::hearing::instruction(config.agent()) {
-            self.instructions = format!("{}\n{looks}", self.instructions.trim_end());
+        let shows = crate::chat::words::passage("instructions_show", &[]);
+        let looks = crate::chat::hearing::instruction(config.agent());
+        for more in [Some(shows), looks].into_iter().flatten() {
+            self.instructions = format!("{}\n{more}", self.instructions.trim_end());
         }
         self.chat = Some(config);
         self
@@ -290,6 +294,10 @@ fn result(outcome: Outcome) -> Answer {
     let mut content = vec![json!({"text": text, "type": "text"})];
     if let Some(reminder) = &outcome.reminder {
         content.push(json!({"text": reminder, "type": "text"}));
+    }
+    if let Some(seen) = &outcome.seen {
+        let data = STANDARD.encode(&seen.data);
+        content.push(json!({"data": data, "mimeType": seen.kind, "type": "image"}));
     }
     Answer::Result(json!({"content": content, "isError": is_error}))
 }

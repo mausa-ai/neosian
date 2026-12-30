@@ -40,6 +40,7 @@ impl Request {
         Ok(Answer {
             text,
             json: shown::listed(&one),
+            seen: None,
         })
     }
 
@@ -71,6 +72,7 @@ impl Request {
                 fill("did_attach", &[("board", short(&one.chat.id))]),
             ),
             json: shown::listed(one),
+            seen: None,
         };
         if one.chat.contact == chat.contact {
             return Ok(attached(&chats.move_board(&one.chat, &chat)?));
@@ -110,6 +112,7 @@ impl Request {
                 shown::board(&page, &me, true)
             ),
             json: json!({"attached": false, "confirm": mark, "board": shown::held(&page)}),
+            seen: None,
         })
     }
 }

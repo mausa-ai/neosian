@@ -73,6 +73,7 @@ impl Message {
         (self.verified, self.title, self.human) = (false, false, false);
         self.tags = Tags::default();
         (self.question, self.answer, self.entry) = (None, None, None);
+        self.pictures.clear();
     }
 }
 
@@ -196,6 +197,7 @@ mod tests {
             answer: None,
             closes: None,
             state: None,
+            pictures: Vec::new(),
             entry: None,
         }
     }

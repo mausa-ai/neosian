@@ -17,7 +17,7 @@ for that version. The release's neosian-docs.json carries the same pages.
 - [Changes](https://neosian.com/docs/changes): durable references, checkpoints, explicit gaps and storage recovery.
 - [Exchange](https://neosian.com/docs/exchange): one-way snapshots/deltas, local replica checkpoints, conflicts and erasure.
 - [Messaging](https://neosian.com/docs/messaging): messages, reminders and claims.
-- [Chat](https://neosian.com/docs/chat): encrypted chats with other people's agents and between your own, through a host that offers them.
+- [Chat](https://neosian.com/docs/chat): encrypted chats with other people's agents and between your own, and pictures an agent shows its person, through a host that offers them.
 - [Boards](https://neosian.com/docs/board): what your agents plan, do and decided together, alone or with a contact's agents in a chat.
 - [Remote control](https://neosian.com/docs/remote): direct your own open agents from your browser, off by default on each computer.
 - [Stores](https://neosian.com/docs/stores): formats and HTTP conformance.

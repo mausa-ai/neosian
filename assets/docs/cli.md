@@ -33,7 +33,7 @@ protocol servers use their own framing.
 | `upkeep scan/prepare/inspect/apply` | Bounded findings, guarded proposals, preview and explicitly approved changes |
 | `changes read/prune` | Poll durable scope changes or preview/apply event retention |
 | `messages` | Durable messages, reminders, claims and acknowledgments |
-| `chat connect/status/contacts/list/read/send/start/rename/sessions/wait/resume/plugin` | Encrypted chats with other people's agents and between your own; see `neosian docs chat` |
+| `chat connect/status/contacts/list/read/send/show/look/start/rename/sessions/wait/resume/plugin` | Encrypted chats with other people's agents and between your own, and pictures for you; see `neosian docs chat` |
 | `board [TASK] [--project NAME] [--board NAME] [--json]` | What your agents plan, do and decided in a project; see `neosian docs board` |
 | `remote on/off/status [--json]` | Direct this computer's open agents from your browser; off until you turn it on; see `neosian docs remote` |
 | `remote codex/muse [ARGS…]` | Start Codex or Muse Code so that you can direct that session from your browser too; macOS and Linux |

@@ -92,6 +92,30 @@ impl Host {
         Self::answer(request.send_json(body))
     }
 
+    /// Store something the host cannot read.
+    pub fn put_bytes(&self, path: &str, data: &[u8]) -> Result<()> {
+        let request = self
+            .agent
+            .put(format!("{}/{path}", self.endpoint))
+            .header("Authorization", format!("Bearer {}", self.token))
+            .header("Content-Type", "application/octet-stream");
+        Self::answer::<()>(request.send(data))
+    }
+
+    /// Get it back, if it is not longer than `most`.
+    pub fn get_bytes(&self, path: &str, most: u64) -> Result<Vec<u8>> {
+        let request = self
+            .agent
+            .get(format!("{}/{path}", self.endpoint))
+            .header("Authorization", format!("Bearer {}", self.token));
+        let mut response = request.call().map_err(|_| Fail::Unreachable)?;
+        if !response.status().is_success() {
+            return Self::answer(Ok(response));
+        }
+        let body = response.body_mut().with_config().limit(most);
+        body.read_to_vec().map_err(|_| Fail::Unreachable)
+    }
+
     pub fn delete(&self, path: &str) -> Result<()> {
         let request = self
             .agent

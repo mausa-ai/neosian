@@ -54,6 +54,9 @@ class ChatHost(Host):
     # Where the questions are, by chat and number, as the host keeps them.
     questions: dict[tuple[str, int], dict[str, Any]] = field(default_factory=dict)
     sides: dict[tuple[str, int], Any] = field(default_factory=dict)
+    # Encrypted pictures by chat and ID, and where each session shows its person some.
+    pictures: dict[tuple[str, str], bytes] = field(default_factory=dict)
+    pages: dict[str, str] = field(default_factory=dict)
     # What the answer to a message says of the person's own agents.
     heard: list[dict[str, Any]] = field(default_factory=list)
     # The listening connection: what it said, and what to tell it.
@@ -204,6 +207,21 @@ class ChatHost(Host):
             return 200, {"sessions": self.sessions}
         if parts == ["questions"]:
             return 200, self.open_questions(query)
+        if parts == ["shown"]:
+            place = self.pages.get(query["of"])
+            return 200, {"chat": self.row(place) if place else None}
+        if parts == ["chats"] and data.get("kind") == "session":
+            assert set(data) == {"id", "kind", "session", "title"}
+            if data["session"] in self.pages:
+                return 409, {"code": "chat_shown_exists", "message": "no"}
+            self.pages[data["session"]] = data["id"]
+            kept_page: dict[str, Any] = {
+                "contact": None,
+                "messages": [data["title"]],
+                "unread": 0,
+            }
+            self.chats[data["id"]] = kept_page
+            return 201, self.row(data["id"])
         if parts == ["chats"] and data:
             messages = [data["title"], data["message"]]
             self.chats[data["id"]] = {
@@ -227,7 +245,18 @@ class ChatHost(Host):
             return 404, {"code": "chat_not_found", "message": "No such chat"}
         if parts[2:3] == ["questions"]:
             return self.question(parts[1], parts[3:], query)
+        if parts[2:3] == ["pictures"]:
+            one = (parts[1], parts[3])
+            if data:
+                assert self.pictures.setdefault(one, data["raw"]) == data["raw"]
+                return 204, {}
+            if one not in self.pictures:
+                return 404, {"code": "chat_picture_not_found", "message": "gone"}
+            return 200, {"raw": self.pictures[one]}
         if parts[2:] == ["messages"] and data:
+            assert all(
+                (parts[1], one) in self.pictures for one in data.get("pictures", [])
+            )
             ids = [envelope["id"] for envelope in kept["messages"]]
             envelope = data["envelope"]
             if envelope["id"] in ids:

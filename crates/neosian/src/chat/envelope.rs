@@ -10,6 +10,7 @@ use super::crypto::{
     unb64,
 };
 use super::keys::{Bundle, Keyring};
+use super::pictures::Picture;
 use super::question::{Answered, Asked};
 use crate::store::time::Stamp;
 
@@ -120,6 +121,7 @@ pub struct About {
     pub answer: Option<Answered>,
     /// What it does on a board (`board.rs`).
     pub entry: Option<Map<String, Value>>,
+    pub pictures: Vec<Picture>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -151,6 +153,7 @@ impl Content {
                 question: found.get("question").and_then(Asked::read),
                 answer: found.get("answer").and_then(Answered::read),
                 entry: found.get("entry").and_then(Value::as_object).cloned(),
+                pictures: found.get("pictures").map(Picture::list).unwrap_or_default(),
             },
         })
     }
@@ -270,6 +273,10 @@ impl Envelope {
             "tags": about.tags, "question": about.question, "answer": about.answer});
         if let Some(entry) = &about.entry {
             plain["entry"] = json!(entry);
+        }
+        if !about.pictures.is_empty() {
+            let pictures = about.pictures.iter().map(Picture::written);
+            plain["pictures"] = pictures.collect();
         }
         let plain = serde_json::to_vec(&plain).map_err(|_| Refused)?;
         envelope.body = b64(&encrypt(&content, ZERO, &head, &plain));

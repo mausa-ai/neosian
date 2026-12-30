@@ -9,6 +9,7 @@ use super::card::Card;
 use super::envelope::{About, Envelope, Kind, TEXT_BYTES};
 use super::host::{Fail, Result};
 use super::keys::Bundle;
+use super::pictures::Picture;
 use super::question::{Answered, Asked};
 use super::service::{Chat, Chats, StoredChat, title};
 use super::words::{fill, say};
@@ -31,9 +32,11 @@ pub struct Sent {
 }
 
 /// What is sent, and what the host has to know of it beside the envelope.
+#[derive(Clone, Copy)]
 pub enum Said<'a> {
     Title(&'a str),
-    Text(&'a str),
+    /// With the pictures it has, which the host stored already.
+    Text(&'a str, &'a [Picture]),
     Question(&'a Asked),
     /// The number of the question, and the answer in words.
     Answer(u64, &'a Answered, &'a str),
@@ -104,7 +107,13 @@ impl Chats {
         let (mut wake, mut body) = (None, json!({}));
         let (kind, text) = match said {
             Said::Title(title) => (Kind::Title, (*title).to_owned()),
-            Said::Text(text) => (Kind::Message, (*text).to_owned()),
+            Said::Text(text, pictures) => {
+                about.pictures = pictures.to_vec();
+                if !pictures.is_empty() {
+                    body["pictures"] = pictures.iter().map(|one| json!(one.id)).collect();
+                }
+                (Kind::Message, (*text).to_owned())
+            }
             Said::Question(asked) => {
                 about.question = Some((*asked).clone());
                 body["question"] = json!(true);
@@ -133,11 +142,15 @@ impl Chats {
         body["wake"] = json!(wake);
         body["session"] = json!(self.me.session);
         body["card"] = json!(card.or_else(|| self.me.card.clone()));
-        let path = format!("chats/{}/messages", chat.id);
+        self.post(&chat.id, &body)
+    }
+
+    pub(super) fn post(&self, chat: &str, body: &Value) -> Result<Sent> {
+        let path = format!("chats/{chat}/messages");
         // The host answers a repeated envelope with the stored message, so a
         // lost answer is asked for again and never becomes a second message.
-        let sent: Result<Sent> = match self.host.post(&path, &body) {
-            Err(Fail::Unreachable) => self.host.post(&path, &body),
+        let sent: Result<Sent> = match self.host.post(&path, body) {
+            Err(Fail::Unreachable) => self.host.post(&path, body),
             done => done,
         };
         match sent {

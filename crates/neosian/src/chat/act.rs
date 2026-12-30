@@ -5,12 +5,14 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+use super::act_pictures::{Pictured, Seen, may_send};
 use super::act_questions::Asking;
 use super::calling::Aim;
 use super::cards::Change;
 use super::host::{Fail, Result};
+use super::pictures;
 use super::reading::Window;
-use super::service::{Chats, with};
+use super::service::{Chats, SECONDS, with, within};
 use super::session::Me;
 use super::show;
 use super::turn;
@@ -18,11 +20,13 @@ use super::words::{fill, say};
 use super::writing::{Said, Target};
 use crate::messaging::standing::Standing;
 
-pub const COMMANDS: [&str; 13] = [
+pub const COMMANDS: [&str; 15] = [
     "contacts",
     "list",
     "read",
     "send",
+    "show",
+    "look",
     "start",
     "rename",
     "sessions",
@@ -51,6 +55,7 @@ pub struct Request {
     pub answer_needed: Option<bool>,
     pub change: Change,
     pub asking: Asking,
+    pub pictured: Pictured,
     pub after: Option<u64>,
     pub before: Option<u64>,
     pub limit: Option<i64>,
@@ -59,10 +64,12 @@ pub struct Request {
 pub struct Answer {
     pub text: String,
     pub json: Value,
+    /// The picture that was looked at.
+    pub seen: Option<Seen>,
 }
 
 fn answer(text: String, json: Value) -> Result<Answer> {
-    Ok(Answer { text, json })
+    Ok(Answer::new(text, json))
 }
 
 /// The session saw a contact's words: what it saves now starts no turn.
@@ -124,6 +131,9 @@ impl Request {
 
     /// Do it. `agent` is who reads and writes, as the other side sees it.
     pub fn act(&self, home: &Path, agent: Option<&str>) -> Result<Answer> {
+        if !["send", "show"].contains(&self.command.as_str()) {
+            self.ready()?; // Pictures with anything else are refused.
+        }
         let me = Me::here(agent, self.session.as_deref());
         let with = |act: &dyn Fn(&Chats) -> Result<Answer>| with(home, &me, act);
         match self.command.as_str() {
@@ -163,12 +173,26 @@ impl Request {
                     title = super::service::title(self.need("title", self.title.as_ref())?);
                     Said::Title(&title)
                 } else {
-                    Said::Text(self.need("text", self.text.as_ref())?)
+                    Said::Text(self.need("text", self.text.as_ref())?, &[])
                 };
                 let aim = if naming { Aim::default() } else { self.aim()? };
-                with(&|chats| {
+                // They are read before anything is asked of the host.
+                let ready = self.ready()?;
+                let seconds = match ready.is_empty() {
+                    true => SECONDS,
+                    false => super::act_pictures::SECONDS,
+                };
+                within(home, &me, seconds, |chats| {
                     let found = chats.chat(chat)?;
-                    self.may_write(home)?;
+                    may_send(home, self, &found)?;
+                    let pictures = match found.title {
+                        Some(_) => chats.upload(&found.id, &ready)?,
+                        None => Vec::new(), // It is refused below.
+                    };
+                    let said = match said {
+                        Said::Text(text, _) => Said::Text(text, &pictures),
+                        _ => said,
+                    };
                     let sent = chats.send(&found, &said, &self.target, &aim)?;
                     turn::took(home, &me, &found.id);
                     let mut said = if let Said::Title(title) = &said {
@@ -177,6 +201,10 @@ impl Request {
                         let number = sent.seq.to_string();
                         vec![fill("sent", &[("seq", &number), ("chat", &found.id)])]
                     };
+                    if !pictures.is_empty() {
+                        let sent = pictures::sent(&pictures);
+                        said.push(fill("sent_pictures", &[("pictures", &sent)]));
+                    }
                     said.extend(chats.told(&sent.heard));
                     if !naming && !aim.answer_needed {
                         said.push(say("heard_none"));
@@ -185,6 +213,7 @@ impl Request {
                     answer(said.join("\n"), json)
                 })
             }
+            "show" | "look" => self.act_on_pictures(home, &me),
             "start" => {
                 let title = self.need("title", self.title.as_ref())?;
                 let text = self.need("text", self.text.as_ref())?;

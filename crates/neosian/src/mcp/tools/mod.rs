@@ -34,6 +34,8 @@ use crate::memory::dispatch::Memory;
 pub struct Outcome {
     pub result: Result<String, String>,
     pub reminder: Option<String>,
+    /// A picture the model is given beside the text.
+    pub seen: Option<crate::chat::act_pictures::Seen>,
 }
 
 impl Outcome {
@@ -41,6 +43,7 @@ impl Outcome {
         Self {
             result: Ok(data.into()),
             reminder: None,
+            seen: None,
         }
     }
 
@@ -48,6 +51,7 @@ impl Outcome {
         Self {
             result: Err(error.into()),
             reminder: None,
+            seen: None,
         }
     }
 
@@ -82,6 +86,7 @@ impl From<crate::memory::dispatch::Outcome> for Outcome {
         Self {
             result: outcome.result,
             reminder: outcome.reminder,
+            seen: None,
         }
     }
 }

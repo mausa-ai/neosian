@@ -37,15 +37,15 @@ def host() -> Iterator[ChatHost]:
         yield found
 
 
-def tool(
+def served(
     binary: Binary,
     *calls: dict[str, Any],
     args: tuple[str, ...] = (),
     name: str = "chat",
     client: str = "claude-code",
     env: dict[str, str] | None = None,
-) -> Any:
-    """The tools listed, and what each call of `name` answered: (text, failed)."""
+) -> list[Any]:
+    """The answers of the server: to the start, the list of tools and each call."""
     requests = [
         {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}},
         {"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
@@ -60,7 +60,12 @@ def tool(
     known = {**TRUST, **(env or {})}
     result = run(binary, "mcp", *actor, *args, env=known, stdin=lines)
     assert result.returncode == 0, result.stderr
-    answers = [json.loads(line)["result"] for line in result.stdout.splitlines()]
+    return [json.loads(line)["result"] for line in result.stdout.splitlines()]
+
+
+def tool(binary: Binary, *calls: dict[str, Any], **how: Any) -> Any:
+    """The tools listed, and what each call of `name` answered: (text, failed)."""
+    answers = served(binary, *calls, **how)
     said = [(one["content"][0]["text"], one["isError"]) for one in answers[2:]]
     return answers[1]["tools"], said
 

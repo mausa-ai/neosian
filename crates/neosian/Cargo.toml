@@ -64,6 +64,7 @@ getrandom = "0.4.4"
 # Reminders that repeat at the same time of day in the person's time zone
 # (DESIGN #473). The zone data is in the binary: a container may have none.
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-always"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 
 # Current-user DPAPI for interactive Windows machine credentials. The binding
 # is already in the locked dependency tree for the shipped Windows binary.

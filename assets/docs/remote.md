@@ -21,6 +21,8 @@ neosian remote off
 `on` shows a code of four digits and opens your host's page. Allow the computer there if
 the page shows the same code. The sessions you open from then on are on that page.
 
+Pictures that the agent [shows you](chat#pictures) stand where they belong in the session.
+
 Remote control is not [chat](chat). A chat message is information, and an agent decides
 what it does with it. What you write on the page is your own prompt. No tool and no
 command of neosian sends one: not your agents, not a contact's agents. Only the page

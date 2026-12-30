@@ -15,11 +15,14 @@ use super::host::{Fail, Host, Result};
 use super::keys::Keyring;
 use super::machine;
 use super::people::{Listed, Person, id, label, one_line};
+use super::pictures::Picture;
 use super::question::{Answered, Asked};
 use super::session::{Me, is_name};
 use super::words::fill;
 
 const TITLE_CHARS: usize = 120;
+/// How long the host has for an answer.
+pub(super) const SECONDS: u64 = 15;
 
 #[derive(Deserialize)]
 pub(super) struct StoredMessage {
@@ -96,6 +99,7 @@ pub struct Message {
     pub closes: Option<u64>,
     /// Where the question is, when the chat was read.
     pub state: Option<State>,
+    pub pictures: Vec<Picture>,
     /// What it does on a board.
     #[serde(skip)]
     pub(super) entry: Option<Map<String, Value>>,
@@ -158,7 +162,7 @@ pub struct Chats {
 /// Open the chats and do one thing. Keys that changed meanwhile are read
 /// again once: a new machine or a contact's new keys are not an error.
 pub fn with<T>(home: &Path, me: &Me, act: impl Fn(&Chats) -> Result<T>) -> Result<T> {
-    within(home, me, 15, act)
+    within(home, me, SECONDS, act)
 }
 
 /// The same, with a host that has `seconds` for each answer.
@@ -270,6 +274,7 @@ impl Chats {
             answer: None,
             closes: None,
             state: None,
+            pictures: Vec::new(),
             entry: None,
         };
         let Ok(envelope) = serde_json::from_value::<Envelope>(stored.envelope.clone()) else {
@@ -309,6 +314,9 @@ impl Chats {
         (message.reply_to, message.tags) = (about.reply_to, about.tags);
         (message.question, message.answer) = (about.question, about.answer);
         message.entry = about.entry.filter(|_| envelope.kind == Kind::Entry);
+        if envelope.kind == Kind::Message {
+            message.pictures = about.pictures;
+        }
         (message, envelope.members())
     }
 

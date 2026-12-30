@@ -9,9 +9,11 @@ use serde_json::{Map, Value};
 use super::{Outcome, Tool, integer, strings, text};
 use crate::assets::{CHAT, block, mapping};
 use crate::chat::act::{COMMANDS, Request};
+use crate::chat::act_pictures::Pictured;
 use crate::chat::act_questions::Asking;
 use crate::chat::cards::Change;
 use crate::chat::hearing;
+use crate::chat::words::say;
 use crate::chat::writing::Target;
 use crate::mcp::schema::{Field, Kind, Presence};
 use crate::mcp::server::Server;
@@ -26,7 +28,7 @@ const fn optional(name: &'static str, kind: Kind) -> Field {
     }
 }
 
-const FIELDS: [Field; 23] = [
+const FIELDS: [Field; 26] = [
     Field {
         name: "command",
         kind: Kind::Literal(&COMMANDS),
@@ -40,6 +42,9 @@ const FIELDS: [Field; 23] = [
     optional("answer_needed", Kind::Bool),
     optional("reply_to", Kind::Int),
     optional("to", Kind::Str),
+    optional("pictures", Kind::StrList),
+    optional("message", Kind::Int),
+    optional("picture", Kind::Int),
     optional("options", Kind::StrList),
     optional("recommended", Kind::Int),
     optional("question", Kind::Int),
@@ -131,6 +136,11 @@ fn call(server: &Server, arguments: &Map<String, Value>) -> Outcome {
             option: number("option"),
             by_user: arguments.get("by_user") == Some(&Value::Bool(true)),
         },
+        pictured: Pictured {
+            files: strings(arguments, "pictures"),
+            message: number("message"),
+            picture: number("picture"),
+        },
         target: Target {
             agent: owned("to_agent"),
             project: owned("to_project"),
@@ -152,7 +162,13 @@ fn call(server: &Server, arguments: &Map<String, Value>) -> Outcome {
                     .join("\n"),
             )
         }
-        Ok(answer) => Outcome::ok(answer.text),
+        Ok(answer) => match answer.seen {
+            None => Outcome::ok(answer.text),
+            seen => Outcome {
+                seen,
+                ..Outcome::ok(format!("{}\n{}", answer.text, say("looked_here")))
+            },
+        },
         Err(fail) => Outcome::fail(fail.text()),
     }
 }

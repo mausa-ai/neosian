@@ -47,6 +47,7 @@ impl Request {
                 Ok(Answer {
                     text: show_questions::open(&found),
                     json: json!(found),
+                    seen: None,
                 })
             });
         }
@@ -80,6 +81,7 @@ impl Request {
             Ok(Answer {
                 text: said.join("\n"),
                 json: json!({"chat": found.id, "seq": sent.seq, "heard": sent.heard}),
+                seen: None,
             })
         })
     }
@@ -109,6 +111,7 @@ impl Request {
                 text: said.join("\n"),
                 json: json!({"chat": found.id, "seq": sent.seq, "question": question,
                     "heard": sent.heard}),
+                seen: None,
             })
         })
     }
@@ -127,6 +130,7 @@ impl Request {
                     "taken_back"
                 }),
                 json,
+                seen: None,
             })
         })
     }

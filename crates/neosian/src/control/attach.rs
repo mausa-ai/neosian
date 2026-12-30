@@ -143,15 +143,19 @@ pub fn beside(
     lines: Receiver<String>,
     out: &mut impl Write,
 ) -> io::Result<u8> {
+    let known = crate::chat::machine::opened(home);
+    let session = known.then(|| crate::chat::session::id(home, agent, id, folder, true));
     let folder = folder.file_name().unwrap_or(folder.as_os_str());
     let folder: String = folder.to_string_lossy().chars().take(200).collect();
     let name = sha256(format!("{agent}\0{id}").as_bytes());
+    let mut kept = Kept::new(&folder);
+    kept.session = session.filter(|name| crate::chat::session::is_name(name));
     Attached {
         home,
         agent,
         name: hex(&name[..16]),
         lines,
-        kept: Kept::new(&folder),
+        kept,
         pages: BTreeMap::new(),
         watched: 0,
         looked: Instant::now(),

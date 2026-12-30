@@ -27,6 +27,9 @@ pub struct Kept {
     /// New with each start, so a page never mixes two of them.
     pub run: String,
     folder: String,
+    /// What chats call the session, where this computer has them: under that
+    /// name the page finds what its agent showed.
+    pub session: Option<String>,
     events: VecDeque<String>,
     /// The number of the oldest event still here, counted from 1.
     first: u64,
@@ -121,6 +124,7 @@ impl Kept {
         Self {
             run: hex(&random::<16>()),
             folder: folder.into(),
+            session: None,
             events: VecDeque::new(),
             first: 1,
             bytes: 0,
@@ -213,8 +217,11 @@ impl Kept {
             (true, true) => "working",
             (true, false) => "ready",
         };
-        let about = json!({"folder": self.folder, "model": self.model}).to_string();
-        json!({"state": state, "asked_at": self.asked_at, "about": about})
+        let mut about = json!({"folder": self.folder, "model": self.model});
+        if let Some(session) = &self.session {
+            about["session"] = json!(session);
+        }
+        json!({"state": state, "asked_at": self.asked_at, "about": about.to_string()})
     }
 
     /// What a page has not seen: at once when it knows another start, else none
@@ -371,6 +378,9 @@ mod tests {
         take(&mut kept, &json!({"kind": "model", "model": "opus"}));
         let about = kept.shown()["about"].as_str().unwrap().to_owned();
         assert_eq!(about, r#"{"folder":"shop","model":"opus"}"#);
+        kept.session = Some("w-1".into());
+        let about = kept.shown()["about"].as_str().unwrap().to_owned();
+        assert_eq!(about, r#"{"folder":"shop","model":"opus","session":"w-1"}"#);
     }
 
     #[test]

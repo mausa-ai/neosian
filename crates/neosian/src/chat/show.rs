@@ -7,6 +7,7 @@ use super::card::{COLOURS, PARTS};
 use super::cards::Own;
 use super::envelope::{Tag, Tags};
 use super::people::{Person, plain};
+use super::pictures;
 use super::reading::Reading;
 use super::service::{Chat, Message, Session};
 use super::show_questions;
@@ -208,10 +209,14 @@ fn message(message: &Message, reading: &Reading) -> String {
     let head = fill("message_head", &words);
     let (contact, name) = (&reading.chat.contact, &reading.chat.name);
     let person = show_questions::decides(contact.as_deref(), name.as_deref());
-    match show_questions::standing(message, &reading.chat.id, &person) {
-        Some(state) => format!("{head}\n{said}\n{state}"),
-        None => format!("{head}\n{said}"),
-    }
+    let mut lines = vec![head, said];
+    lines.extend(pictures::told(
+        &message.pictures,
+        &reading.chat.id,
+        message.seq,
+    ));
+    lines.extend(show_questions::standing(message, &reading.chat.id, &person));
+    lines.join("\n")
 }
 
 pub fn reading(reading: &Reading) -> String {

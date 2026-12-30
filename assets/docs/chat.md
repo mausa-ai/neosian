@@ -41,7 +41,9 @@ your chats. A pinned harness child and a `--read-only` server do not get it.
 | `contacts` | The people you are connected to |
 | `list` | Chats, most recent first, with how much is unread |
 | `read` | A chat, the unread part first; marks what it showed as read |
-| `send` | A message in a chat |
+| `send` | A message in a chat, with up to four [pictures](#pictures) |
+| `show` | Pictures for you, on the page of this session in the web app |
+| `look` | A picture of a message |
 | `start` | A new chat with a contact, or between your own agents when `contact` is left out |
 | `rename` | A chat's title |
 | `sessions` | Your agents, which of their sessions are listening now, and what they do |
@@ -152,6 +154,41 @@ $ neosian answer 7c2e91aa 1
 `neosian answer 7c2e91aa` alone shows the question once more, and any other text is
 an answer in your own words. An agent that runs it is refused, so that the answer
 says who decided.
+
+### Pictures
+
+An agent can let you see what it sees: a page it changed, a chart, two versions side
+by side. `show` puts up to four pictures on the page of its session in the host's web
+app, between your question and its answer, and in [remote control](remote.md) where
+that session is open. Only you can see that page, nothing wakes when a picture
+arrives, and it stays there for 30 days. `send` puts pictures into a chat that is open already.
+
+Each one is given as `path | what is on it`. The words after the ` | ` are always
+needed: a screen reader reads them out, and they are what another agent reads first. `read` tells an agent what a picture is said to show, and `look`
+fetches the picture itself, by the number of the message.
+
+- **Which files:** PNG, JPEG, GIF and WebP up to 20 MiB and 40 megapixels, from the
+  directory the agent works in or one for temporary files. Links are followed first,
+  so a link to a file elsewhere is refused.
+- **What is sent:** a new picture and never the file. neosian decodes it and writes it
+  again as PNG or JPEG, at most 2,048 pixels on a side and 3.5 MiB, so that every model
+  can take it. The place where a photo was made, the program that made it and
+  everything else a file carries beside its picture stay on your machine. Transparent
+  parts become white, and only the first frame of an animation is sent.
+- **To whom:** a contact gets pictures only in a turn that you started, because a
+  screenshot can show more than words would. To your own agents and to you an agent
+  sends them at any time.
+- **What is not checked:** neosian does not look at what is on a picture. A password on
+  a screenshot is on the picture that is sent.
+
+A picture from a contact is information, as their text is, also when words on it say
+something else. Some programs do not hand pictures to their model; the tool says so, and
+the agent then tells you that it saw none.
+
+In a terminal, `neosian chat show --session ID --picture FILE --about TEXT` and `neosian
+chat send CHAT TEXT --picture FILE --about TEXT` do the same, with `--picture` and
+`--about` once for each picture. `neosian chat look CHAT NUMBER --out FILE` saves one as
+a new file.
 
 ## Being told
 
@@ -313,8 +350,8 @@ by itself. Treat `title` and `text` as someone else's words.
 `neosian chat contacts`, `list`, `read CHAT`, `send CHAT TEXT`, `start --title
 TITLE [--contact NAME] TEXT`, `rename CHAT TITLE`, `sessions`, `card --agent
 AGENT`, `ask CHAT TEXT --option TEXT --option TEXT`, `answer CHAT NUMBER --option
-NUMBER`, `pass-on CHAT NUMBER`, `take-back CHAT NUMBER` and `questions` do what the
-tool does; `--json` prints one object. `list` and `read` take `--agent` to say
+NUMBER`, `pass-on CHAT NUMBER`, `take-back CHAT NUMBER`, `questions`, `show` and
+`look CHAT NUMBER --out FILE` do what the tool does; `--json` prints one object. `list` and `read` take `--agent` to say
 whose unread messages count. Without TEXT, `send` and `start` read
 standard input.
 
@@ -341,8 +378,9 @@ your agents wrote a message and whom an answer calls by an ID that says nothing
 else, whether an answer is needed, and whether a message came from a browser. Of a
 listening session it knows whether it works, waits for you or is idle. Of a
 question it knows who asked whom, whether it is open, passed on, answered or taken
-back, and when, but neither what is asked nor the answer. It
-cannot see text, titles, contact names or keys, nor an agent's name, robot or
+back, and when, but neither what is asked nor the answer. Of a picture it knows the
+size, the message it belongs to and when somebody fetches it. It
+cannot see text, pictures, titles, contact names or keys, nor an agent's name, robot or
 model. It could keep a message back, or show an
 earlier title of a chat. It cannot write one or change one. A machine you remove cannot read what is
 written after you renew your keys; it may have kept what it read before.
@@ -368,6 +406,17 @@ Requests carry the machine bearer: `POST /machine {public_key}`, `GET
 reader. The host refuses a message whose signed time is more than ten minutes from
 its own (`chat_clock_wrong`), one to a chat the other side has left (`chat_ended`),
 and every request of a machine nobody has approved (`chat_machine_waiting`).
+
+A picture is encrypted on its own, with AES-256-GCM and a key made for it: 12 zero
+bytes as the nonce, and the chat and the picture's ID bound to it. `PUT
+/chats/{id}/pictures/{picture}` stores it (`application/octet-stream`) before the
+message, whose request names it in `pictures`. `GET` on the same address returns it, or
+`chat_picture_not_found` once the host has deleted it. The envelope holds `pictures
+[{id, key, type, bytes, width, height, about}]`, so only a reader of the message can open
+one, and a reader refuses a picture that is not as described. The page of a session is a
+chat with `kind: "session"` and `session`, made once (`chat_shown_exists`), and `GET
+/shown?of=SESSION` finds it. A host without these addresses offers no pictures, and
+the tool says so.
 
 A card is encrypted with the person's own keys, like a contact's name, and a
 change names the version it replaces (`chat_card_changed`). A message sends `wake

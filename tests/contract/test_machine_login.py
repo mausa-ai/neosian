@@ -185,7 +185,10 @@ def host_server(given: Host | None = None) -> Iterator[Host]:
 
         def do_POST(self) -> None:
             raw = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-            self.respond(json.loads(raw) if raw else {})
+            if self.headers["Content-Type"] == "application/octet-stream":
+                self.respond({"raw": raw})
+            else:
+                self.respond(json.loads(raw) if raw else {})
 
         do_PUT = do_POST
 
@@ -200,7 +203,12 @@ def host_server(given: Host | None = None) -> Iterator[Host]:
                 self.path, self.headers.get("Authorization"), tag, body, stated
             )
             self.send_response(code)
-            payload = b"" if code in (204, 304) else json.dumps(data).encode()
+            if code in (204, 304):
+                payload = b""
+            elif "raw" in data:
+                payload = data["raw"]
+            else:
+                payload = json.dumps(data).encode()
             self.send_header("Content-Length", str(len(payload)))
             self.send_header("ETag", host.etag)
             self.end_headers()
