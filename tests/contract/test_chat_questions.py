@@ -238,7 +238,11 @@ def test_the_command_line_has_what_the_tool_has(binary: Binary, host: ChatHost) 
     place = host.open("Plan", "Hello")
     asks(host, place)
     options = ("--option", "Yes | today", "--option", "No", "--recommend", "2")
-    found = answered(binary, "ask", place, "Shall we?", *options, "--agent", "codex")
+    # Two agents of Bo's wrote there, so a question says which of them it is for.
+    unsaid = chat(binary, "ask", place, "Shall we?", *options, "--agent", "codex")
+    assert unsaid.returncode == 1 and '"Vizir", "codex"' in unsaid.stderr
+    named = (*options, "--to", "Vizir", "--agent", "codex")
+    found = answered(binary, "ask", place, "Shall we?", *named)
     assert found["seq"] == 4 and last(host, place)["question"]["recommended"] == 1
     moved = answered(binary, "pass-on", place, "3", "--agent", "codex")
     assert (moved["state"], moved["chat"]) == ("passed_on", place)

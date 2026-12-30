@@ -79,15 +79,18 @@ def test_the_link_carries_the_key_and_no_request_does(
 ) -> None:
     start, end = login(binary, host)
     link = start["verification_uri_complete"]
-    found = re.fullmatch(r"(.*)\?user_code=.*#k=([\w-]{43})\.([\w-]{43})", link)
+    key = r"([\w-]{43})"
+    found = re.fullmatch(rf"(.*)\?user_code=.*#k={key}\.{key}\.{key}", link)
     assert found is not None
-    public, proof = found[2], found[3]
+    public, proof, once = found[2], found[3], found[4]
     assert end["messages"] == "waiting"
     sent = [data for path, _, _, data in host.calls if path == "/chat/machine"]
     # Asked again while the page may still hand the keys over, then given up.
     assert len(sent) > 5 and all(one == {"public_key": public} for one in sent)
-    assert proof not in repr(host.calls) + repr(host.seen)
+    told = repr(host.calls) + repr(host.seen)
+    assert proof not in told and once not in told
     kept = binary.home / "login" / "chat.toml"
+    assert once not in kept.read_text()
     if os.name != "nt":
         assert stat.S_IMODE(kept.stat().st_mode) == 0o600
     # Not allowed yet: no tool, and the command says what to do.
