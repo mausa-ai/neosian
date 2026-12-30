@@ -406,13 +406,19 @@ pub fn screen(chats: &[(Chat, Message)], more: usize) -> String {
 /// What a session is told when a message arrives: who and where, never the
 /// words. A title is the other side's words too, and `session` is this
 /// machine's own name for the session, never what a host said.
-pub fn notice(chat: &Chat, message: &Message, session: &str) -> String {
-    let (who, did) = (who(chat, message), did(message, "did_write"));
+/// `named`: whether it says whom it is for, or the host only picked the session.
+pub fn notice(chat: &Chat, message: &Message, (session, named): (&str, bool)) -> String {
+    let wrote = if named { "did_write" } else { "did_write_open" };
+    let (who, did) = (who(chat, message), did(message, wrote));
     let words = [
         ("did", did.as_str()),
         ("chat", chat.id.as_str()),
         ("session", session),
         ("who", &who),
     ];
-    super::words::passage("notice", &words)
+    let text = super::words::passage("notice", &words);
+    match named {
+        true => text,
+        false => format!("{text}\n{}", super::words::passage("notice_open", &[])),
+    }
 }

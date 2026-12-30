@@ -391,15 +391,17 @@ def test_changed_keys_and_lost_answers_do_not_double_a_message(
     signed_in(binary, host)
     place = host.open("Plan", "Hello")
     path = f"/chat/chats/{place}/messages"
+    # Without need of an answer the chat is not looked at first.
+    send = ("send", "--no-answer", place)
     host.refuse.append((path, 409, "chat_keys_changed"))
-    assert answered(binary, "send", place, "Once")["seq"] == 3
+    assert answered(binary, *send, "Once")["seq"] == 3
     host.lose.append(path)
-    assert answered(binary, "send", place, "Twice")["seq"] == 4
+    assert answered(binary, *send, "Twice")["seq"] == 4
     assert len(host.chats[place]["messages"]) == 4
     host.lose.append("/chat/chats")
     assert "chat" in answered(binary, "start", "--title", "New", "Hi")
     host.refuse.append((path, 403, "chat_contact_unavailable"))
-    refused = chat(binary, "send", place, "Now?")
+    refused = chat(binary, *send, "Now?")
     assert refused.returncode == 1 and "not receiving" in refused.stderr
 
 

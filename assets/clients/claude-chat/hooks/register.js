@@ -19,6 +19,7 @@ let life = 0; // Counts conversations: a listener of an earlier one ends itself.
 let child;
 let identity = ''; // What neosian calls this session, from the listener.
 let tries = 0;
+let transcript = ''; // Says which session this one goes on from, once a turn was written.
 let deaf = ''; // The conversation that is told nothing, because it has no chat tool.
 const waiting = new Map(); // One notice for each chat, kept while a turn runs.
 
@@ -89,6 +90,10 @@ function tell($, text) {
   if (token !== undefined) $.process.send({ token, text: text + '\n' }).catch(() => {});
 }
 
+function origin($) {
+  if (transcript) tell($, 'transcript ' + transcript);
+}
+
 async function close($) {
   const token = child;
   child = undefined;
@@ -115,6 +120,7 @@ async function listen($, id) {
     child = token;
     again = true;
     tell($, does);
+    origin($);
     const state = { rest: '' };
     for (;;) {
       const piece = await $.process.read({ token });
@@ -144,6 +150,8 @@ export function register(on) {
 
   // /clear and a resume start another conversation in the same process.
   on('classic.SessionStart', async ($, e, next) => {
+    const path = typeof e.transcript_path === 'string' ? e.transcript_path : '';
+    transcript = /[\r\n]/.test(path) ? '' : path;
     if (interactive && NEXT.includes(e.source) && typeof e.session_id === 'string') {
       busy = false;
       tries = 0;
@@ -176,6 +184,7 @@ export function register(on) {
     const result = await next(e);
     if (!e.agentId) {
       busy = false;
+      origin($);
       if (deaf) void listen($, deaf); // The tool may be there by now.
       else void deliver($);
     }

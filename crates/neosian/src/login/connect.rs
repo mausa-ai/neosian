@@ -1,6 +1,6 @@
 //! Verify the credential and a complete machine document before changing the home.
 use super::{
-    Login, apply,
+    Login, apply, computer,
     device::{self, Credential},
     directories::{self, Finish},
     host::{self, Device, Discovery, Machine, Result},
@@ -384,6 +384,12 @@ pub(super) fn run(
             .map_err(|_| "cannot display revocation result")?;
     }
     if let Ok(report) = &mut installed {
+        let offer = computer::Offer {
+            endpoint: session.discovery.computer_endpoint.as_deref(),
+            kept: automatic,
+            said: issued.is_some(),
+        };
+        computer::tell(&session.agent, &home, url, &offer, &token);
         super::unblock::changed(&home, prior, report);
         super::unblock::signed_in(&home, args);
         if !automatic {

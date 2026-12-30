@@ -140,8 +140,10 @@ impl Chats {
     }
 
     pub(super) fn call(&self, chat: &Chat, aim: &Aim, target: &Target) -> Result<Called> {
-        let messages = match &aim.to {
-            Some(_) => {
+        let nobody = aim.to.is_none() && aim.reply_to.is_none() && target.is_empty();
+        let guessed = nobody && aim.answer_needed;
+        let messages = match aim.to.is_some() || guessed {
+            true => {
                 let window = Window {
                     after: None,
                     before: None,
@@ -149,11 +151,14 @@ impl Chats {
                 };
                 self.page(chat, &window)?.0
             }
-            None => Vec::new(),
+            false => Vec::new(),
         };
         let person = chat.contact.as_ref();
         let person = person.map(|_| chat.name.as_deref().unwrap_or_default());
         let mut called = self.resolve(aim, target, &messages, person)?;
+        if guessed {
+            called.wake = self.meant(&messages)?;
+        }
         if let Some(seq) = aim.reply_to {
             let found = self.message(chat, seq)?;
             let id = found.filter(|one| one.verified).and_then(|one| one.id);
@@ -170,6 +175,25 @@ impl Chats {
             }
         }
         Ok(called)
+    }
+
+    /// Whom a message is for that names nobody: the one other agent in the chat.
+    /// Of several its writer has to say which. Without one the host picks.
+    fn meant(&self, messages: &[Message]) -> Result<Option<Value>> {
+        let me = |one: &Here| one.whose.is_none() && one.id == self.me.card.as_deref();
+        let others = agents(messages).into_iter().filter(|one| !me(one));
+        match others.collect::<Vec<_>>().as_slice() {
+            [] => Ok(None),
+            [one] => Ok(Some(json!({"writers_of": [one.seq]}))),
+            several => {
+                let shown = |one: &Here| super::show::called(&one.name, one.whose.is_some());
+                let names: Vec<String> = several.iter().map(shown).collect();
+                Err(Fail::Said(fill(
+                    "say_whom",
+                    &[("names", &names.join(", "))],
+                )))
+            }
+        }
     }
 
     /// `person`: the contact's name, in a chat with one.

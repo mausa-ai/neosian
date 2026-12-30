@@ -264,8 +264,13 @@ def test_a_message_calls_whom_it_answers_or_names_and_else_nobody(
     assert says(binary, place, answer_needed=True, reply_to=99)[1]
     assert len(host.chats[place]["messages"]) == before
 
-    # Nobody named: whoever handles the chat, as before.
-    assert sent(answer_needed=True)[0] is None
+    # Nobody named, and it could mean two of them.
+    text, failed = says(binary, place, answer_needed=True)
+    assert failed and '"Vizir", "codex"' in text and "Nothing was sent" in text
+    assert len(host.chats[place]["messages"]) == before
+    # Without need it wakes nobody, and needs no name.
+    assert sent(answer_needed=False)[0] == {}
+    before += 1
     wake, content = sent(answer_needed=False, reply_to=3, to="Vizir")
     assert wake == {} and content["tags"] == [{"id": vizir["id"], "name": "Vizir"}]
     assert content["reply_to"] == host.chats[place]["messages"][2]["id"]
@@ -284,6 +289,23 @@ def test_a_message_calls_whom_it_answers_or_names_and_else_nobody(
     host.add(place, host.bo.write(people, place, "Me too", card=card("Vizir")))
     text, failed = says(binary, place, answer_needed=True, to="Vizir")
     assert failed and "reply_to" in text
+
+
+def test_a_message_that_names_nobody_is_for_the_only_other_agent(
+    binary: Binary, host: ChatHost
+) -> None:
+    signed_in(binary, host)
+    people = [host.bo, host.ada]
+    place = host.open("Plan")
+    # Nobody has written there yet: the host picks one that listens.
+    assert not says(binary, place, answer_needed=True)[1]
+    assert host.chats[place]["wake"] is None
+    # Its own message is no other agent, and neither is what a human wrote.
+    host.add(place, host.bo.write(people, place, "By hand", human=True))
+    host.by_person[place] = {3}
+    host.add(place, host.bo.write(people, place, "One", card=card("Vizir")))
+    assert not says(binary, place, answer_needed=True)[1]
+    assert host.chats[place]["wake"] == {"writers_of": [4]}
 
 
 def test_the_sender_hears_when_its_own_agents_read_it(

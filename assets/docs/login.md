@@ -17,6 +17,10 @@ The host identifies the account, assigns workspaces and supplies its recording
 notice. Run `neosian setup --write`, restart your agents and check
 `neosian status`.
 
+So that you know your computers by a picture, neosian tells such a host what kind
+this one is: a laptop, a desktop, a server; its system; and its model as its maker
+calls it, such as "MacBook Air (15-inch, M4, 2025)". It never tells a serial number.
+
 ## What login shows
 
 In text mode login writes a few named steps to stderr: approving the machine
@@ -272,7 +276,12 @@ pending-span recovery.
 
 Discovery returns JSON with `host_format: 1`, `name`, `scopes`,
 `device_authorization_endpoint`, `token_endpoint`, `machine_endpoint` and
-`revocation_endpoint`. `workspaces_endpoint` is optional. All destinations,
+`revocation_endpoint`. `workspaces_endpoint` is optional. So is
+`computer_endpoint`: where it is offered, device start also carries `computer
+{kind, system, model}`, and a machine whose version, credential or answer changed
+sends the same object there with `PUT` when it refreshes. `kind` is `laptop`,
+`all_in_one`, `mini`, `studio`, `tower`, `server`, `cloud` or null; `system` is
+`macos`, `windows` or `linux`; `model` can be null. All destinations,
 including verification links and the state gateway, must share the
 discovery document's HTTPS origin. Redirects are refused. `SSL_CERT_FILE`
 can supply the host's trusted CA.

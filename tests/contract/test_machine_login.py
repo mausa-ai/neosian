@@ -73,6 +73,9 @@ class Host:
     # The capability value whose document `etag` names: a 304 needs both.
     variant: str = CAPABILITIES
     failures: int = 0
+    # Whether machines say what kind of computer they are, and what one said.
+    asks_computer: bool = False
+    computer: dict[str, Any] | None = None
 
     def upgrade(self, handler: BaseHTTPRequestHandler) -> None:
         """Only a host with chats takes a WebSocket (`chat_support.py`)."""
@@ -100,9 +103,12 @@ class Host:
                 ),
                 "revocation_endpoint": self.url + "/logout",
                 "scopes": ["state:read", "state:write"],
-            }
+            } | (
+                {"computer_endpoint": self.url + "/what"} if self.asks_computer else {}
+            )
         if path == "/device":
             assert token is None and data["scopes"] == ["state:read", "state:write"]
+            self.computer = data.get("computer")
             return 201, {
                 "device_code": CODE,
                 "user_code": "BCDF-GHJK",
@@ -128,6 +134,9 @@ class Host:
             }
         if token not in {f"Bearer {value}" for value in self.tokens}:
             return 401, {}
+        if path == "/what" and self.asks_computer:
+            self.computer = data
+            return 204, {}
         if path == "/logout":
             return (204 if self.revocation_succeeds else 503), {}
         if path == "/state/v1/capabilities":
@@ -624,6 +633,33 @@ def test_redo_finishes_credential_and_assignments(binary: Binary) -> None:
         ]
         assert json.loads(binary.run("status", "--json").stdout)["login"]["connected"]
         assert run(binary, "memory", "view", "/project", env=TRUST).returncode == 0
+
+
+def test_a_machine_says_once_what_kind_of_computer_it_is(binary: Binary) -> None:
+    def told(host: Host) -> list[tuple[str, str | None]]:
+        return [(call[0], call[1]) for call in host.calls if call[0] == "/what"]
+
+    with host_server() as host:
+        # Its host has no place for it, and is not asked at every refresh.
+        host.refresh_seconds = 1
+        assert headless(binary, host).returncode == 0
+        assert host.computer is None and not told(host)
+        # A later version of the host has one: asked by the next sign-in.
+        host.asks_computer = True
+        login = {**TRUST, "NEOSIAN_LOGIN_TOKEN": SECRET}
+        for _ in range(2):
+            assert run(binary, "login", "--refresh", env=login).returncode == 0
+        said = host.computer
+        assert said is not None and set(said) == {"kind", "system", "model"}
+        assert said["system"] in ("macos", "windows", "linux")
+        kept = binary.home / "login" / "computer.toml"
+        first = len(told(host))
+        # What another version said is said again, at a refresh by itself too.
+        kept.write_text(kept.read_text().replace("version", "version = 'old' #"))
+        time.sleep(1.05)
+        assert record(binary, SECRET, "SessionStart").returncode == 0
+        assert len(told(host)) == first + 1
+        assert told(host)[-1] == ("/what", f"Bearer {SECRET}")
 
 
 def test_session_start_refresh_cannot_enable_an_unseen_notice(binary: Binary) -> None:

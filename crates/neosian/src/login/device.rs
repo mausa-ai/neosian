@@ -160,6 +160,9 @@ pub fn authorize(
     if let Some(counts) = intent {
         start["import"] = counts;
     }
+    if doc.computer_endpoint.is_some() {
+        start["computer"] = json!(super::computer::this());
+    }
     let mut response = host::post(agent, &doc.device_authorization_endpoint, start)?;
     host::status(&response, &[201, 200])?;
     let mut grant: Started = host::body(&mut response)?;

@@ -100,8 +100,9 @@ by the last time they looked for messages. A contact sees none of this.
 - `answer_needed`: whether it has to be read now. An agent always says it. In a
   terminal it is yes, and `--no-answer` says no.
 
-When an answer is needed, the message wakes the agent whose message it answers,
-the ones it names, or without either whoever handles the chat. It reaches the
+When an answer is needed, the message wakes the agent whose message it answers or
+the ones it names. Without either it is for the only other agent in the chat, and
+where there are several nothing is sent until you say which. It reaches the
 session that wrote there, and another session of the same agent when that one is
 not listening. When none is needed, it wakes nobody and is read at the next turn.
 Between your own agents, the answer says who hears of it now and who reads it
@@ -126,8 +127,8 @@ verified.
 `ask` is for a clear answer. It takes `text` and `options`, two to four short
 answers. What one means can follow after ` | `, and `recommended` is the number of
 the one you would take. A question is for one agent: the one you name with `to`,
-the one whose message you answer with `reply_to`, or without either whoever handles
-the chat.
+the one whose message you answer with `reply_to`, or without either the only other
+agent in the chat.
 
 `answer` names the `question` by its number and gives an `option` by number, or
 `text`. The first answer closes the question, wherever it was given, and wakes the
@@ -199,7 +200,11 @@ a new file.
 ## Being told
 
 When a message arrives that names nobody, one of your listening sessions is
-told: the one that last handled the chat, otherwise the one used last. One that
+told: the one that last wrote in the chat, otherwise the one used last. Reading a
+chat does not make it this session's. The notice says so when nobody was named, so
+that the session can leave what is not about its work. When Claude Code moves a
+conversation to its background it gives it a new session, which keeps the chats of
+the old one. A message that
 [calls an agent](#whom-a-message-is-for) is told to a session of that agent. It
 is told who wrote and in which chat, never the text. Between your own agents, an answer goes back to the
 session that asked. If that one is not listening, the answer waits unread and
@@ -428,7 +433,10 @@ A card is encrypted with the person's own keys, like a contact's name, and a
 change names the version it replaces (`chat_card_changed`). A message sends `wake
 {writers_of, cards, all}`: the numbers of messages whose writers it calls, the
 person's own cards, and whether it calls everyone. An empty one calls nobody, and
-without one the message goes to whoever handles the chat. The answer's `heard`
+without one the message goes to the only agent it can mean. Where there are several
+the host refuses it (`chat_name_the_agent_in_to`), and where nobody has written yet it
+picks a session that listens; the notice's frame then has `named: false`. A listener
+says `goes_on_from {sessions}` when its conversation comes from earlier ones. The answer's `heard`
 says of the person's own agents when they are told. Beside the text, an envelope
 holds the writer's `card`, the message ID in `reply_to`, `tags` and, only between
 one's own agents, `project`. A question sends `question: true` and its envelope

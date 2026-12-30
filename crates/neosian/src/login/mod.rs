@@ -1,11 +1,14 @@
 //! The machine connection. The host owns accounts and grants; the CLI holds
 //! only a credential and portable profile selections for this installation.
 mod apply;
+pub(crate) mod computer;
 mod conditional;
 mod connect;
 pub use connect::refresh_if_due;
 pub(crate) mod device;
 pub(crate) mod directories;
+#[cfg(any(not(target_os = "macos"), test))]
+mod firmware;
 pub(crate) mod host;
 pub(crate) mod import;
 pub(crate) mod local;

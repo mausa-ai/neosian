@@ -46,6 +46,7 @@ fn signed_in(home: &Path, digest: &str) {
             chat_connect_uri: None,
             remote_endpoint: None,
             remote_uri: None,
+            computer_endpoint: None,
             scopes: vec!["state:read".into()],
         },
         account: Account {

@@ -90,7 +90,7 @@ def notice(
     seq: int,
     *,
     wake: bool = True,
-    **other: str,
+    **other: Any,
 ) -> None:
     envelope = host.chats[place]["messages"][seq - 1]
     host.tell.put(
@@ -149,6 +149,58 @@ def test_a_notice_names_who_and_where_and_not_what(
         assert host.said.get(timeout=10) == got
         assert host.reads == []
         assert wait.end() == 0
+
+
+def test_a_notice_says_when_nobody_was_named(binary: Binary, host: ChatHost) -> None:
+    place = host.open("Plan", "One", "Two", unread=2)
+    with waiting(binary, "--session", "native-1", "--attached") as wait:
+        host.said.get(timeout=10)
+        host.tell.put({"type": "ready"})
+        assert wait.line()["event"] == "ready"
+        notice(host, place, 2, named=True)
+        assert "wrote to you" in wait.line()["notice"]
+        notice(host, place, 3, named=False)
+        told = wait.line()
+        assert told["named"] is False and "wrote to you" not in told["notice"]
+        assert "without saying for whom" in told["notice"]
+        assert "neosian picked this session" in told["notice"]
+
+
+def test_a_moved_session_says_which_ones_it_goes_on_from(
+    binary: Binary, host: ChatHost
+) -> None:
+    earlier = [
+        {"type": "claude_code_session", "id": "starter", "via": "subprocess"},
+        {"type": "claude_code_session", "id": "native-1", "via": "fork"},
+    ]
+    record = {"type": "derived-from", "v": 1, "sessionId": "native-2"}
+    transcript = binary.directory / "a conversation.jsonl"
+    agent = ("--agent", "claude-code", "--attached")
+    with waiting(binary, "--session", "native-1", *agent):
+        first = host.said.get(timeout=10)["session"]
+    with waiting(binary, "--session", "native-2", *agent) as wait:
+        while (hello := host.said.get(timeout=10))["type"] != "hello":
+            pass
+        assert hello["session"] != first
+        host.tell.put({"type": "ready"})
+        assert wait.line()["event"] == "ready"
+        # Claude Code has not written it down yet.
+        wait.used(f"transcript {transcript}")
+        wait.used("working")
+        assert host.said.get(timeout=10) == {"type": "state", "state": "working"}
+        transcript.write_text(json.dumps(record | {"sessions": earlier}) + "\n")
+        wait.used(f"transcript {transcript}")
+        moved = {"type": "goes_on_from", "sessions": [first]}
+        assert host.said.get(timeout=10) == moved
+        # Said once, and again on another connection.
+        wait.used(f"transcript {transcript}")
+        wait.used("idle")
+        assert host.said.get(timeout=10) == {"type": "state", "state": "idle"}
+        host.tell.put((1012, "restart"))
+        assert host.said.get(timeout=10)["type"] == "hello"
+        host.tell.put({"type": "ready"})
+        assert host.said.get(timeout=10) == {"type": "state", "state": "idle"}
+        assert host.said.get(timeout=10) == moved
 
 
 def banner(binary: Binary, native: str, profile: str) -> str:

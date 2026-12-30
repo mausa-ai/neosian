@@ -74,10 +74,12 @@ pub fn line(event: &Value, session: &str, once: bool) -> Option<String> {
     let text = |key: &str| event[key].as_str().unwrap_or_default();
     match text("event") {
         "message" if event["wake"] == true => {
-            let did = say(if event["asks"] == true {
-                "did_ask"
-            } else {
-                "did_write"
+            // Absent means that it is for this session.
+            let open = event["named"] == false;
+            let did = say(match (event["asks"] == true, open) {
+                (true, _) => "did_ask",
+                (false, true) => "did_write_open",
+                (false, false) => "did_write",
             });
             let words = [
                 ("who", text("who")),
@@ -86,6 +88,13 @@ pub fn line(event: &Value, session: &str, once: bool) -> Option<String> {
                 ("session", session),
             ];
             let mut line = fill("notice_line", &words);
+            if open {
+                let more = passage("notice_open", &[]);
+                line = format!(
+                    "{line} {}",
+                    more.split_whitespace().collect::<Vec<_>>().join(" ")
+                );
+            }
             if once {
                 line = format!("{line} {}", say("notice_again"));
             }
@@ -139,6 +148,11 @@ mod tests {
         }
         assert!(!told.contains('\n') && !told.contains("Do this"));
         assert!(line(&message, "s-1", true).unwrap().len() > told.len());
+        assert!(told.contains("wrote to you"));
+        message["named"] = json!(false);
+        let open = line(&message, "s-1", false).unwrap();
+        assert!(!open.contains("wrote to you") && open.contains("names nobody"));
+        assert!(!open.contains('\n'));
         message["wake"] = json!(false);
         assert!(line(&message, "s-1", false).is_none());
         assert!(line(&json!({"event": "ready"}), "s", true).is_none());

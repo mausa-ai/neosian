@@ -104,6 +104,9 @@ pub struct Discovery {
     /// The page where they do that, and allow a computer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remote_uri: Option<String>,
+    /// Where a machine says what kind of computer it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub computer_endpoint: Option<String>,
     pub scopes: Vec<String>,
 }
 
@@ -146,6 +149,7 @@ impl Discovery {
             &self.chat_connect_uri,
             &self.remote_endpoint,
             &self.remote_uri,
+            &self.computer_endpoint,
         ]
         .into_iter()
         .flatten()

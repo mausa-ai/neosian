@@ -2,7 +2,7 @@
 //! JSON line on stdout, for a plugin or for an agent's own loop. The host
 //! picks one session per message and hears back that it has it.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::io::{self, Write};
 use std::path::Path;
 use std::sync::mpsc::Receiver;
@@ -19,7 +19,7 @@ use super::session::Me;
 use super::socket::{Heard, Refusal, Socket};
 use super::used::{Outside, Said};
 use super::words::say;
-use super::{cards, session, show};
+use super::{cards, origin, session, show};
 use crate::messaging::waking::{self, Watch};
 
 /// The host beats every 25 seconds; a quiet connection is a dead one.
@@ -88,6 +88,9 @@ enum Frame {
         wake: bool,
         /// For a machine's closed sessions: the one to resume.
         resume: Option<String>,
+        /// False when it says nobody and the host picked this session for it.
+        #[serde(default = "yes")]
+        named: bool,
     },
 }
 
@@ -158,6 +161,7 @@ impl Wait<'_> {
             input: self.used.as_ref(),
             starter: self.notices.then(session::parent),
             does: Cell::default(),
+            before: RefCell::default(),
         };
         let deadline = self.timeout.map(|limit| Instant::now() + limit);
         let mut pause = SHORTEST;
@@ -218,6 +222,13 @@ impl Wait<'_> {
         if news.over {
             return Ok(Some(0));
         }
+        let before = news.transcript.zip(self.known.as_ref());
+        let before = before.map(|(path, known)| origin::before(self.home, known, &path));
+        let before = before.filter(|found| !found.is_empty() && *found != *from.before.borrow());
+        let moved = before.is_some();
+        if let Some(found) = before {
+            from.before.replace(found);
+        }
         let Some((socket, ready)) = socket else {
             return Ok(None);
         };
@@ -227,6 +238,9 @@ impl Wait<'_> {
         }
         if news.changed && ready {
             let _ = socket.say(&json!({"type": "state", "state": from.does.get()}));
+        }
+        if moved && ready {
+            let _ = socket.say(&goes_on(from));
         }
         Ok(None)
     }
@@ -310,6 +324,9 @@ impl Wait<'_> {
                     if let Some(state) = from.does.get() {
                         let _ = socket.say(&json!({"type": "state", "state": state}));
                     }
+                    if !from.before.borrow().is_empty() {
+                        let _ = socket.say(&goes_on(from));
+                    }
                     if let Some(known) = &self.known {
                         // Given the banner's ID, it does not know the client's
                         // own one, which the start hook has kept.
@@ -329,6 +346,7 @@ impl Wait<'_> {
                     id,
                     wake,
                     resume,
+                    named,
                 }) => {
                     let resumes = resume.as_deref().filter(|_| self.closed);
                     let resumes = resumes
@@ -337,7 +355,7 @@ impl Wait<'_> {
                     // Not confirmed when it could not be looked at in time:
                     // the host tells this or another session again.
                     let place = (chat.as_str(), seq, id.as_str());
-                    let Ok(told) = self.message(place, wake, session, heard) else {
+                    let Ok(told) = self.message(place, (wake, named), session, heard) else {
                         continue;
                     };
                     if let (Some(told), false) = (&told, self.closed) {
@@ -376,7 +394,7 @@ impl Wait<'_> {
     fn message(
         &self,
         (chat, seq, id): (&str, u64, &str),
-        wake: bool,
+        (wake, named): (bool, bool),
         session: &str,
         heard: Instant,
     ) -> Result<Option<Value>> {
@@ -393,7 +411,8 @@ impl Wait<'_> {
                 "event": "message", "chat": found.id, "seq": seq, "id": id, "wake": wake,
                 "at": message.at, "contact": found.contact, "name": found.name,
                 "title": found.title, "who": show::who(&found, &message),
-                "human": message.human, "asks": message.question.is_some(), "notice": show::notice(&found, &message, session),
+                "human": message.human, "asks": message.question.is_some(), "named": named,
+                "notice": show::notice(&found, &message, (session, named)),
             });
             if heard.elapsed() > PROMPT {
                 return Err(Fail::Unreachable);
@@ -443,6 +462,10 @@ fn resumed(mut told: Value, resumes: Option<(&str, Known)>) -> Value {
         told["reason"] = json!(reason);
     }
     told
+}
+
+fn goes_on(from: &Outside<'_>) -> Value {
+    json!({"type": "goes_on_from", "sessions": *from.before.borrow()})
 }
 
 /// What the host's close means: a machine that is signed out or may not read

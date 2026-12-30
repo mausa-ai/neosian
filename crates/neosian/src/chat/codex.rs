@@ -131,7 +131,7 @@ fn follow(transcript: PathBuf, codex: u32) -> Receiver<Said> {
             let used = last
                 .is_none_or(|at| at.elapsed() >= OFTEN)
                 .then_some(Said::Used);
-            last = used.map(|_| Instant::now()).or(last);
+            last = used.as_ref().map(|_| Instant::now()).or(last);
             for one in state.into_iter().chain(used) {
                 if tell.send(one).is_err() {
                     return;
