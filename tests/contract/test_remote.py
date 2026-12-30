@@ -6,19 +6,19 @@ import hashlib
 import json
 import re
 import time
-import uuid
 from collections.abc import Iterator
 from typing import Any
 
 import pytest
 
-from tests.contract.chat_support import login_unasked
+from tests.contract.chat_crypto import b64
 from tests.contract.profile_support import run
 from tests.contract.remote_support import (
+    Keys,
     RemoteHost,
-    Session,
     attached,
     remote_host,
+    signed_in,
     switch,
 )
 from tests.contract.support import Binary
@@ -32,28 +32,24 @@ START = {"kind": "start", "begun": None}
 @pytest.fixture
 def host(binary: Binary) -> Iterator[RemoteHost]:
     with remote_host() as found:
-        found.person = "allowed"
-        login_unasked(binary, found)
-        result = run(binary, "remote", "on", env=TRUST)
-        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert signed_in(binary, found)["remote"]["on"] is True
         yield found
 
 
-def ready(session: Session) -> dict[str, Any]:
-    hello = session.told()
-    session.page(type="ready")
-    assert session.line()["event"] == "ready"
-    return hello
+def body(text: Any) -> str:
+    return json.dumps({"text": text})
 
 
-def prompt(text: Any, name: str | None = None) -> dict[str, Any]:
-    body = json.dumps({"text": text})
-    return {"type": "prompt", "id": name or str(uuid.uuid4()), "body": body}
+def answer(shown: str, allow: Any, **more: Any) -> str:
+    """The answer of a page to the question it shows."""
+    of = b64(hashlib.sha256(shown.encode()).digest())
+    ask = json.loads(shown)["id"]
+    return json.dumps({"ask": ask, "of": of, "allow": allow, **more})
 
 
-def answer(ask: str, allow: Any, **more: Any) -> dict[str, Any]:
-    body = json.dumps({"ask": ask, "allow": allow, **more})
-    return {"type": "answer", "body": body}
+def turn(binary: Binary, on: bool) -> None:
+    result = run(binary, "remote", "on" if on else "off", env=TRUST)
+    assert result.returncode == 0, (result.stdout, result.stderr)
 
 
 def test_the_host_learns_that_a_session_is_open_and_nothing_it_holds(
@@ -62,13 +58,17 @@ def test_the_host_learns_that_a_session_is_open_and_nothing_it_holds(
     folder = str(binary.directory / "shop")
     with attached(binary, host, "--folder", folder) as session:
         session.does(SAID, START, {"kind": "model", "model": "opus"})
-        hello = ready(session)
+        hello = session.ready()
         name = hashlib.sha256(b"claude-code\0native-1").hexdigest()[:32]
         assert re.fullmatch("[0-9a-f]{32}", hello.pop("run"))
         assert re.fullmatch(r"[\d-]{10}T[\d:.]+Z", hello.pop("asked_at"))
         assert json.loads(hello.pop("about"))["folder"] == "shop"
         assert hello.pop("state") in ("ready", "working")
-        assert hello == {"type": "hello", "session": name, "agent": "claude-code"}
+        assert hello == {"type": "hello", "agent": "claude-code"}
+        here = dict(session.here)
+        assert re.fullmatch(r"[\w-]{43}", here.pop("number"))
+        signer = {"signer": host.here and host.here["signer"], "passkey": "cA"}
+        assert here == {"type": "here", "session": name, "on": True, **signer}
         assert host.calls[-1][:2] == ("/remote/attach", f"Bearer {SECRET}")
         session.does({"kind": "ask", "id": "1", "tool": "Bash", "detail": "rm x"})
         states = [session.told()]
@@ -77,12 +77,15 @@ def test_the_host_learns_that_a_session_is_open_and_nothing_it_holds(
         # The text of the session stays here until a page asks.
         assert {one["type"] for one in states} == {"state"}
         assert set(states[-1]) == {"type", "state", "asked_at", "about"}
-        assert json.loads(states[-1]["about"]) == {"folder": "shop", "model": "opus"}
+        about = json.loads(states[-1]["about"])
+        # The name under which the person's chats have the session.
+        assert about.pop("session").startswith("w-")
+        assert about == {"folder": "shop", "model": "opus"}
 
 
 def test_a_page_reads_on_from_what_it_has(binary: Binary, host: RemoteHost) -> None:
     with attached(binary, host) as session:
-        run_ = ready(session)["run"]
+        run_ = session.ready()["run"]
         empty = session.read(None, 0)
         assert (empty["run"], empty["first"], empty["after"]) == (run_, 1, 0)
         assert (empty["watch"], empty["events"]) == ("w", [])
@@ -90,7 +93,7 @@ def test_a_page_reads_on_from_what_it_has(binary: Binary, host: RemoteHost) -> N
         assert (watched["event"], watched["by"]) == ("watched", 1)
         assert "a page follows" in watched["status"]
         # Asked before there is something: the answer comes when there is.
-        session.page(type="read", watch="w", run=run_, after=0)
+        session.page(**session.visit(run_, 0))
         time.sleep(0.2)
         began = time.monotonic()
         session.does(SAID)
@@ -111,8 +114,8 @@ def test_the_page_is_told_that_the_session_closed(
     binary: Binary, host: RemoteHost
 ) -> None:
     with attached(binary, host) as session:
-        run_ = ready(session)["run"]
-        session.page(type="read", watch="w", run=run_, after=0)
+        run_ = session.ready()["run"]
+        session.page(**session.visit(run_, 0))
         time.sleep(0.3)
         assert session.end() == 0
         assert json.loads(session.events()["events"][0])["kind"] == "closed"
@@ -123,32 +126,83 @@ def test_a_prompt_goes_to_the_plugin_once_and_whole(
     binary: Binary, host: RemoteHost
 ) -> None:
     with attached(binary, host) as session:
-        session.told()
+        assert session.stands()["on"] is True
+        session.run = session.told()["run"]
         # Before the host is ready nothing of it counts.
-        session.page(**prompt("too early"))
+        session.page(**session.command("prompt", body("too early")))
         session.page(type="ready")
         assert session.line()["event"] == "ready"
         text = '!ls\n/clear "ü" \u202e'
-        one = prompt(text, "a")
-        for frame in (one, one, prompt("again", "a")):
+        one = session.command("prompt", body(text), name="a")
+        for frame in (one, one, session.command("prompt", body("again"), name="a")):
             session.page(**frame)
         for bad in (
-            prompt(""),
-            prompt(" \n"),
-            prompt("x" * 20_001),
-            prompt(5),
-            {"type": "prompt", "id": "b", "body": "no JSON"},
-            {"type": "prompt", "body": "{}"},
+            session.command("prompt", body("")),
+            session.command("prompt", body(" \n")),
+            session.command("prompt", body("x" * 20_001)),
+            session.command("prompt", body(5)),
+            session.command("prompt", "no JSON"),
+            {"type": "prompt", "body": body("unsigned"), "id": "c"},
+            {"type": "stop"},
             {"type": "run", "command": "rm -rf /"},
-            answer("nothing asked", True),
+            session.command("answer", answer('{"id": "nothing asked"}', True)),
         ):
             session.page(**bad)
-        session.page(type="stop")
+        session.page(**session.command("stop"))
         assert session.line() == {"do": "prompt", "id": "a", "text": text}
         assert session.line() == {"do": "stop"}
         # One that is too long is not lost without a word.
         given = [json.loads(one) for one in session.read(None, 0)["events"]]
         assert [(one["kind"], one["why"]) for one in given] == [("refused", "long")]
+
+
+def test_only_what_the_person_signed_for_this_session_reaches_it(
+    binary: Binary, host: RemoteHost
+) -> None:
+    with attached(binary, host) as session:
+        run_ = session.ready()["run"]
+        eve = Keys(host.account)
+        now = int(time.time())
+        ours = {"text": "ours"}
+
+        def prompt(**other: Any) -> dict[str, Any]:
+            return session.command("prompt", json.dumps(ours), **other)
+
+        changed = {**prompt(), "body": body("theirs")}
+        for forged in (
+            changed,
+            {**prompt(), "id": "another"},
+            {**prompt(), "at": now + 1},
+            {**prompt(), "type": "answer"},
+            prompt(session="b" * 32),
+            prompt(run="0" * 32),
+            prompt(keys=eve),
+            prompt(keys=eve, by=host.keys.by()),
+            prompt(by=host.keys.by(now - 91 * 86_400)),
+            prompt(by=host.keys.by(now + 900)),
+            {**prompt(), "by": {**host.keys.by(), "since": now - 5}},
+        ):
+            session.page(**forged)
+        # Theirs, but not from now: the page hears why.
+        session.page(**prompt(at=now - 400, name="old"))
+        session.page(**prompt(at=now + 400, name="new"))
+        session.page(**prompt(name="ours"))
+        assert session.line() == {"do": "prompt", "id": "ours", **ours}
+        # Nor does anybody else read along.
+        for forged in (
+            session.visit(run_, 0, "x", keys=eve),
+            session.visit(run_, 0, "x", of="w"),
+            session.visit(run_, 0, "x", by=host.keys.by(now - 91 * 86_400)),
+            {**session.visit(run_, 0), "watch": "x"},
+        ):
+            session.page(**forged)
+        given = session.read(run_, 0)
+        assert given["watch"] == "w"
+        why = [(one["id"], one["why"]) for one in map(json.loads, given["events"])]
+        assert why == [("old", "clock"), ("new", "clock")]
+        assert session.line()["event"] == "watched"
+        session.page(**session.visit(run_, 0, "x", at=now - 1000))
+        assert "the clock" in session.line()["status"]
 
 
 def test_an_answer_counts_once_for_a_question_that_is_open(
@@ -158,59 +212,123 @@ def test_an_answer_counts_once_for_a_question_that_is_open(
         return {"kind": "ask", "id": name, "tool": "Bash", "detail": "rm x"}
 
     with attached(binary, host) as session:
-        run_ = ready(session)["run"]
+        run_ = session.ready()["run"]
         session.does(START, ask("1"), ask("2"), {"kind": "answered", "id": "2"})
-        assert len(session.read(None, 0)["events"]) == 4
+        _, first, second, _ = session.read(None, 0)["events"]
         assert session.line()["event"] == "watched"
-        for frame in (
-            answer("2", True),
-            answer("1", "true"),
-            answer("1", False),
-            answer("1", True),
+        other = first.replace("rm x", "ls")
+        assert other != first
+        for body in (
+            answer(second, True),
+            answer(first, "true"),
+            # The page showed something else than the agent asked.
+            answer(other, True),
+            answer(other, False),
+            json.dumps({"ask": "1", "allow": True}),
+            answer(first, False),
+            answer(first, True),
         ):
-            session.page(**frame)
+            session.page(**session.command("answer", body))
         no = session.line()
         assert (no["do"], no["id"], no["allow"]) == ("answer", "1", False)
         assert "refused" in no["message"]
         session.does(ask("4") | {"questions": [{"question": "Colour?"}]})
-        session.read(run_, 4)
-        session.page(**answer("4", False))
+        (fourth,) = session.read(run_, 4)["events"]
+        session.page(**session.command("answer", answer(fourth, False)))
         assert "no answer" in session.line()["message"]
         session.does({"kind": "answered", "id": "1"}, ask("3"))
-        session.read(run_, 6)
-        session.page(**answer("3", True, answers={"Colour?": "Red"}))
-        yes = session.line()
-        assert (yes["id"], yes["allow"]) == ("3", True)
-        assert yes["answers"] == {"Colour?": "Red"}
+        third = session.read(run_, 6)["events"][0]
+        yes = answer(third, True, answers={"Colour?": "Red"})
+        session.page(**session.command("answer", yes))
+        given = session.line()
+        assert (given["id"], given["allow"]) == ("3", True)
+        assert given["answers"] == {"Colour?": "Red"}
 
 
-def test_turned_off_here_ends_it_without_a_network(
+def test_turned_off_here_nothing_comes_through_until_it_is_on_again(
     binary: Binary, host: RemoteHost
 ) -> None:
     with attached(binary, host) as session:
-        ready(session)
-        switch(binary).unlink()
+        run_ = session.ready()["run"]
+        number = session.here["number"]
+        session.does(SAID)
+        before = session.command("prompt", body("before"))
+        turn(binary, on=False)
         began = time.monotonic()
-        stopped = session.line()
+        # Whatever the host still sends, and also in the moment before it is seen.
+        session.page(**before)
+        assert session.line() == {"event": "off", "status": None}
         assert time.monotonic() - began < 3
-        assert (stopped["event"], session.process.wait(5)) == ("stopped", 1)
-        # Nothing comes through any more, whatever the host sends.
-        session.page(**prompt("still there?"))
-        assert session.process.stdout is not None
-        assert session.process.stdout.read() == ""
+        assert session.stands()["on"] is False
+        assert session.here["number"] != number
+        session.page(type="ready")
+        session.page(**session.command("prompt", body("still there?")))
+        session.page(**session.visit(run_, 0))
+        # The session goes on, and so does what is known of it here.
+        session.does(START)
+        turn(binary, on=True)
+        assert session.ready()["run"] != run_
+        # What was signed before counts for nothing now.
+        session.page(**before)
+        session.page(**session.command("prompt", body("after"), run=run_))
+        session.page(**session.command("prompt", body("again"), name="b"))
+        assert session.line() == {"do": "prompt", "id": "b", "text": "again"}
+        kinds = [json.loads(one)["kind"] for one in session.read(run_, 9)["events"]]
+        assert kinds == ["said", "start"]
+
+
+def test_the_person_turns_it_on_and_off_in_the_web_app(
+    binary: Binary, host: RemoteHost
+) -> None:
+    with attached(binary, host) as session:
+        session.ready()
+        session.page(type="off")
+        assert session.line()["event"] == "off"
+        assert session.stands()["on"] is False
+        off = session.here["number"]
+        assert "\non = false" in switch(binary).read_text()
+        now = int(time.time())
+        for forged in (
+            Keys(host.account).yes(off),
+            host.keys.yes("A" * 43),
+            host.keys.yes(off, now - 31 * 86_400),
+            {**host.keys.yes(off), "at": now - 60},
+            {"type": "on"},
+        ):
+            session.page(**forged)
+        time.sleep(0.5)
+        assert "\non = false" in switch(binary).read_text()
+        yes = host.keys.yes(off)
+        session.page(**yes)
+        session.ready()
+        assert session.here["number"] != off
+        # The same yes does not count a second time.
+        turn(binary, on=False)
+        assert session.stands()["on"] is False
+        session.page(**yes)
+        time.sleep(0.5)
+        assert "\non = false" in switch(binary).read_text()
+
+
+def test_without_the_persons_key_it_is_over(binary: Binary, host: RemoteHost) -> None:
+    with attached(binary, host) as session:
+        session.ready()
+        switch(binary).unlink()
+        assert "cannot be directed yet" in session.line()["reason"]
+        assert session.process.wait(5) == 1
     with attached(binary, host) as again:
-        assert "off on this computer" in again.line()["reason"]
+        assert again.line()["event"] == "stopped"
         assert again.process.wait(5) == 1
 
 
 @pytest.mark.parametrize("code", [4401, 4403])
-def test_turned_off_there_ends_it_too(
+def test_a_computer_that_was_removed_stops(
     binary: Binary, host: RemoteHost, code: int
 ) -> None:
     with attached(binary, host) as session:
-        ready(session)
+        session.ready()
         host.tell.put((code, "off"))
-        assert "not allowed" in session.line()["reason"]
+        assert "refused this computer" in session.line()["reason"]
         assert session.process.wait(5) == 1
 
 
@@ -218,15 +336,12 @@ def test_a_lost_connection_is_opened_again_with_all_that_happened(
     binary: Binary, host: RemoteHost
 ) -> None:
     with attached(binary, host) as session:
-        run_ = ready(session)["run"]
+        run_ = session.ready()["run"]
         session.does(SAID)
         assert len(session.read(run_, 0)["events"]) == 1
         assert session.line()["by"] == 1
         host.tell.put((1012, "restarting"))
-        while (hello := session.told())["type"] != "hello":
-            pass
-        assert hello["run"] == run_
-        session.page(type="ready")
+        assert session.opened()["run"] == run_
         assert [session.line()["event"] for _ in range(2)] == ["watched", "ready"]
         session.does(START)
         assert len(session.read(run_, 1)["events"]) == 1
@@ -237,11 +352,11 @@ def test_a_refused_handshake_is_final_and_a_busy_host_is_not(
 ) -> None:
     host.handshake = 403
     with attached(binary, host) as session:
-        assert "not allowed" in session.line()["reason"]
+        assert "refused this computer" in session.line()["reason"]
         assert session.process.wait(5) == 1
     host.handshake = 503
     with attached(binary, host) as session:
         time.sleep(0.5)
         assert session.process.poll() is None
         host.handshake = 101
-        assert ready(session)["type"] == "hello"
+        assert session.ready()["type"] == "hello"

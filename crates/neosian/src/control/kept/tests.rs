@@ -1,4 +1,4 @@
-use super::{ANSWER, Given, Kept, MANY, ONE, weight};
+use super::{ANSWER, Given, Kept, MANY, ONE, b64, sha256, weight};
 use serde_json::{Value, json};
 
 fn state(kept: &Kept) -> String {
@@ -7,6 +7,17 @@ fn state(kept: &Kept) -> String {
 
 fn take(kept: &mut Kept, event: &Value) {
     kept.take(&event.to_string());
+}
+
+/// Answer a question as the page that showed it does.
+fn answer(kept: &mut Kept, id: &str, allow: bool) -> Option<bool> {
+    let shows = |event: &&String| {
+        let event: Value = serde_json::from_str(event).unwrap();
+        event["kind"] == "ask" && event["id"] == id
+    };
+    let of = kept.events.iter().rev().find(shows);
+    let of = b64(&sha256(of.map_or("", |event| event).as_bytes()));
+    kept.answer(id, &of, allow)
 }
 
 fn all(kept: &Kept) -> Vec<Value> {
@@ -120,20 +131,20 @@ fn the_state_is_what_the_session_does() {
 #[test]
 fn a_prompt_runs_once_and_a_question_is_answered_once() {
     let mut kept = Kept::new("shop");
-    assert!(kept.prompt("a") && !kept.prompt("a") && kept.prompt("b"));
-    assert_eq!(kept.answer("1", true), None);
+    assert!(kept.is_new("a") && !kept.is_new("a") && kept.is_new("b"));
+    assert_eq!(answer(&mut kept, "1", true), None);
     take(
         &mut kept,
         &json!({"kind": "ask", "id": "1", "detail": "ls"}),
     );
-    assert_eq!(kept.answer("1", true), Some(false));
-    assert_eq!(kept.answer("1", true), None);
+    assert_eq!(answer(&mut kept, "1", true), Some(false));
+    assert_eq!(answer(&mut kept, "1", true), None);
     take(
         &mut kept,
         &json!({"kind": "ask", "id": "2", "detail": "ls"}),
     );
     take(&mut kept, &json!({"kind": "end"}));
-    assert_eq!(kept.answer("2", true), None);
+    assert_eq!(answer(&mut kept, "2", true), None);
 }
 
 #[test]
@@ -145,19 +156,43 @@ fn what_the_page_could_not_show_whole_it_may_only_refuse() {
     };
     take(&mut kept, &ask("1", &"x".repeat(ONE), Value::Null));
     assert_eq!(all(&kept)[0]["long"], true);
-    assert_eq!(kept.answer("1", true), None);
-    assert_eq!(kept.answer("1", false), Some(false));
+    assert_eq!(answer(&mut kept, "1", true), None);
+    assert_eq!(answer(&mut kept, "1", false), Some(false));
     take(&mut kept, &ask("2", "", json!([{"question": "Colour?"}])));
-    assert_eq!(kept.answer("2", true), Some(true));
+    assert_eq!(answer(&mut kept, "2", true), Some(true));
     // One that shows nothing, or of which the agent knows only a part.
     take(&mut kept, &ask("3", " ", Value::Null));
     let mut part = ask("4", "a.js", Value::Null);
     part["long"] = json!(true);
     take(&mut kept, &part);
     for id in ["3", "4"] {
-        assert_eq!(kept.answer(id, true), None);
-        assert_eq!(kept.answer(id, false), Some(false));
+        assert_eq!(answer(&mut kept, id, true), None);
+        assert_eq!(answer(&mut kept, id, false), Some(false));
     }
+}
+
+#[test]
+fn an_answer_counts_only_for_the_question_the_page_showed() {
+    let mut kept = Kept::new("shop");
+    let ask = |detail: &str| json!({"kind": "ask", "id": "1", "detail": detail});
+    take(&mut kept, &ask("ls"));
+    let of = |event: &str| b64(&sha256(event.as_bytes()));
+    let shown = kept.events[0].clone();
+    for other in ["", &shown, &of(&shown.replace("ls", "rm x"))] {
+        assert_eq!(kept.answer("1", other, true), None);
+        assert_eq!(kept.answer("1", other, false), None);
+    }
+    assert_eq!(kept.answer("1", &of(&shown), true), Some(false));
+}
+
+#[test]
+fn turned_on_again_pages_begin_anew_and_have_it_all() {
+    let mut kept = Kept::new("shop");
+    take(&mut kept, &json!({"kind": "start"}));
+    let run = kept.run.clone();
+    kept.begin_again();
+    assert_ne!(kept.run, run);
+    assert_eq!(kept.after(Some(&run), 1).unwrap().events.len(), 1);
 }
 
 #[test]
@@ -167,14 +202,14 @@ fn a_question_that_is_asked_again_is_a_new_one() {
         &mut kept,
         &json!({"kind": "ask", "id": "1", "detail": "ls"}),
     );
-    assert_eq!(kept.answer("1", true), Some(false));
+    assert_eq!(answer(&mut kept, "1", true), Some(false));
     take(
         &mut kept,
         &json!({"kind": "ask", "id": "1-1", "instead": "1", "detail": "rm x"}),
     );
     // An answer to the one before does not count for it.
-    assert_eq!(kept.answer("1", true), None);
-    assert_eq!(kept.answer("1-1", true), Some(false));
+    assert_eq!(answer(&mut kept, "1", true), None);
+    assert_eq!(answer(&mut kept, "1-1", true), Some(false));
     take(&mut kept, &json!({"kind": "answered", "id": "1-1"}));
     assert_eq!(state(&kept), "ready");
 }
@@ -254,5 +289,5 @@ fn nothing_is_too_heavy_to_be_given_out() {
             assert_eq!(shown["ok"], true);
         }
     }
-    assert_eq!(kept.answer("7", true), None);
+    assert_eq!(answer(&mut kept, "7", true), None);
 }

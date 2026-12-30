@@ -88,7 +88,7 @@ pub struct Session {
     step: String,
     words: String,
     since: Instant,
-    /// Remote control was turned off, here or at the host: nothing comes any more.
+    /// Remote control is off, or this has no way to the page: nothing comes for now.
     pub stopped: bool,
 }
 
@@ -156,7 +156,11 @@ impl Session {
         for line in &lines {
             let Ok(order) = serde_json::from_str(line) else {
                 let news: Value = serde_json::from_str(line).unwrap_or_default();
-                self.stopped |= news["event"] == "stopped";
+                match news["event"].as_str() {
+                    Some("off" | "stopped") => self.stopped = true,
+                    Some("ready") => self.stopped = false,
+                    _ => {}
+                }
                 continue;
             };
             if let Order::Prompt { id, text } = &order {

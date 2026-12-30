@@ -107,7 +107,7 @@ export function attach({ neosian, agent, session, folder, working = false, promp
     let told;
     try { told = JSON.parse(line); } catch { return true; }
     if (told.event === "stopped") return false; // Something only the person can change.
-    if (typeof told.status === "string") status(told.status);
+    if ("status" in told) status(told.status ?? undefined); // None while it is off.
     if (told.do === "prompt") void direct(told);
     if (told.do === "answer") void answer(told);
     if (told.do === "stop" && working) Promise.resolve().then(stop).catch(() => {});

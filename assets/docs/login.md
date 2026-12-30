@@ -21,6 +21,10 @@ So that you know your computers by a picture, neosian tells such a host what kin
 this one is: a laptop, a desktop, a server; its system; and its model as its maker
 calls it, such as "MacBook Air (15-inch, M4, 2025)". It never tells a serial number.
 
+With such a host, login also turns on [remote control](remote.md): you can direct the
+agents of this computer from your browser. The page says so before you approve, with a
+switch to leave it off.
+
 ## What login shows
 
 In text mode login writes a few named steps to stderr: approving the machine

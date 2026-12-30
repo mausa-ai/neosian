@@ -1,4 +1,4 @@
-"""`neosian remote on`, `off` and `status`: both sides turn it on, one turns it off."""
+"""Remote control comes with a sign-in; `neosian remote on`, `off` and `status`."""
 
 from __future__ import annotations
 
@@ -14,7 +14,15 @@ import pytest
 
 from tests.contract.chat_support import login_unasked
 from tests.contract.profile_support import run
-from tests.contract.remote_support import RemoteHost, attached, remote_host, switch
+from tests.contract.remote_support import (
+    RemoteHost,
+    attached,
+    is_private,
+    public,
+    remote_host,
+    signed_in,
+    switch,
+)
 from tests.contract.support import Binary
 from tests.contract.test_machine_login import TRUST
 
@@ -25,7 +33,7 @@ PLUGIN = "neosian-remote@neosian-remote-local"
 @pytest.fixture
 def host(binary: Binary) -> Iterator[RemoteHost]:
     with remote_host() as found:
-        login_unasked(binary, found)
+        assert signed_in(binary, found)["remote"]["on"] is True
         yield found
 
 
@@ -82,16 +90,18 @@ def enabled(binary: Binary) -> Any:
     return settings.get("enabledPlugins", {}).get(PLUGIN)
 
 
-def test_it_is_on_once_the_person_allowed_it(
+def state(binary: Binary, env: dict[str, str] = TRUST) -> Any:
+    return rows(remote(binary, "status", "--json", env=env))[0]["status"]
+
+
+def test_a_sign_in_turns_it_on(
     binary: Binary, host: RemoteHost, claude: dict[str, str]
 ) -> None:
-    assert rows(remote(binary, "status", "--json"))[0]["status"] == "off"
-    assert not plugin(binary).exists()
-    host.person = "allowed"
-    asked, on = rows(remote(binary, "on", "--json", env=claude))
-    page = host.url + "/page"
-    assert asked == {"event": "approve", "url": page, "code": "4821"}
-    assert on == {"event": "on", "agents": ["claude-code"], "start": [], "url": page}
+    assert host.here is not None
+    assert (host.here["on"], host.here["passkey"]) == (True, "cA")
+    assert host.here["signer"] == public(host.keys.signer)
+    assert is_private(switch(binary))
+    # An agent that is set up later has the plugin from then on.
     assert enabled(binary) is True
     bridge = json.loads((plugin(binary) / "plugin/bridge.json").read_text())
     assert bridge == {"neosian": str(binary.executable)}
@@ -101,67 +111,125 @@ def test_it_is_on_once_the_person_allowed_it(
             copy = plugin(binary) / "plugin" / one.relative_to(shipped)
             assert copy.read_text() == one.read_text()
     status = rows(remote(binary, "status", "--json", env=claude))[0]
-    known = {"agents": ["claude-code"], "start": [], "url": page}
+    known = {"agents": ["claude-code"], "start": [], "url": host.url + "/page"}
     assert status == {"status": "on", **known}
-    # Again asks nobody.
-    assert [one["event"] for one in rows(remote(binary, "on", "--json", env=claude))]
-    words = remote(binary, "on", env=claude)
-    assert "Claude Code sessions you open from now on" in words.stdout
+    # The next sign-in finds the agents that are there, and has a switch of its own.
+    number = host.here["number"]
+    report = signed_in(binary, host, claude)["remote"]
+    assert report == {"on": True, "agents": ["claude-code"], "failed": []}
+    assert host.here["number"] != number
+    (binary.directory / "fails").touch()
+    report = signed_in(binary, host, claude)["remote"]
+    assert report == {"on": True, "agents": [], "failed": ["claude-code"]}
 
 
-def test_a_person_sees_the_code_and_the_page(binary: Binary, host: RemoteHost) -> None:
-    host.person = "allowed"
-    bare = {**TRUST, "PATH": "/nowhere"}
-    shown = remote(binary, "on", env=bare)
-    assert "this code: 4821" in shown.stderr and host.url + "/page" in shown.stderr
-    assert "no agent here can be directed yet" in shown.stdout
-    assert (
-        "No agent here can be directed yet" in remote(binary, "status", env=bare).stdout
+def test_a_sign_in_prepares_the_agents_that_are_there(
+    binary: Binary, host: RemoteHost
+) -> None:
+    place = binary.directory / ".pi/agent/extensions/neosian-remote"
+    place.parents[1].mkdir(parents=True)
+    setup = run(binary, "setup", "--client", "pi", "--write", "--json", env=TRUST)
+    assert setup.returncode == 0, setup.stderr
+    assert place.exists()
+    assert run(binary, "logout", env=TRUST).returncode == 0
+    assert not place.exists() and not switch(binary).exists()
+    host.issued_token = "another-credential"
+    host.tokens = (host.issued_token,)
+    report = signed_in(binary, host)["remote"]
+    assert report == {"on": True, "agents": ["pi"], "failed": []}
+    assert place.exists()
+
+
+def test_the_person_leaves_it_off_on_the_page(binary: Binary) -> None:
+    with remote_host() as host:
+        host.wants = False
+        assert signed_in(binary, host)["remote"]["on"] is False
+        assert host.here is not None and host.here["on"] is False
+        assert state(binary) == "off"
+        number = host.here["number"]
+        # The computer knows their passkey, so nobody is asked any more.
+        assert [one["event"] for one in rows(remote(binary, "on", "--json"))] == ["on"]
+        assert host.here["on"] is True and host.here["number"] != number
+        assert "on, at " + host.url + "/page" in remote(binary, "status").stdout
+
+
+def asking(binary: Binary) -> tuple[Any, str]:
+    waits = subprocess.Popen(
+        [str(binary.executable), "remote", "on", "--json"],
+        env={**binary.environment(), **TRUST},
+        stdout=subprocess.PIPE,
+        text=True,
     )
+    assert waits.stdout is not None
+    asked = json.loads(waits.stdout.readline())
+    assert asked.pop("event") == "approve"
+    return waits, asked.pop("url")
 
 
-def test_refused_or_replaced_it_stays_off(binary: Binary, host: RemoteHost) -> None:
-    host.person = "off"
-    refused = remote(binary, "on", "--json")
-    assert "not allowed" in rows(refused, 1)[1]["hint"]
-    # Somebody else asked meanwhile: what the person allows then is not this one.
-    host.person = None
-    with attached(binary, host) as session:
-        assert session.line()["event"] == "stopped"
-    host.codes = ["1111"]
-    original = host.reply
+def test_a_computer_that_has_no_key_yet_asks_in_the_browser(binary: Binary) -> None:
+    with remote_host() as host:
+        # Signed in with a page from before, or a person who had no passkey.
+        host.wants = None
+        assert "remote" not in signed_in(binary, host)
+        assert state(binary) == "off"
+        never = remote(binary, "status").stdout
+        assert "does not know your passkey yet" in never
+        waits, link = asking(binary)
+        try:
+            page, fragment = link.split("#k=")
+            assert page == host.url + "/approve"
+            key, proof, _ = fragment.split(".")
+            host.wants = True
+            # What another computer of the person could seal: the proof is in their
+            # roster, the word of this one link is not.
+            host.allow(f"{page}#k={key}.{proof}.{'A' * 43}")
+            with pytest.raises(subprocess.TimeoutExpired):
+                waits.wait(5)
+            assert not switch(binary).exists()
+            host.allow(link)
+            assert waits.wait(20) == 0
+        finally:
+            waits.kill()
+            waits.wait()
+        assert host.here is not None and host.here["on"] is True
+        assert state(binary) == "on"
+        waits.stdout.close()
 
-    def replaced(*args: Any, **kw: Any) -> tuple[int, dict[str, Any]]:
-        code, body = original(*args, **kw)
-        if args[0] == "/remote/machine" and host.seen[-1][0] == "GET":
-            body["code"] = "2222"
-        return code, body
 
-    host.reply = replaced  # type: ignore[method-assign]
-    newer = remote(binary, "on", "--json")
-    assert "Another request" in rows(newer, 1)[1]["hint"]
-    assert not switch(binary).exists()
-
-
-def test_off_takes_everything_out_again(
+def test_off_and_on_again_is_said_to_the_host(
     binary: Binary, host: RemoteHost, claude: dict[str, str]
 ) -> None:
-    host.person = "allowed"
-    rows(remote(binary, "on", "--json", env=claude))
     off = rows(remote(binary, "off", "--json", env=claude))[0]
-    assert off == {"event": "off", "host_told": True, "removed": True}
-    assert (host.state, enabled(binary)) == ("off", None)
-    assert not plugin(binary).exists()
-    log = (binary.directory / "commands.jsonl").read_text().splitlines()
-    assert [json.loads(line)[:3] for line in log[-2:]] == [
-        ["plugin", "uninstall", PLUGIN],
-        ["plugin", "marketplace", "remove"],
-    ]
-    assert rows(remote(binary, "off", "--json", env=claude))[0]["removed"] is True
+    assert off == {"event": "off", "host_told": True}
+    assert host.here is not None and host.here["on"] is False
+    # Through the plugin it can be turned on again from the web app.
+    assert enabled(binary) is True
+    assert state(binary, claude) == "off"
+    assert "Remote control is off" in remote(binary, "off", env=claude).stdout
+    on = rows(remote(binary, "on", "--json", env=claude))[0]
+    page = host.url + "/page"
+    assert on == {"event": "on", "agents": ["claude-code"], "start": [], "url": page}
+    words = remote(binary, "on", env=claude)
+    assert "Claude Code sessions you open from now on" in words.stdout
+    assert host.here["on"] is True
 
 
-def test_refreshing_renews_it_and_never_adds_it(
-    binary: Binary, host: RemoteHost, claude: dict[str, str]
+def test_what_the_person_did_in_the_web_app_since_counts(
+    binary: Binary, host: RemoteHost
+) -> None:
+    host.since = False
+    assert state(binary) == "off"
+    assert host.here is not None and host.here["on"] is False
+    assert "\non = false" in switch(binary).read_text()
+    # Only their passkey turns it on here, and that comes to an open session.
+    host.since = True
+    assert state(binary) == "on"
+    assert "\non = false" in switch(binary).read_text()
+
+
+@pytest.mark.usefixtures("host")
+def test_refreshing_renews_it_and_leaves_it_off(
+    binary: Binary, claude: dict[str, str]
 ) -> None:
     def refreshed() -> dict[str, str]:
         result = run(binary, "setup", "--refresh", "--json", env=claude)
@@ -169,9 +237,6 @@ def test_refreshing_renews_it_and_never_adds_it(
         parts = json.loads(result.stdout)["clients"][0]["parts"]
         return {part["kind"]: part["action"] for part in parts}
 
-    assert "remote" not in refreshed() and not plugin(binary).exists()
-    host.person = "allowed"
-    rows(remote(binary, "on", "--json", env=claude))
     script = plugin(binary) / "plugin/hooks/register.js"
     shipped = script.read_text()
     script.write_text("// older")
@@ -184,6 +249,8 @@ def test_refreshing_renews_it_and_never_adds_it(
     settings.write_text(json.dumps(document))
     script.write_text("// older")
     assert refreshed()["remote"] != "update"
+    setup = ("setup", "--client", "claude-code", "--write", "--json")
+    assert run(binary, *setup, env=claude).returncode == 0
     assert (enabled(binary), script.read_text()) == (False, "// older")
 
 
@@ -204,20 +271,20 @@ FILES = {
 }
 
 
+@pytest.mark.usefixtures("host")
 @pytest.mark.parametrize("client", FILES)
-def test_a_client_with_files_has_them_while_it_is_on(
-    binary: Binary, host: RemoteHost, client: str
+def test_a_client_with_files_has_them_until_the_sign_out(
+    binary: Binary, client: str
 ) -> None:
     where, files = FILES[client]
     place = binary.directory / where
     place.parents[1].mkdir(parents=True)
     # An agent that neosian is not set up in is left alone.
-    host.person = "allowed"
     assert rows(remote(binary, "on", "--json"))[-1]["agents"] == []
     assert not place.exists()
     setup = run(binary, "setup", "--client", client, "--write", "--json", env=TRUST)
     assert setup.returncode == 0, setup.stderr
-    assert not place.exists()
+    assert json.loads(setup.stdout)["clients"][0]["remote"]["applied"] is True
     assert rows(remote(binary, "on", "--json"))[-1]["agents"] == [client]
     assert {one.name for one in place.iterdir()} == set(files)
     for name, source in files.items():
@@ -238,67 +305,67 @@ def test_a_client_with_files_has_them_while_it_is_on(
     assert (place / "attached.js").read_text() != "// older"
     # What the person put beside it stays theirs.
     (place / "notes.md").write_text("mine")
-    assert rows(remote(binary, "off", "--json"))[0]["removed"] is True
+    assert run(binary, "logout", env=TRUST).returncode == 0
     assert [one.name for one in place.iterdir()] == ["notes.md"]
     assert "remote" not in refreshed()
 
 
-def test_off_holds_here_when_the_host_or_claude_does_not_answer(
-    binary: Binary, host: RemoteHost, claude: dict[str, str]
+def test_off_holds_here_when_the_host_does_not_answer(
+    binary: Binary, host: RemoteHost
 ) -> None:
-    host.person = "allowed"
-    rows(remote(binary, "on", "--json", env=claude))
-    (binary.directory / "fails").touch()
-    nowhere = {**claude, "HTTPS_PROXY": "http://127.0.0.1:9"}
+    nowhere = {**TRUST, "HTTPS_PROXY": "http://127.0.0.1:9"}
     off = remote(binary, "off", env=nowhere)
-    assert off.returncode == 1
-    assert "could not be told" in off.stderr and "out of order" in off.stderr
+    assert off.returncode == 0, off.stderr
+    assert "could not be told" in off.stderr
     assert "off for this computer" in off.stdout
-    assert host.state == "allowed"
-    with attached(binary, host) as session:
-        assert "off on this computer" in session.line()["reason"]
-    status = remote(binary, "status")
-    assert "off on this computer" in status.stdout
     alone = remote(binary, "status", env=nowhere)
-    assert (alone.returncode, "nothing gets through" in alone.stderr) == (1, True)
-    # The host still has the person's click, and it does not count any more.
-    host.person = None
-    waits = subprocess.Popen(
-        [str(binary.executable), "remote", "on", "--json"],
-        env={**binary.environment(), **claude},
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    assert waits.stdout is not None
-    asked = json.loads(waits.stdout.readline())
-    assert (asked["event"], asked["code"]) == ("approve", host.code)
-    assert not switch(binary).exists()
-    waits.kill()
-    waits.wait()
-    waits.stdout.close()
+    assert "could not be reached" in alone.stderr
+    assert alone.stdout == "Remote control: off\n"
+    assert host.here is not None and host.here["on"] is True
+    # The host hears it from the next session.
+    with attached(binary, host) as session:
+        assert session.stands()["on"] is False
+    on = remote(binary, "on", env=nowhere)
+    assert (on.returncode, "could not be told" in on.stderr) == (0, True)
+    assert "\non = true" in switch(binary).read_text()
 
 
-def test_an_account_without_it_says_so(binary: Binary, host: RemoteHost) -> None:
-    host.plan = "messages"
-    assert "messages only" in rows(remote(binary, "on", "--json"), 1)[0]["hint"]
-    assert not switch(binary).exists()
+def test_what_an_earlier_neosian_let_on_is_off(
+    binary: Binary, host: RemoteHost
+) -> None:
+    now = switch(binary).read_text().splitlines()
+    credential = next(line for line in now if line.startswith("credential"))
+    switch(binary).write_text(f"remote_format = 1\n{credential}\n")
+    assert state(binary) == "off"
+    with attached(binary, host) as session:
+        assert "cannot be directed yet" in session.line()["reason"]
+
+
+def test_an_account_without_it_says_so(binary: Binary) -> None:
+    with remote_host() as host:
+        host.plan = "messages"
+        assert "remote" not in signed_in(binary, host) or host.here is None
+        assert "messages only" in rows(remote(binary, "on", "--json"), 1)[0]["hint"]
+        assert not switch(binary).exists()
 
 
 def test_a_host_from_before_it_says_so(binary: Binary) -> None:
     with remote_host() as older:
         older.offers = False
-        login_unasked(binary, older)
+        assert "remote" not in signed_in(binary, older)
+        assert not switch(binary).exists()
         assert "no remote control" in remote(binary, "on").stderr
         # The host has it since: the login needs no renewal.
-        older.offers, older.person = True, "allowed"
-        assert remote(binary, "on").returncode == 0
+        older.offers = True
+        waits, link = asking(binary)
+        older.allow(link)
+        assert waits.wait(20) == 0
+        waits.stdout.close()
 
 
 def test_another_sign_in_and_a_sign_out_turn_it_off(
     binary: Binary, host: RemoteHost
 ) -> None:
-    host.person = "allowed"
-    assert remote(binary, "on").returncode == 0
     kept = switch(binary).read_text()
     assert run(binary, "logout", env=TRUST).returncode == 0
     assert not switch(binary).exists()
@@ -309,7 +376,7 @@ def test_another_sign_in_and_a_sign_out_turn_it_off(
     switch(binary).write_text(kept)
     switch(binary).chmod(0o600)
     with attached(binary, host) as session:
-        assert "off on this computer" in session.line()["reason"]
+        assert "cannot be directed yet" in session.line()["reason"]
 
 
 def test_no_command_sends_a_prompt(binary: Binary) -> None:

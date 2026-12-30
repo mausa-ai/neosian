@@ -1,8 +1,9 @@
 //! What lets a person direct an agent's open sessions from their host's page
 //! (DESIGN §40.59): a plugin of its own for Claude Code, through Claude's public
 //! plugin CLI, and one for OpenCode and an extension for Pi, which are files. They
-//! are here only while remote control is on: `neosian remote on` installs them
-//! after the person allowed this computer, and `off` takes them out.
+//! come with the computer's switch, at a sign-in or with `neosian remote on`, and stay
+//! while it is off, because the person can turn it on through them. A sign-out takes
+//! them out.
 
 use super::{
     adapter::Adapter,
@@ -110,6 +111,19 @@ pub fn install(client: &str, context: &Context) -> Result<(), String> {
     };
     write().map_err(|error: Failure| error.message)?;
     install_with(&commands(&root, PLUGIN, "user"), context)
+}
+
+/// The same as a part of a setup. One that the person turned off in the client stays off.
+pub fn put(client: &str, context: &Context) -> Value {
+    let status = status(client, context);
+    let off = status["installed"] == true && status["enabled"] == false;
+    let done = if off {
+        Ok(())
+    } else {
+        install(client, context)
+    };
+    json!({"success": done.is_ok(), "applied": done.is_ok(), "disabled": off,
+        "error": done.err(), "hint": null})
 }
 
 /// Take it out again. Nothing is said when it is not there.

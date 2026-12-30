@@ -1,7 +1,9 @@
 //! `neosian remote attach`: beside one open session, started by the session's
 //! own plugin and ended with it. The plugin says what the session does on
 //! standard input, and reads what the person sent on standard output; there is
-//! no other way in. The connection goes to the host the machine is signed in to.
+//! no other way in. The connection goes to the host the machine is signed in to, and
+//! stays while remote control is off, so that the person can turn it on from anywhere.
+//! The host passes things on; who wrote them is checked here.
 //! For an agent that neosian starts itself, `beside` does the same in a thread.
 
 use std::collections::BTreeMap;
@@ -14,11 +16,16 @@ use clap::Args;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::kept::{Given, Kept, PROMPT, hex};
+use super::kept::{Kept, hex};
+use super::signed::{Place, Signed, Yes};
+use super::signed_in;
+use super::switch::{self, Switch};
 use super::words::{say, why};
-use super::{signed_in, switch};
 use crate::chat::crypto::{random, sha256};
 use crate::chat::socket::{Heard, Refusal, Socket};
+
+mod page;
+use page::Command;
 
 /// The host's frames, with room for a prompt written as JSON.
 const FRAME: usize = 256 * 1024;
@@ -31,7 +38,7 @@ const LEFT: Duration = Duration::from_secs(30);
 /// One look at the connection, while a page waits for news and while none does.
 const CLOSE: Duration = Duration::from_millis(50);
 const QUIET: Duration = Duration::from_millis(500);
-/// How soon it is seen that remote control was turned off here.
+/// How soon it is seen that remote control was turned on or off here.
 const SWITCH: Duration = Duration::from_secs(1);
 const SHORTEST: Duration = Duration::from_secs(1);
 const LONGEST: Duration = Duration::from_secs(60);
@@ -55,32 +62,19 @@ pub struct Attach {
 enum Frame {
     Ready,
     Beat,
+    /// The person used the switch in the web app.
+    On(Yes),
+    Off,
     Read {
         watch: String,
         run: Option<String>,
         after: u64,
+        #[serde(flatten)]
+        signed: Signed,
     },
-    Prompt {
-        id: String,
-        body: String,
-    },
-    Stop,
-    Answer {
-        body: String,
-    },
-}
-
-#[derive(Deserialize)]
-struct Prompt {
-    text: String,
-}
-
-#[derive(Deserialize)]
-struct Answer {
-    ask: String,
-    allow: bool,
-    #[serde(default)]
-    answers: Option<BTreeMap<String, String>>,
+    Prompt(Command),
+    Answer(Command),
+    Stop(Command),
 }
 
 /// What a page asked for last, and when.
@@ -110,6 +104,12 @@ struct Attached<'a> {
     pages: BTreeMap<String, Asked>,
     watched: usize,
     looked: Instant,
+    switch: Switch,
+    /// Which stand of the switch this connection has said, and whether the host
+    /// passes things on since.
+    said: Option<String>,
+    ready: bool,
+    shown: Value,
 }
 
 fn lines() -> Receiver<String> {
@@ -143,6 +143,9 @@ pub fn beside(
     lines: Receiver<String>,
     out: &mut impl Write,
 ) -> io::Result<u8> {
+    let Some(switch) = switch::read(home) else {
+        return stop(out, &say("needs_on"));
+    };
     let known = crate::chat::machine::opened(home);
     let session = known.then(|| crate::chat::session::id(home, agent, id, folder, true));
     let folder = folder.file_name().unwrap_or(folder.as_os_str());
@@ -159,29 +162,32 @@ pub fn beside(
         pages: BTreeMap::new(),
         watched: 0,
         looked: Instant::now(),
+        switch,
+        said: None,
+        ready: false,
+        shown: Value::Null,
     }
     .run(out)
 }
 
+/// The plugin is told that nothing starts this again but the person.
+fn stop(out: &mut impl Write, reason: &str) -> io::Result<u8> {
+    put(out, &json!({"event": "stopped", "reason": reason})).map(|()| 1)
+}
+
 impl Attached<'_> {
     fn run(&mut self, out: &mut impl Write) -> io::Result<u8> {
-        let stop = |out: &mut _, reason: String| {
-            put(out, &json!({"event": "stopped", "reason": reason})).map(|()| 1)
-        };
-        if !switch::is_on(self.home) {
-            return stop(out, say("off_here"));
-        }
         let mut pause = SHORTEST;
         let mut taken: Option<Instant> = None;
         loop {
             let began = Instant::now();
             match self.connected(out)? {
                 End::Over => return Ok(0),
-                End::Stopped(reason) => return stop(out, reason),
+                End::Stopped(reason) => return stop(out, &reason),
                 // Once can be this session's connection from before a stall.
                 // Twice in a row is another process with this session.
                 End::Elsewhere if taken.is_some_and(|at| at.elapsed() < 2 * STEADY) => {
-                    return stop(out, say("elsewhere"));
+                    return stop(out, &say("elsewhere"));
                 }
                 End::Elsewhere => taken = Some(Instant::now()),
                 End::Again => {}
@@ -196,7 +202,7 @@ impl Attached<'_> {
             while Instant::now() < until {
                 if let Some(end) = self.hear_session(Duration::from_millis(100)) {
                     return match end {
-                        End::Stopped(reason) => stop(out, reason),
+                        End::Stopped(reason) => stop(out, &reason),
                         _ => Ok(0),
                     };
                 }
@@ -228,8 +234,46 @@ impl Attached<'_> {
         if self.looked.elapsed() < SWITCH {
             return None;
         }
+        self.look()
+    }
+
+    /// Look at this computer's switch. While it is off no page follows, and what a page
+    /// signed before does not count once it is on again.
+    fn look(&mut self) -> Option<End> {
         self.looked = Instant::now();
-        (!switch::is_on(self.home)).then(|| End::Stopped(say("off_here")))
+        let Some(now) = switch::read(self.home) else {
+            self.ready = false;
+            self.pages.clear();
+            return Some(End::Stopped(say("needs_on")));
+        };
+        if now.number != self.switch.number {
+            self.ready = false;
+            self.pages.clear();
+            self.kept.begin_again();
+            self.switch = now;
+        }
+        None
+    }
+
+    /// Tell the host how the switch stands, and while it is on what the list shows.
+    fn say_how_it_stands(&mut self, socket: &mut Socket, out: &mut impl Write) -> io::Result<()> {
+        self.said = Some(self.switch.number.clone());
+        let mut here = self.switch.said();
+        here["type"] = json!("here");
+        here["session"] = json!(self.name);
+        let _ = socket.say(&here);
+        if !self.switch.on {
+            self.watched = 0;
+            return put(out, &json!({"event": "off", "status": null}));
+        }
+        self.shown = self.kept.shown();
+        let mut hello = self.shown.clone();
+        hello["type"] = json!("hello");
+        hello["run"] = json!(self.kept.run);
+        hello["agent"] = json!(self.agent);
+        // A connection that cannot take it is found dead at the next look.
+        let _ = socket.say(&hello);
+        Ok(())
     }
 
     /// Say when the number of pages that follow has changed.
@@ -263,30 +307,29 @@ impl Attached<'_> {
             Err(Refusal::Status(404)) => return Ok(End::Stopped(say("needs_host"))),
             Err(_) => return Ok(End::Again),
         };
-        let mut shown = self.kept.shown();
-        let mut hello = shown.clone();
-        hello["type"] = json!("hello");
-        hello["session"] = json!(self.name);
-        hello["run"] = json!(self.kept.run);
-        hello["agent"] = json!(self.agent);
-        if socket.say(&hello).is_err() {
-            return Ok(End::Again);
-        }
+        let Some(place) = Place::of(&signed.state) else {
+            return Ok(End::Stopped(say("needs_on")));
+        };
+        (self.said, self.ready) = (None, false);
         let mut heard = Instant::now();
-        let mut ready = false;
         loop {
             let over = self.hear_session(Duration::ZERO);
             if matches!(over, Some(End::Over)) {
                 self.kept.take(r#"{"kind":"closed"}"#);
             }
-            if ready && self.kept.shown() != shown {
-                shown = self.kept.shown();
-                let mut frame = shown.clone();
+            if self.said.as_ref() != Some(&self.switch.number) {
+                self.say_how_it_stands(&mut socket, out)?;
+            }
+            if self.ready && self.kept.shown() != self.shown {
+                self.shown = self.kept.shown();
+                let mut frame = self.shown.clone();
                 frame["type"] = json!("state");
                 let _ = socket.say(&frame);
             }
             self.give(&mut socket);
-            self.watching(out)?;
+            if self.ready {
+                self.watching(out)?;
+            }
             if let Some(end) = over {
                 socket.close();
                 return Ok(end);
@@ -301,84 +344,21 @@ impl Attached<'_> {
             };
             heard = Instant::now();
             match serde_json::from_str::<Frame>(&text) {
-                Ok(Frame::Ready) => {
-                    ready = true;
+                Ok(Frame::Ready) if self.switch.on => {
+                    self.ready = true;
                     put(out, &json!({"event": "ready", "status": say("status_on")}))?;
                 }
-                Ok(frame) if ready => self.hear_page(frame, out)?,
+                Ok(Frame::On(yes)) => {
+                    let _ = switch::turned_on(self.home, &place, &yes);
+                    self.look();
+                }
+                Ok(Frame::Off) => {
+                    let _ = switch::turned_off(self.home);
+                    self.look();
+                }
+                Ok(frame) if self.ready => self.hear_page(&place, frame, out)?,
                 _ => {} // What a later host may say.
             }
-        }
-    }
-
-    /// What a page sent: it goes to the session's plugin, or nowhere.
-    fn hear_page(&mut self, frame: Frame, out: &mut impl Write) -> io::Result<()> {
-        match frame {
-            Frame::Ready | Frame::Beat => Ok(()),
-            Frame::Read { watch, run, after } => {
-                let asked = Asked {
-                    run,
-                    after,
-                    at: Instant::now(),
-                    answered: false,
-                };
-                self.pages.insert(watch, asked);
-                Ok(())
-            }
-            Frame::Prompt { id, body } => {
-                let said = serde_json::from_str::<Prompt>(&body).ok();
-                let text = said.map(|said| said.text).unwrap_or_default();
-                if text.trim().is_empty() || !self.kept.prompt(&id) {
-                    return Ok(());
-                }
-                if text.chars().count() > PROMPT {
-                    let refused = json!({"kind": "refused", "id": id, "why": "long"});
-                    self.kept.take(&refused.to_string());
-                    return Ok(());
-                }
-                put(out, &json!({"do": "prompt", "id": id, "text": text}))
-            }
-            Frame::Stop => put(out, &json!({"do": "stop"})),
-            Frame::Answer { body } => {
-                let Ok(given) = serde_json::from_str::<Answer>(&body) else {
-                    return Ok(());
-                };
-                let Some(question) = self.kept.answer(&given.ask, given.allow) else {
-                    return Ok(());
-                };
-                let message = say(if question { "unanswered" } else { "refused" });
-                put(
-                    out,
-                    &json!({"do": "answer", "id": given.ask, "allow": given.allow,
-                        "answers": given.answers, "message": message}),
-                )
-            }
-        }
-    }
-
-    /// Give every page that waits what is new for it, or tell it that nothing is.
-    fn give(&mut self, socket: &mut Socket) {
-        for (watch, asked) in &mut self.pages {
-            if asked.answered {
-                continue;
-            }
-            let new = self.kept.after(asked.run.as_deref(), asked.after);
-            let late = || (asked.at.elapsed() > PATIENCE).then(|| self.kept.nothing());
-            let Some(Given {
-                first,
-                after,
-                events,
-            }) = new.or_else(late)
-            else {
-                continue;
-            };
-            asked.answered = true;
-            asked.at = Instant::now();
-            // A connection that cannot take it is found dead at the next look.
-            let _ = socket.say(
-                &json!({"type": "events", "watch": watch, "run": self.kept.run,
-                "first": first, "after": after, "events": events}),
-            );
         }
     }
 }

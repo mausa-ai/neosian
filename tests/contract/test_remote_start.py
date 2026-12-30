@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import signal
@@ -16,9 +17,15 @@ from typing import Any
 import pytest
 
 from tests.contract import codex_double, muse_double
-from tests.contract.chat_support import login_unasked
+from tests.contract.chat_crypto import b64
 from tests.contract.profile_support import run
-from tests.contract.remote_support import RemoteHost, Session, remote_host
+from tests.contract.remote_support import (
+    RemoteHost,
+    Session,
+    remote_host,
+    signed_in,
+    switch,
+)
 from tests.contract.support import Binary
 from tests.contract.test_machine_login import TRUST
 
@@ -28,10 +35,7 @@ pytestmark = pytest.mark.skipif(os.name == "nt", reason="needs a socket file")
 @pytest.fixture
 def host(binary: Binary) -> Iterator[RemoteHost]:
     with remote_host() as found:
-        found.person = "allowed"
-        login_unasked(binary, found)
-        result = run(binary, "remote", "on", env=TRUST)
-        assert result.returncode == 0, (result.stdout, result.stderr)
+        assert signed_in(binary, found)["remote"]["on"] is True
         yield found
 
 
@@ -98,18 +102,28 @@ def started(
 class Page(Session):
     """A page that reads on until something of a kind comes."""
 
-    run: str | None = None
+    known: str | None = None
     after = 0
+    shown = ""
 
     def of_kind(self, kind: str) -> dict[str, Any]:
         while True:
-            found = self.read(self.run, self.after)
-            self.run = found["run"]
-            for text in found["events"]:
+            found = self.read(self.known, self.after)
+            self.known = found["run"]
+            for self.shown in found["events"]:
                 self.after += 1
-                event: dict[str, Any] = json.loads(text)
+                event: dict[str, Any] = json.loads(self.shown)
                 if event["kind"] == kind:
                     return event
+
+    def prompts(self, name: str, text: str) -> None:
+        self.page(**self.command("prompt", json.dumps({"text": text}), name=name))
+
+    def answers(self, allow: bool) -> None:
+        """To the question it shows."""
+        ask, of = json.loads(self.shown)["id"], hashlib.sha256(self.shown.encode())
+        body = json.dumps({"ask": ask, "of": b64(of.digest()), "allow": allow})
+        self.page(**self.command("answer", body))
 
 
 def test_the_page_directs_a_session_of_the_terminal(
@@ -120,18 +134,15 @@ def test_the_page_directs_a_session_of_the_terminal(
         terminal = note(binary, "terminal")
         assert terminal["args"][2:] == ["--model", "luna", "resume"]
         assert terminal["mode"] == 0o700
-        hello = page.told()
-        assert (hello["type"], hello["agent"]) == ("hello", "codex")
+        hello = page.opened()
+        assert hello["agent"] == "codex"
         assert json.loads(hello["about"])["folder"] == "shop"
-        page.page(type="ready")
-        body = json.dumps({"text": "Clean up"})
-        page.page(type="prompt", id="p1", body=body)
+        page.prompts("p1", "Clean up")
         said = page.of_kind("said")
         assert (said["id"], said["text"], said["from"]) == ("p1", "Clean up", "remote")
         ask = page.of_kind("ask")
         assert (ask["tool"], ask["detail"]) == ("Shell", "rm x")
-        body = json.dumps({"ask": ask["id"], "allow": False})
-        page.page(type="answer", body=body)
+        page.answers(False)
         assert json.loads(page.of_kind("text")["add"]) == {"decision": "decline"}
         page.of_kind("end")
         (binary.directory / "leave").touch()
@@ -164,13 +175,25 @@ def test_the_terminal_goes_on_without_remote_control(
 ) -> None:
     with started(binary, env) as process:
         page = Page(process, host)
-        page.told()
-        page.page(type="ready")
+        page.opened()
         assert run(binary, "remote", "off", env=env).returncode == 0
-        while page.told()["type"] != "closed":
-            pass
-        time.sleep(1)
+        assert page.stands()["on"] is False
         assert process.poll() is None
+        assert run(binary, "remote", "on", env=env).returncode == 0
+        page.opened()
+
+
+def test_started_while_it_is_off_it_waits_for_the_person(
+    binary: Binary, host: RemoteHost, env: dict[str, str]
+) -> None:
+    assert run(binary, "remote", "off", env=env).returncode == 0
+    with started(binary, env) as process:
+        page = Page(process, host)
+        assert page.stands()["on"] is False
+        page.page(**host.keys.yes(page.here["number"]))
+        assert page.opened()["agent"] == "codex"
+    assert process.stderr is not None
+    assert "Remote control is off. Turn it on" in process.stderr.read()
 
 
 @pytest.mark.usefixtures("host")
@@ -201,10 +224,10 @@ def test_what_is_missing_is_said_before_anything_starts(
     assert result.returncode == 1
     assert "Codex is not installed here" in result.stderr
 
-    assert run(binary, "remote", "off", env=env).returncode == 0
+    switch(binary).unlink()
     result = run(binary, "remote", "codex", env=env)
     assert result.returncode == 1
-    assert "Remote control is off on this computer" in result.stderr
+    assert "cannot be directed yet" in result.stderr
     assert not (binary.directory / "terminal").exists()
 
 
@@ -215,19 +238,17 @@ def test_the_page_follows_what_the_terminal_of_muse_shows(
     old = json.loads(sessions.read_text())
     with started(binary, muse, "--model", "spark", agent="muse") as process:
         page = Page(process, host)
-        hello = page.told()
-        assert (hello["type"], hello["agent"]) == ("hello", "muse-code")
+        hello = page.opened()
+        assert hello["agent"] == "muse-code"
         assert json.loads(hello["about"])["folder"] == "shop"
         terminal = note(binary, "terminal")
         assert (terminal["args"], terminal["window"]) == (["--model", "spark"], "1")
-        page.page(type="ready")
-        page.page(type="prompt", id="p1", body=json.dumps({"text": "Clean up"}))
+        page.prompts("p1", "Clean up")
         said = page.of_kind("said")
         assert (said["id"], said["from"]) == ("p1", "remote")
         ask = page.of_kind("ask")
         assert (ask["tool"], ask["detail"]) == ("bash", "touch x && ls")
-        body = json.dumps({"ask": ask["id"], "allow": True})
-        page.page(type="answer", body=body)
+        page.answers(True)
         assert page.of_kind("answered")["by"] == "remote"
         assert page.of_kind("text")["add"] == "Done."
         page.of_kind("end")

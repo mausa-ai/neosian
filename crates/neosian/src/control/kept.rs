@@ -5,7 +5,7 @@ use std::collections::{HashSet, VecDeque};
 
 use serde_json::{Map, Value, json};
 
-use crate::chat::crypto::random;
+use crate::chat::crypto::{b64, random, sha256};
 use crate::store::time::Stamp;
 
 /// How much of a detail or an output the page shows.
@@ -24,7 +24,8 @@ const KINDS: [&str; 11] = [
 ];
 
 pub struct Kept {
-    /// New with each start, so a page never mixes two of them.
+    /// New with each start and each time it is turned on, so a page never mixes two of
+    /// them and nothing signed for one counts in another.
     pub run: String,
     folder: String,
     /// What chats call the session, where this computer has them: under that
@@ -38,12 +39,16 @@ pub struct Kept {
     working: bool,
     asked_at: String,
     asks: Vec<Open>,
-    prompts: HashSet<String>,
+    /// What the person sent and this has taken.
+    sent: HashSet<String>,
 }
 
 /// A question that is open.
 struct Open {
     id: String,
+    /// The hash of the event as every page gets it. An answer names it, so that nobody
+    /// between can put another question on the page than the agent asked.
+    of: String,
     /// The page has answered it.
     answered: bool,
     /// The page could not show it whole.
@@ -156,7 +161,7 @@ impl Kept {
             working: false,
             asked_at: now(),
             asks: vec![],
-            prompts: HashSet::new(),
+            sent: HashSet::new(),
         }
     }
 
@@ -187,6 +192,7 @@ impl Kept {
                     let text = written(&mut event);
                     self.asks.push(Open {
                         id,
+                        of: b64(&sha256(text.as_bytes())),
                         answered: false,
                         long: event["long"] == true,
                         question,
@@ -217,17 +223,22 @@ impl Kept {
         }
     }
 
-    /// Whether this prompt is a new one: sent twice, it runs once.
-    pub fn prompt(&mut self, id: &str) -> bool {
-        self.prompts.insert(id.into())
+    /// Pages read it anew from the beginning.
+    pub fn begin_again(&mut self) {
+        self.run = hex(&random::<16>());
+    }
+
+    /// Whether this was not sent before: sent twice, it counts once.
+    pub fn is_new(&mut self, id: &str) -> bool {
+        self.sent.insert(id.into())
     }
 
     /// Take the page's answer to a question that is open and that it has not
-    /// answered. What it could not show whole it may refuse and not allow.
-    /// Says whether the agent wanted to know something.
-    pub fn answer(&mut self, id: &str, allow: bool) -> Option<bool> {
+    /// answered, if the page showed that very one. What it could not show whole it may
+    /// refuse and not allow. Says whether the agent wanted to know something.
+    pub fn answer(&mut self, id: &str, of: &str, allow: bool) -> Option<bool> {
         let open = self.asks.iter_mut().find(|open| open.id == id)?;
-        if open.answered || (allow && open.long) {
+        if open.of != of || open.answered || (allow && open.long) {
             return None;
         }
         open.answered = true;

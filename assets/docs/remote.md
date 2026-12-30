@@ -1,6 +1,6 @@
 ---
 title: Remote control
-summary: Direct your own open agents from your browser, with a switch on each computer that is off by default
+summary: Direct your own open agents from your browser, with one switch for each computer
 ---
 
 # Remote control
@@ -9,17 +9,19 @@ An agent that works at your computer stops when it needs you. With remote contro
 write its next prompt, answer its question or stop it from your browser or your phone,
 in the session that is open at the terminal. You see there what it says and does.
 
-It needs a host that offers it, such as neosian cloud, and it is off until you turn it
-on for a computer.
+It needs a host that offers it, such as neosian cloud, and a passkey. `neosian login` turns
+it on: the page that approves the sign-in says so, and you can switch it off there first.
+Then one switch on the computer's card in *Machines* turns it on and off, and so do these:
 
 ```
 neosian remote on
-neosian remote status
 neosian remote off
+neosian remote status
 ```
 
-`on` shows a code of four digits and opens your host's page. Allow the computer there if
-the page shows the same code. The sessions you open from then on are on that page.
+Both do the same, and what you did last counts. After an update from a neosian before 3.14
+it is off until `neosian login` runs once more. The sessions you open from then on are on
+the page.
 
 Pictures that the agent [shows you](chat#pictures) stand where they belong in the session.
 
@@ -47,16 +49,17 @@ What began a turn is said when it was not you: a message, a reminder or another 
 
 | Agent | Which sessions |
 |---|---|
-| Claude Code 2.1.358 or later | Every session you open after `neosian remote on` |
+| Claude Code 2.1.358 or later | Every session you open after `neosian login` |
 | OpenCode 2.3.2 or later | Every session that is open in its window, up to eight tabs |
 | Pi 1.12.0 or later | The session in the terminal |
 | Codex 0.180.0 or later | The session in a terminal that you started with `neosian remote codex` |
 | Muse Code 1.5.5 or later | The session in a terminal that you started with `neosian remote muse` |
 
-For the first three, where neosian is set up in them, `on` installs a plugin or an extension named
-`neosian-remote`, and `off` takes it out. `neosian update` keeps it current. The terminal
-says that remote control is on, and when a page follows the session. A session without a
-window, such as `claude -p`, is not on the page.
+For the first three, where neosian is set up in them, `neosian login` installs a plugin or an
+extension named `neosian-remote`, and so does `neosian setup` for an agent you add later.
+`neosian update` keeps it current and `neosian logout` takes it out. The terminal says that
+remote control is on, and when a page follows the session. A session without a window, such
+as `claude -p`, is not on the page.
 
 An open Codex or Muse Code lets no other program in, so neosian starts it for you:
 
@@ -96,32 +99,49 @@ Muse Code it is each skill, and `/compact`. In Codex it is `/compact`. The other
 page says that they work only there. A line that begins with `!`, `#` or a
 path such as `/etc/hosts` is ordinary text for the agent.
 
+## Your passkey
+
+Turning it on takes your passkey: your face, your fingerprint or your screen lock. Turning
+it off never does. Without a passkey there is no remote control, and the page offers to make
+one.
+
+Each phone or browser that you use asks for it once. From then on it signs what it sends, for
+as long as you stay signed in there and at most 90 days. The computer checks every prompt,
+every answer and every stop itself: that it comes from a browser you confirmed, for this
+session, within the last five minutes and for the first time. An answer also names the
+question that the page showed. So the clocks of both have to be right.
+
+An agent has no part in this. It cannot confirm a browser, and no message or tool can.
+
 ## Turning it off
 
-`neosian remote off`, *Turn off* on the page and removing the machine from your account
-each end it at once, for every open session. After any of them it takes `neosian remote
-on` and your click again.
+`neosian remote off`, the switch in *Machines* and *Remove this machine* each end it at once,
+for every open session. The computer holds the switch itself, and an open session looks at it
+every second, so `neosian remote off` also works without a network. What you sent and the
+agent has not begun does not begin in Codex any more; the other agents hold it in a queue of
+their own, which the terminal shows.
 
-This computer has a switch of its own, which an open session looks at every second. So
-`neosian remote off` also works without a network. What you sent and the agent has not
-begun does not begin in Codex any more; the other agents hold it in a queue of their own,
-which the terminal shows. If the host could not be told, the page still lists the computer
-until you run `neosian remote off` again. When the connection is lost, nothing
-is allowed: the question stays open at the terminal.
+While it is off, an open session keeps its connection and says nothing but that it is off, so
+that you can turn it on from your phone. When the connection is lost, nothing is allowed: the
+question stays open at the terminal. After *Remove this machine* it takes `neosian login`.
+
+To take the right to write from a phone you lost, sign it out among your signed-in browsers.
 
 ## What the host sees
 
-The host passes on what you write and what the agent shows, only while the page is open,
-and keeps none of it. It keeps which computers asked and which you allowed. For the list
-it holds the agent, its state, the name of its folder and its model while a session is
-open.
+The host passes on what you write and what the agent shows, only while the page is open, and
+keeps none of it. It keeps how the switch of each computer stands and the public half of your
+key. For the list it holds the agent, its state, the name of its folder and its model while a
+session is open. All of this is readable to it: chats and boards are encrypted between your
+devices, remote control is not.
 
-It stands in the middle, so it could read what it passes on, and whoever controls the
-host could write a prompt. Chats and boards are encrypted between your devices; remote
-control is not.
+It cannot write a prompt, because a computer takes only what a browser of yours signed. It
+could hold something back, or deliver it up to five minutes late. The page itself also comes
+from the host. Whoever changed that page could misuse your next tap of the passkey. After
+that, make a new passkey, remove the old one and run `neosian login` on each computer.
 
-Whoever holds your signed-in browser can direct the agents of the computers you allowed.
-Sign out where you do not need it, and turn remote control off where you do not use it.
+Whoever holds your unlocked phone or your signed-in browser can direct the agents of the
+computers where it is on. Sign out where you do not need it.
 
 ## Limits
 
@@ -132,7 +152,7 @@ no remote control.
 
 ## Host contract
 
-Discovery names `remote_endpoint` and `remote_uri`. `PUT`, `GET` and `DELETE
-{remote_endpoint}/machine` ask, look and turn off with the machine credential and answer
-`{"state", "code"}`, the state being `off`, `asked` or `allowed`. A session holds a
-WebSocket at `{remote_endpoint}/attach` with the same credential.
+Discovery names `remote_endpoint` and `remote_uri`. `PUT {remote_endpoint}/machine` says with
+the machine credential how the switch stands, `{"signer", "passkey", "number", "on"}`, and
+answers `{"on"}`, what the person did last. The number is a new one at every change. A
+session holds a WebSocket at `{remote_endpoint}/attach` with the same credential.

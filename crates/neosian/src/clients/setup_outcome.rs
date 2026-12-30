@@ -33,7 +33,7 @@ pub struct Outcome {
 }
 
 /// The parts of one client's result, in the order they are judged.
-pub const PARTS: [&str; 5] = ["mcp", "hooks", "cache", "chat", "skills"];
+pub const PARTS: [&str; 6] = ["mcp", "hooks", "cache", "chat", "remote", "skills"];
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum State {

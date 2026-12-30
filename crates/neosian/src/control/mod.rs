@@ -1,7 +1,8 @@
 //! Remote control: a person directs their own open agents from their host's
 //! page (DESIGN §40.59). The person writes there and nobody else; no tool and
-//! no command here sends a prompt. This binary carries what they wrote to the
-//! session's own plugin, and what the session does to the page while they look.
+//! no command here sends a prompt. This binary checks that a browser of theirs
+//! signed what comes, carries it to the session's own plugin, and carries what the
+//! session does to the page while they look.
 //! It starts no turn, decides no permission and keeps nothing but in memory.
 
 pub mod attach;
@@ -13,10 +14,12 @@ mod kept;
 mod muse;
 #[cfg(unix)]
 mod pipe;
+pub mod prepare;
 #[cfg(unix)]
 mod rpc;
 #[cfg(unix)]
 mod session;
+mod signed;
 #[cfg(unix)]
 mod start;
 pub mod switch;

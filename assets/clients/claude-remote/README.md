@@ -1,8 +1,9 @@
 # neosian remote control
 
-This plugin uses the standard Claude Code mod API. `neosian remote on` installs
-it after you allowed this computer in your browser, and `neosian remote off`
-takes it out. It needs Claude Code 2.1.358 or later.
+This plugin uses the standard Claude Code mod API. `neosian login` installs it
+with remote control, and `neosian logout` takes it out. While remote control is
+off for this computer, nothing comes through it. It needs Claude Code 2.1.358 or
+later.
 
 While an interactive session is open, the plugin runs `neosian remote attach`
 for it and tells that process what the session does. The process ends with the

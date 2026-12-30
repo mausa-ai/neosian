@@ -1,20 +1,23 @@
 //! `neosian remote`: turning remote control of this computer's open agents on
-//! and off, and the process beside each session. The person allows it in their
-//! browser; nothing here can do that part, and nothing here sends a prompt.
+//! and off, and the process beside each session. A sign-in brings the person's key
+//! along; without it the browser hands it over here. Nothing here sends a prompt.
 
 use std::io::{self, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use clap::{Args, Subcommand};
-use serde::Deserialize;
 use serde_json::json;
 
+use super::prepare::{self, context};
+use super::signed::Place;
 #[cfg(unix)]
 use super::start;
+use super::switch::{self, Switch};
 use super::words::{fill, say, why};
-use super::{Signed, attach, signed_in, switch};
-use crate::chat::host::{Fail, Result};
+use super::{Signed, attach, signed_in};
+use crate::chat::host::Fail;
+use crate::chat::machine::{self, Asking};
 use crate::clients::{context::Context, remote_install, runner};
 
 /// How long a person has to allow the computer in the browser.
@@ -51,7 +54,7 @@ struct Start {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Ask for remote control of this computer, and allow it in your browser.
+    /// Turn it on for this computer. The first time your browser asks for your passkey.
     On(Shared),
     /// Turn it off, for every open session at once.
     Off(Shared),
@@ -70,14 +73,6 @@ enum Command {
     /// with its input.
     #[command(hide = true)]
     Hold,
-}
-
-/// Where the host stands with this computer.
-#[derive(Deserialize)]
-struct Permission {
-    state: String,
-    #[serde(default)]
-    code: Option<String>,
 }
 
 fn failed(reason: &str, json: bool, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
@@ -115,9 +110,9 @@ fn started(
     start: fn(&Path, &Path, &[std::ffi::OsString]) -> std::result::Result<u8, String>,
     err: &mut impl Write,
 ) -> io::Result<u8> {
-    if !switch::is_on(home) {
-        return failed(&say("off_here"), false, &mut io::sink(), err);
-    }
+    let Some(switch) = switch::read(home) else {
+        return failed(&say("needs_on"), false, &mut io::sink(), err);
+    };
     let ready = || -> std::result::Result<_, String> {
         let context = Context::new().map_err(|error| error.to_string())?;
         let missing = || fill("start_missing", &[("agent", label(name))]);
@@ -129,77 +124,83 @@ fn started(
         Ok(found) => found,
         Err(reason) => return failed(&reason, false, &mut io::sink(), err),
     };
-    writeln!(err, "{}", fill("start_on", &[("page", &page)]))?;
+    // While it is off the session waits for the person to turn it on.
+    let key = if switch.on { "start_on" } else { "start_off" };
+    writeln!(err, "{}", fill(key, &[("page", &page)]))?;
     start(home, &program, args).or_else(|reason| failed(&reason, false, &mut io::sink(), err))
 }
 
 fn on(home: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
-    let ask = || {
-        // A login from before the host offered this learns of it here.
-        crate::login::rediscover(home, |found| found.remote_endpoint.is_some())
-            .map_err(Fail::Said)?;
-        let signed = signed_in(home, 15)?;
-        let mut asked: Permission = signed.host.put("machine", &json!({}))?;
-        // It was turned off here while the host could not be told. That took the
-        // person's click back, so it needs a new one.
-        if asked.state == "allowed" && !switch::is_on(home) {
-            signed.host.delete("machine")?;
-            asked = signed.host.put("machine", &json!({}))?;
+    // A login from before the host offered this learns of it here.
+    let looked = crate::login::rediscover(home, |found| found.remote_endpoint.is_some());
+    let ready = looked
+        .map_err(Fail::Said)
+        .and_then(|()| signed_in(home, 15));
+    let signed = match ready {
+        Ok(signed) if machine::messages_only(home) || Place::of(&signed.state).is_none() => {
+            return failed(&say("code_remote_not_included"), json, out, err);
         }
-        Ok((signed, asked))
-    };
-    let (signed, asked) = match ask() {
-        Ok(found) => found,
+        Ok(signed) => signed,
         Err(fail) => return failed(&why(&fail), json, out, err),
     };
-    if asked.state != "allowed" {
-        let code = asked.code.unwrap_or_default();
-        let page = signed.page();
-        if json {
-            let row = json!({"event": "approve", "url": page, "code": code});
-            writeln!(out, "{row}")?;
-            out.flush()?;
-        } else {
-            let shown = fill("on_code", &[("code", &code)]);
-            writeln!(err, "{}\n  {page}\n{shown}", say("on_open"))?;
-            writeln!(err, "{}", say("on_wait"))?;
+    let turned = match switch::turn(home, true) {
+        Ok(Some(switch)) => Ok(switch),
+        // The person's browser has not handed their key over yet.
+        Ok(None) => asked(home, &signed, json, out, err)?,
+        Err(message) => Err(message),
+    };
+    let switch = match turned {
+        Ok(switch) => switch,
+        Err(reason) => return failed(&reason, json, out, err),
+    };
+    match prepare::tell(home, &switch) {
+        Ok(_) => {}
+        Err(Fail::Unreachable) => writeln!(err, "{}", say("on_untold"))?,
+        Err(fail) => {
+            let _ = switch::turn(home, false);
+            return failed(&why(&fail), json, out, err);
         }
-        crate::login::device::open_browser(page);
-        if let Err(reason) = allowed(&signed, &code) {
-            return failed(&reason, json, out, err);
-        }
-    }
-    if let Err(message) = switch::turn_on(home, &signed.state) {
-        return failed(&message, json, out, err);
     }
     prepared(&signed, json, out, err)
 }
 
-/// Wait for the person. A moment without the host changes nothing.
-fn allowed(signed: &Signed, code: &str) -> std::result::Result<(), String> {
+type Turned = std::result::Result<Switch, String>;
+
+/// Ask in the browser, where the person's passkey makes the key that this computer has to
+/// know, and wait for it.
+fn asked(
+    home: &Path,
+    signed: &Signed,
+    json: bool,
+    out: &mut impl Write,
+    err: &mut impl Write,
+) -> io::Result<Turned> {
+    let asking = match Asking::open(home) {
+        Ok(asking) => asking,
+        Err(fail) => return Ok(Err(why(&fail))),
+    };
+    let page = &asking.page;
+    if json {
+        writeln!(out, "{}", json!({"event": "approve", "url": page}))?;
+        out.flush()?;
+    } else {
+        writeln!(err, "{}\n  {page}\n{}", say("on_open"), say("on_wait"))?;
+    }
+    crate::login::device::open_browser(page);
     let until = Instant::now() + PATIENCE;
     while Instant::now() < until {
         std::thread::sleep(LOOK);
-        let now: Permission = match signed.host.get("machine") {
-            Ok(now) => now,
-            Err(Fail::Unreachable) => continue,
-            Err(fail) => return Err(why(&fail)),
-        };
-        match now.state.as_str() {
-            "allowed" => return Ok(()),
-            "asked" if now.code.as_deref() == Some(code) => {}
-            // Somebody asked again: what is allowed then is not this request.
-            "asked" => return Err(say("on_newer")),
-            _ => return Err(say("on_refused")),
+        match asking.answer(home) {
+            Ok(Some(given)) => {
+                let key = (&*given.signer, &*given.passkey);
+                return Ok(switch::keep(home, &signed.state, key, true));
+            }
+            // Not yet, or a moment without the host.
+            Ok(None) | Err(Fail::Unreachable) => {}
+            Err(fail) => return Ok(Err(why(&fail))),
         }
     }
-    Err(say("on_expired"))
-}
-
-fn context() -> std::result::Result<Context, String> {
-    let mut context = Context::new().map_err(|error| error.to_string())?;
-    context.binary(None)?;
-    Ok(context)
+    Ok(Err(say("on_expired")))
 }
 
 /// An agent as its person knows it, by the name of its program or of the client.
@@ -235,18 +236,12 @@ fn prepared(
         Ok(context) => context,
         Err(message) => return failed(&message, json, out, err),
     };
-    let (mut agents, mut code) = (vec![], 0);
-    let clients = remote_install::CLIENTS.into_iter();
-    for client in clients.filter(|client| remote_install::expected(client, &context)) {
-        match remote_install::install(client, &context) {
-            Ok(()) => agents.push(client),
-            Err(reason) => {
-                let words = [("agent", label(client)), ("why", &*one_line(&reason))];
-                writeln!(err, "{}", fill("on_failed", &words))?;
-                code = 1;
-            }
-        }
+    let done = prepare::agents(&context);
+    for (client, reason) in &done.failed {
+        let words = [("agent", label(client)), ("why", &*one_line(reason))];
+        writeln!(err, "{}", fill("on_failed", &words))?;
     }
+    let (agents, code) = (done.agents, u8::from(!done.failed.is_empty()));
     let start = startable(&context);
     if json {
         let row = json!({"event": "on", "agents": agents, "start": start, "url": signed.page()});
@@ -284,46 +279,46 @@ fn one_line(text: &str) -> String {
 
 /// This computer first: from then on nothing gets through, whatever follows.
 fn off(home: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
-    if let Err(message) = switch::turn_off(home) {
-        return failed(&message, json, out, err);
-    }
-    let told = signed_in(home, 15).and_then(|signed| signed.host.delete("machine"));
-    let context = context();
-    let mut removed = context.is_ok();
-    for client in remote_install::CLIENTS {
-        let gone = match &context {
-            Ok(context) => remote_install::remove(client, context),
-            Err(reason) => Err(reason.clone()),
-        };
-        if let Err(reason) = gone {
-            let words = [("agent", label(client)), ("why", &*one_line(&reason))];
-            writeln!(err, "{}", fill("off_failed", &words))?;
-            removed = false;
-        }
-    }
-    if told.is_err() {
+    let switch = match switch::turn(home, false) {
+        Ok(switch) => switch,
+        Err(message) => return failed(&message, json, out, err),
+    };
+    // The host hears it from the next open session, if not now.
+    let told = switch.is_none_or(|now| prepare::tell(home, &now).is_ok());
+    if !told {
         writeln!(err, "{}", say("off_untold"))?;
     }
     if json {
-        let row = json!({"event": "off", "host_told": told.is_ok(), "removed": removed});
-        writeln!(out, "{row}")?;
+        writeln!(out, "{}", json!({"event": "off", "host_told": told}))?;
     } else {
         writeln!(out, "{}", say("off_done"))?;
     }
-    Ok(u8::from(told.is_err() || !removed))
+    Ok(0)
 }
 
 fn status(home: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
-    let look = || -> Result<(Signed, Permission)> {
-        let signed = signed_in(home, 15)?;
-        let found = signed.host.get("machine")?;
-        Ok((signed, found))
-    };
-    let here = switch::is_on(home);
-    let (signed, found) = match look() {
-        Ok(found) => found,
-        // What this computer lets through is known without the host.
-        Err(Fail::Unreachable) if !here => return failed(&say("status_alone"), json, out, err),
+    let switch = switch::read(home);
+    let mut on = switch.as_ref().is_some_and(|now| now.on);
+    let mut untold = false;
+    if let Some(now) = &switch {
+        match prepare::tell(home, now) {
+            // Turned off in the web app since, while no session was open to hear it.
+            Ok(told) if on && !told.on => {
+                let _ = switch::turned_off(home);
+                // So that turning it on there again is for the switch as it stands now.
+                if let Some(now) = switch::read(home) {
+                    let _ = prepare::tell(home, &now);
+                }
+                on = false;
+            }
+            // Turned on there: the next session that opens takes it, with its proof.
+            Ok(told) => on = told.on,
+            Err(Fail::Unreachable) => untold = true,
+            Err(fail) => return failed(&why(&fail), json, out, err),
+        }
+    }
+    let signed = match signed_in(home, 15) {
+        Ok(signed) => signed,
         Err(fail) => return failed(&why(&fail), json, out, err),
     };
     let (agents, start): (Vec<&str>, _) = context().map_or((vec![], vec![]), |context| {
@@ -331,26 +326,22 @@ fn status(home: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -
         let agents = remote_install::CLIENTS.into_iter().filter(on).collect();
         (agents, startable(&context))
     });
-    let state = match (found.state.as_str(), here) {
-        ("allowed", true) => "on",
-        ("allowed", false) => "off_here",
-        ("asked", _) => "asked",
-        _ => "off",
-    };
     if json {
-        let row = json!({"status": state, "agents": agents, "start": start, "url": signed.page()});
+        let status = if on { "on" } else { "off" };
+        let row = json!({"status": status, "agents": agents, "start": start,
+            "url": signed.page()});
         return writeln!(out, "{row}").map(|()| 0);
     }
-    let code = found.code.unwrap_or_default();
-    let words = [("page", signed.page()), ("code", &*code)];
-    let key = match state {
-        "on" => "status_allowed",
-        "off_here" => "status_half",
-        "asked" => "status_asked",
-        _ => "status_off",
+    if untold {
+        writeln!(err, "{}", say("status_untold"))?;
+    }
+    let key = match (on, &switch) {
+        (true, _) => "status_allowed",
+        (false, Some(_)) => "status_off",
+        (false, None) => "status_never",
     };
-    writeln!(out, "{}", fill(key, &words))?;
-    if state == "on" {
+    writeln!(out, "{}", fill(key, &[("page", signed.page())]))?;
+    if on {
         if !agents.is_empty() || start.is_empty() {
             writeln!(out, "{}", which(&agents))?;
         }

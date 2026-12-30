@@ -246,7 +246,7 @@ fn disconnect(args: &Logout, err: &mut impl Write) -> Result<Value> {
     local::write(&home, local::STATE, &s)?;
     local::remove(&home, local::CREDENTIAL)?;
     crate::chat::machine::forget(&home)?;
-    crate::control::switch::turn_off(&home)?;
+    crate::control::prepare::forget(&home)?;
     if args.forget {
         apply::forget(&home, &s)?;
         writeln!(

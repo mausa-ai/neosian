@@ -12,6 +12,7 @@ use serde_json::json;
 
 use super::crypto::{self, b64, random};
 use super::host::{Fail, Host, Result};
+pub use super::keys::Remote;
 use super::keys::{Holder, Keyring};
 use crate::login::local::{self, State};
 
@@ -65,6 +66,26 @@ impl Stored {
 pub struct NewKey {
     secret: crypto::Key,
     holder: Holder,
+    once: Once,
+}
+
+/// A word for one link alone. It is never stored: what the browser hands over with it
+/// answers that link and nothing else.
+pub struct Once(String);
+
+impl Once {
+    fn make() -> Self {
+        Self(b64(&random::<32>()))
+    }
+
+    fn fragment(&self, holder: &Holder) -> String {
+        format!("{}.{}", fragment(holder), self.0)
+    }
+
+    fn answered(&self, keyring: &Keyring) -> Option<Remote> {
+        let remote = keyring.remote.clone();
+        remote.filter(|remote| remote.once == self.0)
+    }
 }
 
 impl NewKey {
@@ -73,11 +94,12 @@ impl NewKey {
         Self {
             secret,
             holder: Holder::of(&secret),
+            once: Once::make(),
         }
     }
 
     pub fn fragment(&self) -> String {
-        fragment(&self.holder)
+        self.once.fragment(&self.holder)
     }
 
     /// Keep it for the login just installed under `home`.
@@ -185,12 +207,19 @@ pub fn messages_only(home: &Path) -> bool {
     state.is_some_and(|state| !state.signed_out && state.default_profile.is_none())
 }
 
+/// What a sign-in left: where the messages stand, and what the browser gave this
+/// computer for remote control.
+pub struct Settled {
+    pub messages: &'static str,
+    pub remote: Option<Remote>,
+}
+
 /// After a sign-in: keep the key its link carried and register it, so the
 /// person's browser and this machine find each other in either order. It waits
 /// a moment for a browser that is about to hand the keys over, and says so
 /// with `waits`. The answer says what is left to do; none when the host has no
 /// chats.
-pub fn settle(home: &Path, key: Option<&NewKey>, waits: impl FnOnce()) -> Option<&'static str> {
+pub fn settle(home: &Path, key: Option<&NewKey>, waits: impl FnOnce()) -> Option<Settled> {
     let Some(key) = key else {
         let _ = forget(home);
         return None;
@@ -212,12 +241,50 @@ pub fn settle(home: &Path, key: Option<&NewKey>, waits: impl FnOnce()) -> Option
             found => standing = found,
         }
     }
-    Some(match standing {
+    let remote = match &standing {
+        Ok(Standing::Open(keyring)) => key.once.answered(keyring),
+        _ => None,
+    };
+    let messages = match standing {
         Ok(Standing::Open(_)) => "ready",
         Ok(Standing::Waiting(_)) => "waiting",
         Ok(Standing::NotSetUp) => "setup",
         Err(_) => "unknown",
-    })
+    };
+    Some(Settled { messages, remote })
+}
+
+/// A link by which the person's browser lets this signed-in computer be directed.
+pub struct Asking {
+    machine: Machine,
+    once: Once,
+    pub page: String,
+}
+
+impl Asking {
+    pub fn open(home: &Path) -> Result<Self> {
+        let machine = signed_in(home, 15)?;
+        machine.standing(home, true)?;
+        let page = machine.state.discovery.chat_connect_uri.as_deref();
+        let page = page.ok_or_else(|| Fail::said("needs_host"))?;
+        let found = stored(home, &machine.state)?;
+        let (_, holder) = found.ok_or_else(|| Fail::said("needs_connect"))?;
+        let once = Once::make();
+        let page = format!("{page}{}", once.fragment(&holder));
+        Ok(Self {
+            machine,
+            once,
+            page,
+        })
+    }
+
+    /// What the browser handed over for this link, once it did.
+    pub fn answer(&self, home: &Path) -> Result<Option<Remote>> {
+        Ok(match self.machine.standing(home, false)? {
+            Standing::Open(keyring) => self.once.answered(&keyring),
+            _ => None,
+        })
+    }
 }
 
 impl Machine {

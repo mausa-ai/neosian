@@ -8,6 +8,24 @@ phase close names the version.
 
 ## [Unreleased]
 
+- **Remote control comes with `neosian login`.** The page that approves the sign-in says that
+  it is on, and you can switch it off there first. After that one switch does it: on the
+  computer's card in the web app, or `neosian remote on` and `off` here. What you did last
+  counts, so what you turned off at the computer you can turn on from your phone. On a
+  computer that is signed in already it stays off until `neosian login` runs once more.
+- **Your passkey, and no longer the host, decides who writes there.** Turning it on takes your
+  face, fingerprint or screen lock, and so does the first use of each phone or browser. The
+  browser signs every prompt, answer and stop, and your computer checks each one itself. An
+  answer names the question that the page showed. The host passes these on and cannot write
+  one. The four digits to compare are gone.
+- **A message says whom it is for.** Where several agents are in a chat, a question or a
+  message that needs an answer has to name one of them. An agent has a chat once it wrote
+  there, no longer when it only read it. A notice says so when nobody was named. A Claude
+  Code session that goes on in the background keeps its chats.
+- **A computer says what it is.** `neosian login` tells the host whether this is a laptop, a
+  desktop or a server, its system and its model, so that you know it by its picture. It never
+  tells a serial number.
+
 ## [3.13.1] - 2026-12-30
 
 - **A machine takes no older message keys.** When you remove a machine, your messages get

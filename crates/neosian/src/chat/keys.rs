@@ -46,11 +46,27 @@ struct Sealed {
     first: u64,
     seeds: Vec<String>,
     proof: String,
+    #[serde(default)]
+    remote: Option<Remote>,
+}
+
+/// What the person's browser gives beside the keys to a computer that asked for it: how
+/// it knows that something came from their page.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Remote {
+    /// The word this computer made for the one link. A roster keeps the proof, so another
+    /// machine of the person could know that one, but never this.
+    pub(super) once: String,
+    /// The public half of the person's key, and the passkey it comes from.
+    pub signer: String,
+    pub passkey: String,
+    pub on: bool,
 }
 
 #[derive(Debug)]
 pub struct Keyring {
     pub account: String,
+    pub(super) remote: Option<Remote>,
     /// The generation of the oldest seed: later than 1 after starting over.
     first: u64,
     seeds: Vec<Key>,
@@ -69,12 +85,15 @@ impl Keyring {
         {
             return Err(Refused);
         }
-        Self::of(account, found.first, &found.seeds)
+        let mut opened = Self::of(account, found.first, &found.seeds)?;
+        opened.remote = found.remote;
+        Ok(opened)
     }
 
     pub(super) fn of(account: &str, first: u64, seeds: &[String]) -> Result<Self> {
         Ok(Self {
             account: account.into(),
+            remote: None,
             first,
             seeds: seeds.iter().map(|seed| key(seed)).collect::<Result<_>>()?,
         })

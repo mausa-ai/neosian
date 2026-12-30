@@ -197,7 +197,7 @@ function hear($, line) {
   let told;
   try { told = JSON.parse(line); } catch { return true; }
   if (told.event === 'stopped') return false; // Something only the person can change.
-  if (typeof told.status === 'string') $.ui.status(told.status);
+  if ('status' in told) $.ui.status(told.status ?? undefined); // None while it is off.
   if (told.do === 'prompt') prompt($, told);
   if (told.do === 'answer') answer($, told);
   if (told.do === 'stop' && turn !== null) Promise.resolve($.turn.abort({ turnId: turn })).catch(() => {});

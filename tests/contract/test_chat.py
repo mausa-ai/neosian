@@ -124,7 +124,7 @@ def test_keys_from_before_a_machine_was_removed_are_refused(
     binary: Binary, host: ChatHost
 ) -> None:
     link = login(binary, host, host.allow)[0]["verification_uri_complete"]
-    public, proof = link.split("#k=")[1].split(".")
+    public, proof, _ = link.split("#k=")[1].split(".")
     old = host.sealed[public]
     assert chat(binary, "contacts").returncode == 0
     host.ada.seeds.append(os.urandom(32))

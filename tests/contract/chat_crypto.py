@@ -102,7 +102,9 @@ class Person:
     def bundles(self) -> list[dict[str, Any]]:
         return [self.bundle(number + 1) for number in range(self.generation)]
 
-    def keyring(self, public: str, proof: str) -> str:
+    def keyring(
+        self, public: str, proof: str, remote: dict[str, Any] | None = None
+    ) -> str:
         """What this person's browser seals to a machine it allows."""
         plain = {
             "v": 1,
@@ -111,6 +113,8 @@ class Person:
             "seeds": [b64(seed) for seed in self.seeds],
             "proof": proof,
         }
+        if remote is not None:
+            plain["remote"] = remote
         info = labelled("keyring", self.account, public)
         return seal(public, info, compact(plain))
 

@@ -3,12 +3,13 @@
 use super::{
     agent, cache_install, chat_notices, codex_skills,
     context::{CLIENTS, Context},
-    diagnostics, files, hooks, mcp, naming, owned, receipt, rename, runner, selection, settings,
-    setup_check,
+    diagnostics, files, hooks, mcp, naming, owned, receipt, remote_install, rename, runner,
+    selection, settings, setup_check,
     setup_outcome::{Outcome, Ran},
     targets, write_key,
 };
 use crate::chat::machine;
+use crate::control::prepare;
 use clap::Args;
 use serde_json::{Value, json};
 use std::io::{self, IsTerminal, Write};
@@ -117,6 +118,17 @@ fn put_chat(args: &Setup, context: &Context, client: &str, row: &mut Value) {
     }
 }
 
+/// What directs the client from its person's page, where this computer has a switch.
+fn put_remote(args: &Setup, context: &Context, client: &str, row: &mut Value) {
+    let user = args.write && args.level == "user";
+    if user
+        && remote_install::CLIENTS.contains(&client)
+        && crate::profile::files::home().is_ok_and(|home| prepare::can(&home))
+    {
+        row["remote"] = remote_install::put(client, context);
+    }
+}
+
 fn install_pair(args: &Setup, context: &Context, client: &str) -> Value {
     let target = targets::mcp(client, context, &args.level);
     let hook = targets::hooks(client, context, &args.level);
@@ -190,6 +202,7 @@ fn install_pair(args: &Setup, context: &Context, client: &str) -> Value {
             row["profile_support"] = settings::support(client);
         }
         put_chat(args, context, client, &mut row);
+        put_remote(args, context, client, &mut row);
         return row;
     }
     if client == "codex" && args.level == "user" && !chats {
@@ -277,6 +290,7 @@ fn install_pair(args: &Setup, context: &Context, client: &str) -> Value {
         row["skills"] = codex_skills::install(context, &args.codex_skills, args.write && ready);
     }
     put_chat(args, context, client, &mut row);
+    put_remote(args, context, client, &mut row);
     if client == "claude-code" && !chats {
         row["cache"] = if args.claude_cache == "off" {
             cache_install::disable(context, &args.level, args.write)

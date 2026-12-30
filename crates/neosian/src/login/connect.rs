@@ -11,6 +11,7 @@ use super::{
 };
 use crate::{
     chat::machine::{self, NewKey},
+    control::prepare,
     profile::{
         files::{self, Project},
         model::CaptureMode,
@@ -400,8 +401,15 @@ pub(super) fn run(
                 let _ = ui.say(&steps::handover());
             })
         });
-        if let Some(standing) = settled.flatten() {
-            report["messages"] = json!(standing);
+        if issued.is_some() {
+            let settled = settled.flatten();
+            if let Some(settled) = &settled {
+                report["messages"] = json!(settled.messages);
+            }
+            let remote = settled.and_then(|settled| settled.remote);
+            if let Some(found) = prepare::after_login(&home, remote.as_ref()) {
+                report["remote"] = found;
+            }
         }
         if enable {
             local::enable_capture(&home, &observed)?;

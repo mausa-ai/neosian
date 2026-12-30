@@ -75,9 +75,13 @@ class ChatHost(Host):
         """The person opens the link and their browser seals the keyring."""
         page, fragment = link.split("#k=")
         assert page.startswith(self.url)
-        public, proof = fragment.split(".")
-        self.sealed[public] = self.ada.keyring(public, proof)
+        public, proof, *once = fragment.split(".")
+        remote = self.hands_over(*once)
+        self.sealed[public] = self.ada.keyring(public, proof, remote)
         return public
+
+    def hands_over(self, *once: str) -> dict[str, Any] | None:
+        """What the browser gives beside the keys: nothing, on a host without it."""
 
     def open(self, title: str, *texts: str, own: bool = False, unread: int = 0) -> str:
         """A chat Bo started, or one between Ada's own agents."""
@@ -441,7 +445,10 @@ def chat_host() -> Iterator[ChatHost]:
 
 
 def login(
-    binary: Binary, host: Host, allow: Callable[[str], object] | None = None
+    binary: Binary,
+    host: Host,
+    allow: Callable[[str], object] | None = None,
+    env: dict[str, str] = TRUST,
 ) -> list[dict[str, Any]]:
     """Sign in. `allow` gets the link while the command still runs, as the
     person's browser does."""
@@ -449,7 +456,7 @@ def login(
     process = subprocess.Popen(
         [str(binary.executable), "login", *arguments],
         cwd=binary.directory,
-        env={**binary.environment(), **TRUST},
+        env={**binary.environment(), **env},
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

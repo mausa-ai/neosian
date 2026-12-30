@@ -75,6 +75,7 @@ pub fn finish(
 ) -> io::Result<u8> {
     workspaces(doc, ui)?;
     messages(doc, ui)?;
+    remote(&doc["remote"], ui)?;
     let mut code = 0;
     if args.refresh {
         if doc["updated"] == true {
@@ -133,6 +134,24 @@ fn messages(doc: &Value, ui: &mut View<impl Write>) -> io::Result<()> {
         Mark::Warn
     };
     ui.mark(mark, &say(&format!("messages_{standing}")))
+}
+
+/// Whether the person can direct this machine's agents from their page.
+fn remote(found: &Value, ui: &mut View<impl Write>) -> io::Result<()> {
+    if found.is_null() {
+        return Ok(());
+    }
+    ui.step(&say("step_remote"))?;
+    if let Some(why) = found["error"].as_str() {
+        return ui.mark(Mark::Warn, &shown(why));
+    }
+    let on = found["on"] == true;
+    ui.mark(Mark::Ok, &say(if on { "remote_on" } else { "remote_off" }))?;
+    for client in names(&found["failed"]) {
+        let label = crate::clients::targets::label(&client).unwrap_or(&client);
+        ui.mark(Mark::Warn, &fill("remote_failed", &[("label", label)]))?;
+    }
+    Ok(())
 }
 
 fn workspaces(doc: &Value, ui: &mut View<impl Write>) -> io::Result<()> {

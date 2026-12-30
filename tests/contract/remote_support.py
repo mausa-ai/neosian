@@ -3,26 +3,76 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+import time
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from tests.contract.chat_support import ChatHost
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+from tests.contract.chat_crypto import Part, b64, joined
+from tests.contract.chat_support import ChatHost, login
 from tests.contract.support import Binary
 from tests.contract.test_machine_login import TRUST, host_server
+
+DEVICE = "device-id"
+
+
+def public(key: Ed25519PrivateKey) -> str:
+    return b64(key.public_key().public_bytes_raw())
+
+
+def signed(key: Ed25519PrivateKey, what: str, *parts: Part) -> str:
+    return b64(key.sign(joined(f"neosian remote 1 {what}", *parts)))
+
+
+@dataclass
+class Keys:
+    """What the person's passkey makes, and the key of the browser they sit at."""
+
+    account: str
+    signer: Ed25519PrivateKey = field(default_factory=Ed25519PrivateKey.generate)
+    browser: Ed25519PrivateKey = field(default_factory=Ed25519PrivateKey.generate)
+
+    def by(self, since: int | None = None) -> dict[str, Any]:
+        """This browser may write, says the passkey."""
+        since = int(time.time()) if since is None else since
+        key = public(self.browser)
+        sign = signed(self.signer, "pass", self.account, key, since)
+        return {"key": key, "since": since, "sign": sign}
+
+    def yes(self, number: str, at: int | None = None) -> dict[str, Any]:
+        """Turned on in the web app."""
+        at = int(time.time()) if at is None else at
+        sign = signed(self.signer, "on", self.account, DEVICE, number, at)
+        return {"type": "on", "at": at, "sign": sign}
 
 
 @dataclass
 class RemoteHost(ChatHost):
     offers: bool = True
-    state: str = "off"
-    code: str | None = None
-    codes: list[str] = field(default_factory=lambda: ["4821", "0017"])
-    # What the person does once the computer has asked: a new state.
-    person: str | None = None
+    # What the person does with the switch on the page that they approve on. None is
+    # a page from before there was one.
+    wants: bool | None = True
+    # How the switch of the computer stands, as it said last.
+    here: dict[str, Any] | None = None
+    # The person used it in the web app since then.
+    since: bool | None = None
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self.keys = Keys(self.account)
+
+    def hands_over(self, *once: str) -> dict[str, Any] | None:
+        if not once or self.wants is None:
+            return None
+        signer = public(self.keys.signer)
+        return {"once": once[0], "signer": signer, "passkey": "cA", "on": self.wants}
 
     def reply(
         self,
@@ -43,18 +93,12 @@ class RemoteHost(ChatHost):
             return 401, {"code": "authentication_required"}
         if self.plan == "messages":
             return 403, {"code": "remote_not_included", "message": "no"}
-        method = self.seen[-1][0]
-        if method == "PUT" and self.state != "allowed":
-            self.state, self.code = "asked", self.codes.pop(0)
-        elif method == "DELETE":
-            self.state = "off"
-            return 204, {}
-        elif method == "GET" and self.state == "asked" and self.person:
-            self.state = self.person
-        return 200, {
-            "state": self.state,
-            "code": self.code if self.state == "asked" else None,
-        }
+        assert self.seen[-1][0] == "PUT"
+        assert set(data) == {"signer", "passkey", "number", "on"}
+        # Whoever used it last counts, and a new number is the computer's.
+        if self.here is None or self.here["number"] != data["number"]:
+            self.here, self.since = data, None
+        return 200, {"on": data["on"] if self.since is None else self.since}
 
 
 @contextmanager
@@ -64,8 +108,15 @@ def remote_host() -> Iterator[RemoteHost]:
         yield host
 
 
+def signed_in(
+    binary: Binary, host: RemoteHost, env: dict[str, str] = TRUST
+) -> dict[str, Any]:
+    """Sign in as the person does who approves it in their browser: the report."""
+    return login(binary, host, host.allow, env)[-1]
+
+
 def switch(binary: Binary) -> Path:
-    """This computer's own switch: there while remote control is on here."""
+    """This computer's own switch."""
     return binary.home / "login/remote.toml"
 
 
@@ -75,6 +126,8 @@ class Session:
     def __init__(self, process: subprocess.Popen[str], host: RemoteHost) -> None:
         self.process = process
         self.host = host
+        self.here: dict[str, Any] = {}
+        self.run = ""
 
     def line(self) -> dict[str, Any]:
         assert self.process.stdout is not None
@@ -95,6 +148,27 @@ class Session:
         found: dict[str, Any] = self.host.said.get(timeout=10)
         return found
 
+    def stands(self) -> dict[str, Any]:
+        """The computer says how its switch stands."""
+        while (found := self.told())["type"] != "here":
+            pass
+        self.here = found
+        return found
+
+    def opened(self) -> dict[str, Any]:
+        """It is on, so the session is on the list."""
+        assert self.stands()["on"] is True
+        hello = self.told()
+        assert hello["type"] == "hello"
+        self.run = hello["run"]
+        self.page(type="ready")
+        return hello
+
+    def ready(self) -> dict[str, Any]:
+        hello = self.opened()
+        assert self.line()["event"] == "ready"
+        return hello
+
     def events(self) -> dict[str, Any]:
         """What the page is given next, past what the list shows."""
         while True:
@@ -105,9 +179,30 @@ class Session:
     def page(self, **frame: Any) -> None:
         self.host.tell.put(frame)
 
+    def visit(
+        self, run: str | None, after: int, watch: str = "w", **other: Any
+    ) -> dict[str, Any]:
+        """A page that reads along. ``other`` may hold what it signs instead."""
+        keys, at = other.get("keys", self.host.keys), other.get("at", int(time.time()))
+        parts = (keys.account, DEVICE, self.here["session"], other.get("of", watch), at)
+        sign = signed(keys.browser, "follow", *parts)
+        frame = {"type": "read", "watch": watch, "run": run, "after": after}
+        return {**frame, "at": at, "sign": sign, "by": other.get("by", keys.by())}
+
     def read(self, run: str | None, after: int, watch: str = "w") -> dict[str, Any]:
-        self.page(type="read", watch=watch, run=run, after=after)
+        self.page(**self.visit(run, after, watch))
         return self.events()
+
+    def command(self, what: str, body: str = "", **other: Any) -> dict[str, Any]:
+        """Something the person sends, signed by their browser."""
+        keys, at = other.get("keys", self.host.keys), other.get("at", int(time.time()))
+        name = other.get("name", str(uuid.uuid4()))
+        session, run = other.get("session", self.here["session"]), self.run
+        parts = (keys.account, DEVICE, session, other.get("run", run), name, body, at)
+        frame = {"type": what, "id": name, "at": at, "by": other.get("by", keys.by())}
+        if what != "stop":
+            frame["body"] = body
+        return {**frame, "sign": signed(keys.browser, what, *parts)}
 
     def end(self) -> int:
         assert self.process.stdin is not None
@@ -136,3 +231,7 @@ def attached(
     finally:
         process.kill()
         process.wait()
+
+
+def is_private(path: Path) -> bool:
+    return os.name == "nt" or path.stat().st_mode & 0o777 == 0o600
