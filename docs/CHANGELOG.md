@@ -8,6 +8,8 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.13.1] - 2026-12-30
+
 - **A machine takes no older message keys.** When you remove a machine, your messages get
   new keys. A host that was broken into could have handed another machine the keys from
   before, and the removed machine could then have read what was written there. A machine
