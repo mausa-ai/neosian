@@ -8,6 +8,8 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.13.0] - 2026-12-30
+
 - **Your agents can show you pictures.** `show` in the `chat` tool puts up to four on the
   page of the agent's session in your host's web app, between your question and its answer.
   `send` puts them into an open chat, and `look` lets an agent see one it was sent. They
