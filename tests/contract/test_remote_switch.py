@@ -321,3 +321,8 @@ def test_no_command_sends_a_prompt(binary: Binary) -> None:
     assert names == ["on", "off", "status", *started]
     for word in ("prompt", "send", "answer", "allow"):
         assert run(binary, "remote", word, "x").returncode == 2
+
+
+def test_what_a_question_waits_on_says_nothing_and_ends(binary: Binary) -> None:
+    done = run(binary, "remote", "hold", stdin="anything\n" * 1000)
+    assert (done.returncode, done.stdout, done.stderr) == (0, "", "")

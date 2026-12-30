@@ -18,6 +18,7 @@ const TRIES = 5;
 
 let interactive = false;
 let folder = '';
+let neosian = ''; // Where setup found the binary.
 let life = 0; // Counts conversations: a process of an earlier one ends itself.
 let child;
 let early; // What is said before the process is there.
@@ -112,6 +113,20 @@ function elsewhere($, e) {
     settle($, id, 'elsewhere', null, null, null);
     return; // Two calls of the same are asked for one by one.
   }
+}
+
+/** Claude Code lets go of a hook after some seconds of its own time, and a person
+ * answers in theirs. Time in a call to Claude Code is not the hook's own, so while
+ * the answer is awaited it reads from a process that says nothing. */
+async function patiently($, decided) {
+  let token;
+  try {
+    ({ token } = await $.process.open({ argv: [neosian, 'remote', 'hold'] }));
+    void $.process.read({ token }).catch(() => {});
+  } catch { /* Then the answer counts for as long as the hook lasts. */ }
+  const decision = await decided;
+  if (token !== undefined) void $.process.close({ token }).catch(() => {});
+  return decision;
 }
 
 function answer($, told) {
@@ -219,7 +234,7 @@ async function attach($, id, open = false) {
   if (turn !== null) early.push({ kind: 'start', begun: null });
   for (const [ask, { tool, input }] of asks) early.push({ ...question(tool, input), id: ask });
   try {
-    const { neosian } = JSON.parse(await $.fs.read($.plugin.root + '/bridge.json'));
+    ({ neosian } = JSON.parse(await $.fs.read($.plugin.root + '/bridge.json')));
     if (typeof neosian !== 'string' || !neosian) throw new Error('no neosian');
     const { token } = await $.process.open({
       argv: [neosian, 'remote', 'attach', '--agent', AGENT, '--session', id, '--folder', folder] });
@@ -357,11 +372,14 @@ export function register(on) {
     if (child === undefined || own?.decision) return own;
     const input = e.tool_input && typeof e.tool_input === 'object' ? e.tool_input : {};
     const id = crypto.randomUUID();
-    const decision = await new Promise(resolve => {
+    const decided = new Promise(resolve => {
       asks.set(id, { tool: e.tool_name, input, resolve });
       flush($);
       tell($, { ...question(e.tool_name, input), id });
     });
+    // Once Claude Code waits no more, an answer on the page would do nothing.
+    next.signal?.addEventListener('abort', () => settle($, id, 'elsewhere', null, null, null));
+    const decision = await patiently($, decided);
     return decision ? { ...own, decision } : own;
   });
 

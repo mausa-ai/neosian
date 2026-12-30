@@ -66,6 +66,10 @@ enum Command {
     /// What the plugin of an open session runs beside it.
     #[command(hide = true)]
     Attach(attach::Attach),
+    /// What a plugin waits on while a person thinks: it says nothing and ends
+    /// with its input.
+    #[command(hide = true)]
+    Hold,
 }
 
 /// Where the host stands with this computer.
@@ -98,6 +102,7 @@ pub fn run(args: &Remote, out: &mut impl Write, err: &mut impl Write) -> io::Res
         #[cfg(unix)]
         Command::Muse(start) => started(&home, "muse", &start.args, start::muse, err),
         Command::Attach(args) => attach::run(&home, args, out),
+        Command::Hold => io::copy(&mut io::stdin(), &mut io::sink()).map(|_| 0),
     }
 }
 

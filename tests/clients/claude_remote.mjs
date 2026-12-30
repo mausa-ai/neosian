@@ -11,6 +11,7 @@ const line = value => JSON.stringify(value) + '\n';
 async function harness(extra = {}) {
   const handlers = [];
   const children = [];
+  const held = []; // Processes that say nothing: a question waits on one.
   const prompts = [];
   const statuses = [];
   const timers = [];
@@ -31,11 +32,13 @@ async function harness(extra = {}) {
     prompt: { submit: args => { prompts.push(args); return extra.submit?.(args) ?? new Promise(() => {}); } },
     process: extra.old ? {} : {
       open: async ({ argv }) => {
-        const one = { argv, sent: [], closed: false, pieces: [], wake: null };
-        children.push(one);
+        const one = { argv, sent: [], closed: false, reading: false, pieces: [], wake: null };
+        if (argv[2] === 'hold' && extra.fast) throw new Error('unknown');
+        (argv[2] === 'hold' ? held : children).push(one);
         return { token: one, pid: 1 };
       },
       read: ({ token }) => new Promise((resolve, reject) => {
+        token.reading = true;
         const next = () => {
           if (token.closed) return reject(new Error('closed'));
           if (!token.pieces.length) { token.wake = next; return undefined; }
@@ -56,6 +59,7 @@ async function harness(extra = {}) {
   const raise = (event, e = {}, core = async seen => seen) => {
     const hooks = handlers.filter(one => one.event === event);
     assert.equal(hooks.length, 1, event);
+    core.signal ??= extra.signal;
     return hooks[0].handler($, e, core);
   };
   const run = async (...args) => { const result = await raise(...args); await settle(); return result; };
@@ -70,7 +74,7 @@ async function harness(extra = {}) {
     await settle();
   };
   const sent = () => children.at(-1).sent.splice(0);
-  return { raise, run, say, exit, sent, children, prompts, statuses, timers, aborted, commands };
+  return { raise, run, say, exit, sent, children, held, prompts, statuses, timers, aborted, commands };
 }
 
 async function started(extra) {
@@ -273,6 +277,33 @@ test('the page answers what Claude Code asks, with exactly that answer', async (
   await host.say({ do: 'answer', id: second.id, allow: true });
   assert.deepEqual(no.result, { decision: { behavior: 'deny', message: 'Refused.' } });
   assert.equal(host.sent().length, 1);
+});
+
+test('a question waits as long as the person needs', async () => {
+  // Claude Code counts the time a hook spends outside of its calls, and lets go of it.
+  const host = await started();
+  const box = await asked(host, 'Bash', { command: 'a' });
+  assert.deepEqual(host.held.map(one => [one.argv, one.reading, one.closed]),
+    [[['/bin/neosian', 'remote', 'hold'], true, false]]);
+  await host.say({ do: 'answer', id: host.sent()[0].id, allow: true });
+  assert.deepEqual(box.result, { decision: { behavior: 'allow' } });
+  assert.equal(host.held[0].closed, true);
+  // An answer at the terminal ends the wait too.
+  await asked(host, 'Bash', { command: 'b' });
+  await host.run('tool.run', { tool: 'Bash', command: 'b' });
+  assert.deepEqual(host.held.map(one => one.closed), [true, true]);
+});
+
+test('a question that Claude Code let go of can no longer be answered here', async () => {
+  const ends = new AbortController();
+  const host = await started({ fast: true, signal: ends.signal });
+  const box = await asked(host, 'Bash', { command: 'a' });
+  const [{ id }] = host.sent();
+  ends.abort();
+  await settle();
+  assert.deepEqual(host.sent(), [{ kind: 'answered', id, by: 'elsewhere', allow: null, answers: null }]);
+  await host.say({ do: 'answer', id, allow: true });
+  assert.deepEqual([host.sent(), box.result], [[], undefined]);
 });
 
 test('files, plans and questions are asked with all that decides', async () => {

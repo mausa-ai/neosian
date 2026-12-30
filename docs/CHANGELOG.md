@@ -8,6 +8,12 @@ phase close names the version.
 
 ## [Unreleased]
 
+- **A question of Claude Code waits for you on the page.** In remote control, an answer
+  counted only within 40 seconds, or 10 where Claude Code runs its plugins faster. After
+  that the page said "You allowed it", and Claude Code still waited at the terminal. An
+  answer now counts for as long as Claude Code asks, and when it no longer does, the page
+  says so.
+
 ## [3.12.0] - 2026-12-29
 
 - **Direct your own open agents from your browser.** `neosian remote on` asks for it and
