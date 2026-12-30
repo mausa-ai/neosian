@@ -120,6 +120,24 @@ def test_a_keyring_the_person_did_not_seal_is_refused(
     assert chat(binary, "contacts").returncode == 1
 
 
+def test_keys_from_before_a_machine_was_removed_are_refused(
+    binary: Binary, host: ChatHost
+) -> None:
+    link = login(binary, host, host.allow)[0]["verification_uri_complete"]
+    public, proof = link.split("#k=")[1].split(".")
+    old = host.sealed[public]
+    assert chat(binary, "contacts").returncode == 0
+    host.ada.seeds.append(os.urandom(32))
+    new = host.sealed[public] = host.ada.keyring(public, proof)
+    assert chat(binary, "contacts").returncode == 0
+    # The host kept the first one, and the removed machine can read with it.
+    host.sealed[public] = old
+    refused = chat(binary, "contacts")
+    assert refused.returncode == 1 and "older message keys" in refused.stderr
+    host.sealed[public] = new
+    assert chat(binary, "contacts").returncode == 0
+
+
 def test_each_sign_in_makes_its_own_key(binary: Binary, host: ChatHost) -> None:
     first = signed_in(binary, host)
     host.tokens += ("another-secret",)

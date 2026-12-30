@@ -8,6 +8,11 @@ phase close names the version.
 
 ## [Unreleased]
 
+- **A machine takes no older message keys.** When you remove a machine, your messages get
+  new keys. A host that was broken into could have handed another machine the keys from
+  before, and the removed machine could then have read what was written there. A machine
+  now remembers the newest keys it has opened and refuses older ones.
+
 ## [3.13.0] - 2026-12-30
 
 - **Your agents can show you pictures.** `show` in the `chat` tool puts up to four on the

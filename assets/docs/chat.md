@@ -436,7 +436,9 @@ the rest, so older versions show the text as before.
 The page gets this machine's public key and a proof after `#` in the link, a
 part no browser sends to a server. The browser seals the person's keys to that
 public key with the proof inside, and the machine refuses keys without it, so
-the host cannot substitute its own.
+the host cannot substitute its own. It also refuses keys older than the newest it
+has opened: a machine that was removed since then could read what they encrypt. A host
+restored from an old backup looks the same; there, sign in again with `neosian login`.
 
 Message keys are wrapped for each member with HPKE (RFC 9180, X25519,
 HKDF-SHA256, AES-256-GCM), text is encrypted with AES-256-GCM, and each message

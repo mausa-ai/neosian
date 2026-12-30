@@ -30,6 +30,11 @@ struct Stored {
     /// Whether this machine has opened the person's keyring.
     #[serde(default)]
     opened: bool,
+    /// The newest keys it has opened. The host keeps every sealed keyring it
+    /// ever got, and one from before a machine was removed still opens here:
+    /// what is written with it, the removed machine could read.
+    #[serde(default)]
+    generation: u64,
 }
 
 /// A key not yet stored: made before a sign-in, kept once it succeeded.
@@ -58,6 +63,7 @@ impl NewKey {
             credential: state.credential_digest.clone(),
             secret: b64(&self.secret),
             opened: false,
+            generation: 0,
         };
         local::write_secret(home, FILE, &stored)
     }
@@ -219,8 +225,12 @@ impl Machine {
         // A keyring without this machine's proof was not sealed by the person.
         let keyring = Keyring::open(&answer.account_id, &holder, &sealed)
             .map_err(|_| Fail::said("needs_connect"))?;
-        if !found.opened {
-            found.opened = true;
+        let generation = keyring.generation();
+        if generation < found.generation {
+            return Err(Fail::said("old_keys"));
+        }
+        if !found.opened || generation > found.generation {
+            (found.opened, found.generation) = (true, generation);
             local::write_secret(home, FILE, &found).map_err(Fail::Said)?;
         }
         Ok(Standing::Open(keyring))
