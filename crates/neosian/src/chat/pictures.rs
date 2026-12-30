@@ -248,12 +248,11 @@ mod tests {
         let taken = from(&of(&work.join("shot.png")), &places).unwrap();
         assert_eq!((taken.made.width, taken.about.as_str()), (40, "The page"));
         // Not from beside it, however it is written.
-        let elsewhere = why(&of(&other), &places);
-        assert!(elsewhere.contains("private.png"), "{elsewhere}");
-        assert_eq!(
-            why(&of(&work.join("../private.png")), &places).len(),
-            elsewhere.len() + 8
-        );
+        for at in [&other, &work.join("../private.png")] {
+            let path = one_line(&at.display().to_string(), 300);
+            let refused = fill("picture_elsewhere", &[("path", &path)]);
+            assert_eq!(why(&of(at), &places), refused);
+        }
         #[cfg(unix)]
         {
             let link = work.join("link.png");
