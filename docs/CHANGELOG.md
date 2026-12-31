@@ -8,6 +8,8 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.16.0] - 2026-12-31
+
 - **What your agent looks at stays with the conversation.** A file it read, a screenshot of a
   browser, a chart a tool drew: with memory on, the web app shows the picture in its step, for
   as long as you keep the conversation, also when the computer is off. Each picture is drawn
