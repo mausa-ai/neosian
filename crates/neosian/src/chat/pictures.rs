@@ -120,11 +120,12 @@ pub struct Ready {
 /// The directory a session works in and those for temporary files. An agent
 /// that was talked into it must not send a picture from anywhere else.
 fn places() -> Vec<PathBuf> {
-    let mut places = vec![std::env::temp_dir()];
-    #[cfg(unix)]
-    places.push("/tmp".into());
+    let temporary = [
+        Some(std::env::temp_dir()),
+        cfg!(unix).then(|| "/tmp".into()),
+    ];
     let real = |at: PathBuf| at.canonicalize().ok().filter(|at| at.parent().is_some());
-    let mut places: Vec<PathBuf> = places.into_iter().filter_map(real).collect();
+    let mut places: Vec<PathBuf> = temporary.into_iter().flatten().filter_map(real).collect();
     let home = std::env::home_dir().and_then(|home| home.canonicalize().ok());
     let here = std::env::current_dir().ok().and_then(real);
     places.extend(here.filter(|here| is_work(here, home.as_deref())));
