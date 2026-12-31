@@ -37,6 +37,10 @@ export default {
         : result.content?.length
           ? result.content.filter((part) => part.type === "text").map((part) => part.text).join("\n")
           : result.output === undefined ? "" : JSON.stringify(result.output);
+    // What it looked at: neosian keeps each beside the record, which is words.
+    const pictures = (result) => (Array.isArray(result.content) ? result.content : [])
+      .filter((part) => part.type === "file" && /^data:image\//.test(part.uri))
+      .map((part) => part.uri);
     const active = new Map(); // a session seen at a prompt: "busy" or "idle"
     const frames = new Map(); // the inbox frame the turn's requests carry
     const replies = new Map(); // the assistant's text of the current step
@@ -115,6 +119,7 @@ export default {
         tool_input: event.input,
         tool_use_id: event.id,
         tool_response: event.status === "completed" ? text(event.result) : event.error.message,
+        tool_pictures: event.status === "completed" ? pictures(event.result) : undefined,
       });
       await inbox(id);
     });

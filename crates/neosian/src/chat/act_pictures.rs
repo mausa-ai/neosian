@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::act::{Answer, Request, may_write};
 use super::envelope::{About, Kind};
 use super::host::{Fail, Result};
+use super::looked::Looked;
 use super::pictures::{self, Picture, Ready};
 use super::service::{Chat, Chats, Message, StoredChat, within};
 use super::session::{Me, is_name};
@@ -91,7 +92,7 @@ impl Request {
         within(home, me, SECONDS, |chats| {
             let page = chats.page_of(session)?;
             let sent = chats.upload(&page.id, &ready)?;
-            chats.shows(&page, text, &sent)?;
+            chats.shows(&page, text, &sent, None)?;
             let text = fill("shown", &[("pictures", &pictures::sent(&sent))]);
             Ok(Answer::new(text, json!({"shown": sent})))
         })
@@ -166,7 +167,7 @@ impl Chats {
 
     /// The page where `session` shows its person something: made with the first
     /// picture, and read by nobody but them.
-    fn page_of(&self, session: &str) -> Result<Chat> {
+    pub(super) fn page_of(&self, session: &str) -> Result<Chat> {
         if let Some(page) = self.find_page(session)? {
             return Ok(page);
         }
@@ -211,7 +212,16 @@ impl Chats {
         }
     }
 
-    fn shows(&self, page: &Chat, text: &str, sent: &[Picture]) -> Result<Sent> {
+    /// `looked`: the agent looked at them, and the message has this ID.
+    pub(super) fn shows(
+        &self,
+        page: &Chat,
+        text: &str,
+        sent: &[Picture],
+        looked: Option<(String, Looked)>,
+    ) -> Result<Sent> {
+        let (id, looked) = looked.unzip();
+        let id = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         // Every reader has words, also one that shows no pictures.
         let about: Vec<&str> = sent.iter().map(|one| one.about.as_str()).collect();
         let text = match text {
@@ -220,13 +230,18 @@ impl Chats {
         };
         let about = About {
             pictures: sent.to_vec(),
+            looked: looked.clone(),
             ..self.about(None, self.signs()?)
         };
         let ids: Vec<&str> = sent.iter().map(|one| one.id.as_str()).collect();
         let place = (&*page.id, Kind::Message);
-        let envelope = self.envelope(&self.members(None)?, place, &text, &about)?;
-        let body = json!({"envelope": envelope, "pictures": ids, "session": self.me.session,
+        let envelope = self.envelope_as(id, &self.members(None)?, place, &text, &about)?;
+        let mut body = json!({"envelope": envelope, "pictures": ids, "session": self.me.session,
             "card": about.card.map(|card| card.id)});
+        // Whoever erases the step's turn erases its pictures, also without the keys.
+        if let Some(step) = looked.and_then(|looked| looked.call) {
+            body["step"] = json!(step);
+        }
         self.post(&page.id, &body)
     }
 }

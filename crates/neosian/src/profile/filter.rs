@@ -4,6 +4,10 @@ use super::model::{Capture, Field};
 use crate::record::payload::{Payload, Record, reduce_payload};
 use serde_json::{Value, json};
 
+/// Where a client's plugin hands over the pictures of a tool, which its answer in words
+/// does not hold. They go beside the record (`record/looked.rs`) or nowhere.
+pub const BESIDE: &str = "tool_pictures";
+
 fn scrub(value: &mut Value, policy: &Capture) {
     match value {
         Value::String(text) => {
@@ -49,6 +53,7 @@ pub fn record(payload: &Payload, policy: &Capture) -> Option<Record> {
         }
     }
     let mut cleaned = payload.clone();
+    cleaned.remove(BESIDE);
     for key in [
         "prompt",
         "user_prompt",

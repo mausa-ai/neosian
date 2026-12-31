@@ -113,10 +113,13 @@ pub fn run_on(
 ) -> io::Result<u8> {
     let mut tally = Tally::default();
     let slot = slots::take(&args.home)?;
+    let mut pictures = 0;
     if slot.is_some() {
         land(args, cap, patience, &mut tally);
+        // After the turns, which must not wait for them.
+        pictures = crate::chat::looked::send(&args.home, &|| cap.passed());
     }
-    let summary = json!({
+    let mut summary = json!({
         "slot": slot.as_ref().map(|slot| slot.number),
         "landed": tally.landed,
         "held": tally.held,
@@ -129,6 +132,9 @@ pub fn run_on(
         "capped": tally.capped,
         "faults": tally.faults,
     });
+    if pictures > 0 {
+        summary["pictures"] = json!(pictures);
+    }
     writeln!(out, "{summary}")?;
     Ok(u8::from(!tally.faults.is_empty()))
 }

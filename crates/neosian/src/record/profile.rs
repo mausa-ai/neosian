@@ -163,6 +163,11 @@ pub fn run(
     }
 }
 
+/// The neosian home that the profiles' spool is in.
+fn home_of(spool: &Path) -> &Path {
+    spool.parent().expect("spool under home")
+}
+
 fn process(
     args: &Record,
     selected: Resolved,
@@ -306,7 +311,7 @@ fn process(
     }
     if mailbox_event {
         let store = selected.open()?;
-        let home = spool_dir.parent().expect("spool under home");
+        let home = home_of(&spool_dir);
         let mailbox =
             crate::messaging::mailbox::Mailbox::of_mounts(store.as_ref(), &mounts, Some(&id))
                 .with_actor(envelope.actor.clone());
@@ -323,14 +328,19 @@ fn process(
         });
         return Ok(envelope);
     }
-    if managed
-        && crate::login::local::capture_off(spool_dir.parent().expect("spool under home"))
-            .map_err(Error::Value)?
-    {
+    if managed && crate::login::local::capture_off(home_of(&spool_dir)).map_err(Error::Value)? {
         envelope.disposition = off(&guard, &spool_dir, &id)?;
         return Ok(envelope);
     }
-    let record = crate::profile::filter::record(payload, &policy);
+    // What the agent looked at goes beside the record, not into it.
+    let aside = managed
+        .then(|| {
+            let of = (id.as_str(), args.agent.as_str());
+            // Not every client names its directory in the payload.
+            super::looked::put_aside(home_of(&spool_dir), of, &project, payload, &policy)
+        })
+        .flatten();
+    let record = crate::profile::filter::record(aside.as_ref().unwrap_or(payload), &policy);
     let parent = super::watched::parent(args, native);
     let recorder = Recorder {
         agent: &args.agent,

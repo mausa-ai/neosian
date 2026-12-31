@@ -36,6 +36,9 @@ fn discard(dir: &Path, spool: &Spool, id: &str, key: &str) -> io::Result<()> {
         crate::store::fileio::remove_file(&dir.join(format!("{id}.{staged}")))?;
     }
     super::landing::queue::Queue::new(dir).discard_pending(id)?;
+    if let Some(home) = dir.parent() {
+        crate::chat::looked::drop_waiting(home, id)?;
+    }
     finish(dir, id)?;
     let guard = dir.join(format!("{key}.policy"));
     if guard.try_exists()? {

@@ -91,6 +91,14 @@ pub fn atomic_write(file: &Path, text: &str, sync: bool) -> io::Result<()> {
     atomic_write_with(file, sync, |handle| handle.write_all(text.as_bytes()))
 }
 
+/// The same for what is no text, or comes in pieces.
+pub fn write_private(
+    file: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    atomic_write_with(file, false, write)
+}
+
 pub(super) fn atomic_write_with<E: From<io::Error>>(
     file: &Path,
     sync: bool,

@@ -10,6 +10,7 @@ use super::crypto::{
     unb64,
 };
 use super::keys::{Bundle, Keyring};
+use super::looked::Looked;
 use super::pictures::Picture;
 use super::question::{Answered, Asked};
 use crate::store::time::Stamp;
@@ -122,6 +123,8 @@ pub struct About {
     /// What it does on a board (`board.rs`).
     pub entry: Option<Map<String, Value>>,
     pub pictures: Vec<Picture>,
+    /// The agent looked at them in its work, and nobody chose them.
+    pub looked: Option<Looked>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -154,6 +157,7 @@ impl Content {
                 answer: found.get("answer").and_then(Answered::read),
                 entry: found.get("entry").and_then(Value::as_object).cloned(),
                 pictures: found.get("pictures").map(Picture::list).unwrap_or_default(),
+                looked: found.get("looked").and_then(Looked::read),
             },
         })
     }
@@ -220,6 +224,7 @@ impl Envelope {
     }
 
     /// `text` for every one of `members`, the sender among them.
+    #[cfg(test)]
     pub fn write(
         sender: &Keyring,
         members: &[Bundle],
@@ -277,6 +282,9 @@ impl Envelope {
         if !about.pictures.is_empty() {
             let pictures = about.pictures.iter().map(Picture::written);
             plain["pictures"] = pictures.collect();
+        }
+        if let Some(looked) = &about.looked {
+            plain["looked"] = json!(looked);
         }
         let plain = serde_json::to_vec(&plain).map_err(|_| Refused)?;
         envelope.body = b64(&encrypt(&content, ZERO, &head, &plain));

@@ -8,12 +8,21 @@ phase close names the version.
 
 ## [Unreleased]
 
-- **You see from afar what your agent looks at.** While you follow an open session in the web
-  app, a step that gave the agent a picture shows it: a file it read, a screenshot of a browser,
-  a chart a tool drew. The pictures stay in the memory of `neosian remote attach` on your
-  computer, the newest 80 of them, and end with the session. One leaves the computer only when
-  your page asks for it, drawn anew, so what a camera wrote in the file stays with you. With
-  remote control off none is kept. This holds for Claude Code, Codex, OpenCode and Pi.
+- **What your agent looks at stays with the conversation.** A file it read, a screenshot of a
+  browser, a chart a tool drew: with memory on, the web app shows the picture in its step, for
+  as long as you keep the conversation, also when the computer is off. Each picture is drawn
+  anew and encrypted here, before it leaves, so only you can open it, and what a camera wrote
+  in the file stays with you. The record of the turn says `[picture, 1200 x 800]` where it held
+  the whole file as text before. Erasing a turn erases its pictures. This needs your messages
+  to be set up on this computer (`neosian chat connect`); without them, with recording off, in
+  a paused session and for subagents no picture is kept. This holds for Claude Code, OpenCode
+  and Pi, and in Codex for what a tool such as a browser gives it. Codex tells its hooks
+  nothing of a picture file that it opens itself, so you see that one only while you follow
+  the session.
+- **You see it at once from afar.** While you follow an open session in the web app, a picture
+  is there before its turn is over, with memory off too. Then it comes from the memory of
+  `neosian remote attach` on your computer, which holds the newest 80, and only when your page
+  asks for it. This holds for Claude Code, Codex, OpenCode and Pi.
 
 ## [3.15.0] - 2026-12-31
 

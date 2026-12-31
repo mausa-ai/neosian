@@ -117,6 +117,13 @@ pub struct Ready {
     about: String,
 }
 
+impl Ready {
+    /// One that neosian took itself, with what it is called.
+    pub fn of(made: Made, about: String) -> Self {
+        Self { made, about }
+    }
+}
+
 /// The directory a session works in and those for temporary files. An agent
 /// that was talked into it must not send a picture from anywhere else.
 fn places() -> Vec<PathBuf> {

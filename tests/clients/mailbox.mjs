@@ -160,8 +160,11 @@ try {
   await until(async () => (await recorded("MailboxDelivery")).length === 3);
   assert.equal(wakes.length, 1);
   await hooks.get("execute.after")({ sessionID: "live", tool: "test", input: {}, id: "call",
-    status: "completed", result: { content: [{ type: "text", text: "tool result" }] } });
+    status: "completed", result: { content: [{ type: "text", text: "tool result" },
+      { type: "file", uri: "data:image/png;base64,iVBOR", mime: "image/png" },
+      { type: "file", uri: "file:///notes.txt", mime: "text/plain" }] } });
   assert.equal((await recorded("PostToolUse"))[0].tool_response, "tool result");
+  assert.deepEqual((await recorded("PostToolUse"))[0].tool_pictures, ["data:image/png;base64,iVBOR"]);
   const next = { sessionID: "live", system: [] };
   hooks.get("context")(next);
   assert.equal(next.system[0].text, mappedIdentity);

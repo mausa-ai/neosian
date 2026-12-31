@@ -75,10 +75,22 @@ impl Chats {
         text: &str,
         about: &About,
     ) -> Result<Envelope> {
+        let id = uuid::Uuid::new_v4().to_string();
+        self.envelope_as(id, members, place, text, about)
+    }
+
+    pub(super) fn envelope_as(
+        &self,
+        id: String,
+        members: &[Bundle],
+        place: (&str, Kind),
+        text: &str,
+        about: &About,
+    ) -> Result<Envelope> {
         if text.len() > TEXT_BYTES {
             return Err(Fail::said("too_long"));
         }
-        Envelope::write(&self.own, members, place, text, about)
+        Envelope::write_as(id, &self.own, members, place, text, about)
             .map_err(|_| Fail::said("code_chat_keys_changed"))
     }
 
