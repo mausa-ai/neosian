@@ -1,5 +1,6 @@
 use super::host::{self, Discovery, Result};
-use super::output::{View, host as shown, say};
+use super::output::{View, host as display, say};
+use super::shown;
 use super::terminal::clean;
 use crate::chat::machine::NewKey;
 use serde::{Deserialize, Serialize};
@@ -183,12 +184,20 @@ pub fn authorize(
         grant.verification_uri_complete.push_str(&key.fragment());
     }
     let code = say("approve_code");
-    ui.step(&say("step_approve"))
-        .and_then(|()| ui.say(&say("approve_open")))
-        .and_then(|()| ui.say(&clean(&grant.verification_uri_complete, 2048, false)))
-        .and_then(|()| ui.pair(&code, code.len(), &shown(&grant.user_code)))
-        .and_then(|()| ui.say(&say("approve_wait")))
-        .and_then(|()| ui.flush())
+    let told = if ui.rich() {
+        shown::approve(
+            ui,
+            &clean(&grant.verification_uri_complete, 2048, false),
+            &display(&grant.user_code),
+        )
+    } else {
+        ui.step(&say("step_approve"))
+            .and_then(|()| ui.say(&say("approve_open")))
+            .and_then(|()| ui.say(&clean(&grant.verification_uri_complete, 2048, false)))
+            .and_then(|()| ui.pair(&code, code.len(), &display(&grant.user_code)))
+            .and_then(|()| ui.say(&say("approve_wait")))
+    };
+    told.and_then(|()| ui.flush())
         .map_err(|_| "cannot display verification code")?;
     if json_output {
         writeln!(out, "{}", json!({"event":"device_authorization","verification_uri":grant.verification_uri,
@@ -199,9 +208,8 @@ pub fn authorize(
     let deadline = Instant::now() + Duration::from_secs(grant.expires_in);
     let mut interval = grant.interval;
     loop {
-        std::thread::sleep(
-            Duration::from_secs(interval).min(deadline.saturating_duration_since(Instant::now())),
-        );
+        let left = deadline.saturating_duration_since(Instant::now());
+        shown::wait(ui, Duration::from_secs(interval).min(left));
         if Instant::now() >= deadline {
             return Err("device code expired".into());
         }
@@ -222,6 +230,7 @@ pub fn authorize(
             {
                 return Err("invalid issued credential".into());
             }
+            ui.begin();
             return Ok(Credential {
                 credential_format: 1,
                 host: host.into(),

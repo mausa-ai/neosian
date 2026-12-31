@@ -1,6 +1,6 @@
 //! Loads a release and checks it before anything of it is used.
 
-use super::{check, signed, version::Version};
+use super::{apply::Step, check, signed, version::Version};
 use crate::store::fileio;
 use std::{
     fs, io,
@@ -76,12 +76,18 @@ impl Source<'_> {
     }
 
     /// The program of a release, checked and unpacked in the folder.
-    pub fn program(&self, version: &Version, signed: &signed::Signed) -> io::Result<PathBuf> {
+    pub fn program(
+        &self,
+        version: &Version,
+        signed: &signed::Signed,
+        told: &mut dyn FnMut(Step),
+    ) -> io::Result<PathBuf> {
         let bytes = (self.get)(&address(version, ARCHIVE))?
             .filter(|bytes| signed.holds(ARCHIVE, bytes))
             .ok_or_else(|| {
                 io::Error::other(format!("{ARCHIVE} is not the file that was signed"))
             })?;
+        told(Step::Checked(bytes.len(), signed));
         // What a process left here that did not come to its end.
         self.clear();
         let unpacked = self.folder.join("new");

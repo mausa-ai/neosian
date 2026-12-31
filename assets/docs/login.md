@@ -42,8 +42,8 @@ Codex's `/hooks`, the `neosian setup --client` command that shows what a
 failed agent needs, or `neosian setup --write` when setup did not run.
 
 Paths, commands and setup's per-client report stay behind `--verbose`, which
-also shows the account, device and capture policy. Bold and colour appear
-only on a Unix terminal, never when output is redirected, and `NO_COLOR` or
+also shows the account, device and capture policy. Rows, frames and colours
+appear only on a terminal, never when output is redirected, and `NO_COLOR` or
 `TERM=dumb` turns them off. Lines wrap to the terminal's width (80 columns
 when output is not a terminal); a word wider than that, such as a long
 address, stays whole so it can be copied. Text a host sends (its name, its

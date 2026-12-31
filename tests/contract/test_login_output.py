@@ -271,6 +271,7 @@ def test_a_first_login_in_a_terminal_reads_as_steps(binary: Binary) -> None:
     checkout.mkdir()
     subprocess.run(["git", "init", "--quiet", str(checkout)], check=True)
     env = {**TRUST, **clients(binary, True), "TERM": "xterm-256color", "NO_COLOR": ""}
+    env["LC_ALL"] = "C"
     with login_host() as (_, url):
         code, raw = terminal(
             binary,
@@ -357,6 +358,44 @@ def test_a_partial_setup_failure_names_the_agent(binary: Binary) -> None:
     assert ".cursor/mcp.json  " in verbose and "not found; searched" in verbose
     assert "  Device   -\n" in verbose and "  Account  account-one\n" in verbose
     assert verbose.count(NOTICE) == 1
+
+
+@unix
+def test_a_terminal_that_can_draw_gets_rows_and_frames(binary: Binary) -> None:
+    env = {**TRUST, **clients(binary, True), "TERM": "xterm-256color", "NO_COLOR": ""}
+    env["LC_ALL"] = "en_US.UTF-8"
+    argv = ["login", "--workspace", "none", "--host"]
+    with login_host() as (host, url):
+        code, raw = terminal(binary, [*argv, url], env, [])
+        assert code == 0, raw
+        # The line that shows what goes on is wiped each time before the next one.
+        text = ANSI.sub("", re.sub("\r[^\r\n]*\x1b\\[K", "", raw)).replace("\r", "")
+        status, shown = terminal(binary, ["status"], env, [])
+        host.names = ()
+        failed, refused = terminal(binary, [*argv, "https://127.0.0.1:9/x"], env, [])
+        mistyped, misread = terminal(binary, ["staus"], env, [])
+    lines = text.splitlines()
+    assert "\u256d\u2500 Approve this computer \u2500" in text
+    assert any("BCDF-GHJK" in line and line.startswith("\u2502") for line in lines)
+    assert re.search("^  \u2713 Signed in +user@example.test$", text, re.M)
+    assert re.search(
+        "^  \u2713 Recording +on \u00b7 off with neosian login", text, re.M
+    )
+    assert text.count(NOTICE) == 1 and "[Y/n]" not in text
+    # A frame is closed on both sides, whatever stands in it.
+    inside = [line for line in lines if line.startswith("\u2502")]
+    assert inside and {len(line) for line in inside} == {len(inside[0])}
+    assert all(line.endswith("\u2502") for line in inside)
+    assert status == 0 and "Account" in shown and "\u2502" in shown
+    assert failed == 1 and "\u256d\u2500 That did not work \u2500" in ANSI.sub(
+        "", refused
+    )
+    assert mistyped == 2 and "\u2500 That is not a command \u2500" in ANSI.sub(
+        "", misread
+    )
+    # The same commands say it in plain lines to a program.
+    piped = run(binary, "status", env=env)
+    assert not ANSI.search(piped.stdout) and "\u2502" not in piped.stdout
 
 
 @unix

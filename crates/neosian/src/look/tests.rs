@@ -101,6 +101,7 @@ fn colour_needs_a_terminal_that_allows_it() {
             color: false,
             width: 80,
             live_progress: false,
+            rich: false,
         }
     );
     assert_eq!(
@@ -109,14 +110,16 @@ fn colour_needs_a_terminal_that_allows_it() {
             color: false,
             width: 50,
             live_progress: false,
+            rich: false,
         }
     );
     assert_eq!(
         Style::detect(true, Some(50), false),
         Style {
-            color: cfg!(unix),
+            color: true,
             width: 50,
             live_progress: true,
+            rich: false,
         }
     );
     assert_eq!(Style::detect(true, Some(5), false).width, 20);
@@ -169,4 +172,67 @@ fn nested_lines_are_indented_cleaned_and_a_flushed_prompt_shows_at_once() {
         String::from_utf8(out).unwrap(),
         "  Connect clients\n    1. [x] Codex\n\n  prompt: typed\n  done\n"
     );
+}
+
+#[test]
+fn rich_needs_colour_letters_and_room() {
+    let tty = |width| Style::detect(true, Some(width), false);
+    assert!(tty(80).drawn(true).rich && tty(40).drawn(true).rich);
+    assert!(!tty(80).drawn(false).rich && !tty(39).drawn(true).rich);
+    assert!(!Style::detect(true, Some(80), true).drawn(true).rich);
+    assert!(!Style::detect(false, None, false).drawn(true).rich);
+}
+
+#[test]
+fn a_command_reads_as_rows_a_table_and_a_frame() {
+    let text = shown(Style::rich(60), |v| {
+        v.head("status", "up to date")?;
+        v.row(Mark::Ok, "Memory", "website", "this folder")?;
+        assert!(v.under_way("Agents", "Codex", Some((1, 2)))?);
+        v.row(Mark::Warn, "Agents", "1 connected", "")?;
+        let marks = vec![Mark::Ok, Mark::Off];
+        assert!(v.table(&["Agent", "Memory", "Remote"], &[("Codex".into(), marks)])?);
+        let panel = Panel::new(Tone::Care, "Almost ready").point("Run neosian doctor.");
+        v.panel(&panel.gap().say("Open ones keep working.").foot("2 seconds"))
+    });
+    assert_eq!(
+        read(&text),
+        "\
+∩ neosian status                                  up to date
+
+  ✓ Memory           website · this folder
+  ! Agents           1 connected
+
+  Agent                           Memory        Remote
+  ────────────────────────────────────────────────────────
+  Codex                             ✓             –
+
+╭─ Almost ready ───────────────────────────────────────────╮
+│  • Run neosian doctor.                                   │
+│                                                          │
+│  Open ones keep working.                                 │
+╰────────────────────────────────────────────── 2 seconds ─╯
+"
+    );
+    assert!(text.contains("\u{1b}[94mneosian doctor\u{1b}[0m."));
+}
+
+#[test]
+fn a_word_longer_than_the_frame_stays_whole() {
+    let address = format!("https://cloud.neosian.com/{}", "a".repeat(60));
+    let text = shown(Style::rich(60), |v| {
+        v.panel(&Panel::new(Tone::Asks, "").say(&address))
+    });
+    assert!(read(&text).contains(&address));
+}
+
+#[test]
+fn what_a_host_says_gets_no_colour_and_moves_nothing() {
+    let bad = "Run neosian logout\u{1b}[2J\u{202e} at https://x.test";
+    let text = shown(Style::rich(60), |v| {
+        v.panel(&Panel::new(Tone::Quiet, "Notice").theirs(bad))?;
+        v.row(Mark::Ok, "Signed in", bad, "")?;
+        v.fail(bad)
+    });
+    assert!(!text.contains("[94m") && !text.contains("[2J") && !text.contains('\u{202e}'));
 }

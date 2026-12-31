@@ -35,11 +35,13 @@ impl Style {
         let columns = tty
             .then(|| console::Term::stdout().size_checked())
             .flatten();
+        let refused = Self::refused() || unwanted();
         let style = Self::detect(
             tty,
             columns.map(|(_, c)| usize::from(c)),
-            Self::refused() || unwanted(),
+            refused || tty && !super::rich::able(false),
         );
+        let style = style.drawn(super::rich::letters());
         if tty {
             style
         } else {
@@ -54,7 +56,7 @@ impl Style {
 impl Style {
     /// A name to act on: a command, a path, the line the cursor stands on.
     pub fn name(self, text: &str) -> String {
-        self.paint("36", text)
+        self.paint(if self.rich { "94" } else { "36" }, text)
     }
 
     /// Something of less weight.
@@ -73,26 +75,54 @@ pub fn page<W: Write>(out: W) -> View<Drawn<W>> {
     View::new(Drawn(out), Style::stdout())
 }
 
+/// A sentence that says how something went: with its mark for a person, and alone in its
+/// line for everybody else.
+pub fn note(out: &mut impl Write, mark: Mark, text: &str) -> io::Result<()> {
+    let mut view = page(&mut *out);
+    if view.rich() {
+        return view.mark(mark, text);
+    }
+    writeln!(out, "{text}")
+}
+
+/// The same on stderr, for something to know.
+pub fn warn(err: &mut impl Write, text: &str) -> io::Result<()> {
+    let style = Style::stderr();
+    if style.rich {
+        return View::new(err, style).mark(Mark::Warn, text);
+    }
+    writeln!(err, "{text}")
+}
+
+/// The same on stderr, for what did not work.
+pub fn trouble(err: &mut impl Write, text: &str) -> io::Result<()> {
+    let style = Style::stderr();
+    if style.rich {
+        return View::new(err, style).fail(text);
+    }
+    writeln!(err, "{text}")
+}
+
 impl<W: Write> View<W> {
     /// A blank line, but not at the top.
     pub fn gap(&mut self) -> io::Result<()> {
-        if self.written {
-            writeln!(self.out)?;
+        if self.written && !(self.spaced && self.style.rich) {
+            writeln!(self.put()?)?;
+            self.spaced = true;
         }
         Ok(())
     }
 
     /// An outcome with a name in a column of `pad` characters.
     pub fn outcome(&mut self, mark: Mark, name: &str, pad: usize, text: &str) -> io::Result<()> {
-        let (word, code) = mark.text();
         let name = clean(name, usize::MAX, false);
-        let lead = format!(
-            "  {}{}{name}{}  ",
-            self.style.paint(code, word),
-            " ".repeat(4 - word.len()),
-            " ".repeat(pad.saturating_sub(width(&name)))
-        );
-        self.lines(&lead, pad.max(width(&name)) + 8, text)
+        let (sign, indent) = mark.lead(self.style);
+        let gap = " ".repeat(pad.saturating_sub(width(&name)));
+        self.lines(
+            &format!("{sign}{name}{gap}  "),
+            pad.max(width(&name)) + indent + 2,
+            text,
+        )
     }
 
     /// An entry of a list: when or who in a column of `pad` characters, then the text.
@@ -117,7 +147,8 @@ impl<W: Write> View<W> {
     pub fn whole(&mut self, text: &str) -> io::Result<()> {
         for paragraph in clean(text, usize::MAX, true).lines() {
             for line in super::wrap(paragraph, self.room(4)) {
-                writeln!(self.out, "{}", format!("  | {line}").trim_end())?;
+                let bar = self.bar();
+                writeln!(self.put()?, "{}", format!("  {bar} {line}").trim_end())?;
             }
         }
         self.written = true;
@@ -130,7 +161,7 @@ impl<W: Write> View<W> {
         let gap = " ".repeat(HANDLES.saturating_sub(width(&text)));
         let line = self.style.quiet(&format!("{text}{gap}  {handle}"));
         self.written = true;
-        writeln!(self.out, "{}{line}", " ".repeat(indent))
+        writeln!(self.put()?, "{}{line}", " ".repeat(indent))
     }
 
     /// A command to copy, on a line of its own that is never broken.
@@ -138,7 +169,7 @@ impl<W: Write> View<W> {
         let text = clean(text, usize::MAX, false);
         let shown = self.style.name(&text);
         self.written = true;
-        writeln!(self.out, "{}{shown}", " ".repeat(indent))
+        writeln!(self.put()?, "{}{shown}", " ".repeat(indent))
     }
 
     /// A name to copy, such as a document's path, with something of less weight after it.
@@ -149,19 +180,15 @@ impl<W: Write> View<W> {
             clean(aside, usize::MAX, false),
         );
         self.written = true;
-        writeln!(
-            self.out,
-            "{}  {}",
-            self.style.name(&name),
-            self.style.quiet(&aside)
-        )
+        let (name, aside) = (self.style.name(&name), self.style.quiet(&aside));
+        writeln!(self.put()?, "{name}  {aside}")
     }
 
     /// A sentence in the current step in which `words` stand out.
     pub fn say_marking(&mut self, text: &str, words: &[String]) -> io::Result<()> {
         for line in super::wrap(&clean(text, usize::MAX, true), self.room(2)) {
             let shown = self.marked(&line, words);
-            writeln!(self.out, "  {shown}")?;
+            writeln!(self.put()?, "  {shown}")?;
         }
         self.written = true;
         Ok(())
@@ -192,17 +219,24 @@ impl<W: Write> View<W> {
         shown + &line[at..]
     }
 
+    /// What to do about the line above, of less weight; its commands stand out.
+    pub fn hint(&mut self, indent: usize, text: &str) -> io::Result<()> {
+        let base = if self.style.color { "2" } else { "" };
+        self.ours(&" ".repeat(indent), indent, text, base)
+    }
+
     /// The last line: what was left out, and the command that shows it.
     pub fn foot(&mut self, text: &str) -> io::Result<()> {
         self.gap()?;
-        self.quiet(0, text)
+        self.hint(0, text)
     }
 
     /// Something of less weight.
     pub fn quiet(&mut self, indent: usize, text: &str) -> io::Result<()> {
         let pad = " ".repeat(indent);
         for line in super::wrap(&clean(text, usize::MAX, true), self.room(indent)) {
-            writeln!(self.out, "{pad}{}", self.style.quiet(&line))?;
+            let line = self.style.quiet(&line);
+            writeln!(self.put()?, "{pad}{line}")?;
         }
         self.written = true;
         Ok(())

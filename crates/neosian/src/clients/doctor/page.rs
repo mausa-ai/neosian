@@ -55,6 +55,7 @@ pub fn render(checks: &[Check], out: &mut impl Write) -> io::Result<()> {
     let right = [("ok", Mark::Ok), ("skip", Mark::Off)];
     let count = with("fail").len() + with("warn").len();
     let mut view = page(out);
+    view.head("doctor", crate::version::VERSION)?;
     view.step(&answer(count))?;
     for part in [wrong, right] {
         if part.iter().any(|(status, _)| !with(status).is_empty()) {

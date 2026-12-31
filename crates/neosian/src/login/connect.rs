@@ -280,6 +280,16 @@ impl Session<'_> {
     }
 }
 
+/// The host's name for the first line, as far as it is known before it is asked.
+pub(super) fn called(args: &Login) -> String {
+    let home = files::home().ok();
+    let prior = home.and_then(|home| local::state(&home).ok().flatten());
+    let url = args.host.clone().or(prior.map(|state| state.host));
+    let url = url.unwrap_or_else(|| host::DEFAULT.into());
+    let name = url.split_once("://").map_or(url.as_str(), |(_, name)| name);
+    name.trim_end_matches('/').to_owned()
+}
+
 /// The login, and the import it offered (L1c) with the person's choice, which
 /// the caller acts on once the machine is installed.
 pub(super) fn run(
@@ -404,7 +414,7 @@ pub(super) fn run(
         }
         let settled = issued.as_ref().map(|_| {
             machine::settle(&home, chat.as_ref(), || {
-                let _ = ui.say(&steps::handover());
+                let _ = steps::handover(ui);
             })
         });
         if issued.is_some() {

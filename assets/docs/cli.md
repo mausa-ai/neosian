@@ -71,10 +71,12 @@ short text. The last lines name what was left out and the command that shows it:
 warnings are never shortened. The text may change with any release; a program should
 read `--json`, whose fields stay.
 
-Colours appear only on a terminal, and not under `NO_COLOR`, `TERM=dumb`, `--plain`,
-`NEOSIAN_PLAIN=1` or an agent. A list that was cut says so, such as `20 of 62 are
-shown.`, and in a pipe also on stderr. Text that someone stored has `|` before each
-line where neosian shows it in full, so that it cannot pose as neosian's own.
+Rows, tables, frames and colours appear only on a terminal, and not under `NO_COLOR`,
+`TERM=dumb`, `--plain`, `NEOSIAN_PLAIN=1` or an agent. A terminal with fewer than 40
+columns, or whose locale is not UTF-8, gets the plain lines with colours. A list that was
+cut says so, such as `20 of 62 are shown.`, and in a pipe also on stderr. Text that
+someone stored has `|` before each line where neosian shows it in full, so that it cannot
+pose as neosian's own.
 
 `neosian memory view PATH` adds a heading and numbers the lines. `--raw` gives the
 document alone, byte for byte: `neosian memory view --raw /me/profile > profile.md`.

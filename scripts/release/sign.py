@@ -11,7 +11,8 @@ finger each time. The second lies offline, for the day the Mac is gone.
 is where the second one goes, such as a USB stick. It is locked with a password that the
 script makes and puts in the clipboard, for the password manager; it shows it nowhere.
 `sign` takes the release from GitHub, asks GitHub's own record for each file whether it
-was built from the commit that the tag has here, signs the list and uploads it.
+was built from the commit that the tag has here, signs the list and uploads it. What
+is new, as the changelog's headings say it, goes along: `neosian update` shows it.
 """
 
 import argparse
@@ -37,6 +38,8 @@ NAME = "neosian-signed.json"
 SIGNED = ("neosian-installer.sh", "neosian-installer.ps1")
 ARCHIVES = (".tar.xz", ".zip")
 PREFIX = "neosian-"
+# As many as `neosian update` shows, and as long as one line of a sentence may be.
+NEWS, NEWS_LETTERS = 6, 120
 
 
 def run(*command: str, given: bytes | None = None, password: str = "") -> bytes:
@@ -99,9 +102,20 @@ def pinned() -> list[str]:
     return re.findall(r'^    "([A-Za-z0-9+/=]{88})",$', text, re.M)
 
 
+def news(version: str, changelog: str) -> list[str]:
+    """The sentence in bold that each entry of this version begins with."""
+    _, found, rest = changelog.partition(f"\n## [{version}]")
+    if not found:
+        sys.exit(f"docs/CHANGELOG.md has no {version}")
+    entries = re.findall(r"^- \*\*(.+?)\*\*", rest.split("\n## [")[0], re.M | re.S)
+    said = [" ".join(entry.replace("`", "").split()) for entry in entries]
+    return [one for one in said if len(one) <= NEWS_LETTERS][:NEWS]
+
+
 def sign(version: str, spare_key: Path | None) -> None:
     tag = f"v{version}"
     commit = run("git", "rev-parse", f"{tag}^{{commit}}").decode().strip()
+    new = news(version, run("git", "show", f"{tag}:docs/CHANGELOG.md").decode())
     with tempfile.TemporaryDirectory(prefix="neosian-sign-") as directory:
         work = Path(directory)
         ask = (
@@ -139,6 +153,7 @@ def sign(version: str, spare_key: Path | None) -> None:
                     path.name: hashlib.sha256(path.read_bytes()).hexdigest()
                     for path in files
                 },
+                "new": new,
             }
         )
         given = LABEL + said.encode()

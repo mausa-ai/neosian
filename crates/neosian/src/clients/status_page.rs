@@ -15,6 +15,9 @@ const NAMES: usize = 10;
 
 pub fn render(status: &Value, home: &Path, out: &mut impl Write) -> io::Result<()> {
     let mut view = page(out);
+    if view.rich() {
+        return super::status_shown::render(status, home, &mut view);
+    }
     view.step(&format!("neosian {}", version::VERSION))?;
     view.gap()?;
     let more = place(status, &mut view)?;
@@ -39,6 +42,92 @@ pub fn render(status: &Value, home: &Path, out: &mut impl Write) -> io::Result<(
     view.foot(&format!("{left_out}: neosian status --verbose"))
 }
 
+/// Something that is wrong here, apart from the agents.
+pub struct Trouble {
+    pub mark: Mark,
+    pub text: String,
+    pub fix: Option<&'static str>,
+}
+
+fn login_trouble(status: &Value) -> Vec<Trouble> {
+    let login = &status["login"];
+    let (mark, text) = if !login.is_object() {
+        return vec![];
+    } else if login["connected"] != true {
+        (Mark::Fail, "This machine is no longer signed in.")
+    } else if login["expires_soon"] == true {
+        (Mark::Warn, "This machine's sign-in ends soon.")
+    } else {
+        return vec![];
+    };
+    vec![Trouble {
+        mark,
+        text: text.into(),
+        fix: Some("neosian login"),
+    }]
+}
+
+fn other_troubles(status: &Value) -> Vec<Trouble> {
+    let mut troubles = Vec::new();
+    let mut add = |text: String, fix| {
+        troubles.push(Trouble {
+            mark: Mark::Fail,
+            text,
+            fix,
+        });
+    };
+    if let Some(profile) = status.get("profile") {
+        if let Some(issue) = profile["issue"].as_str() {
+            add(issue.into(), None);
+        } else if profile["ready"] != true {
+            add(
+                "This workspace is not ready.".into(),
+                Some("neosian doctor"),
+            );
+        }
+    }
+    if let Some(error) = status["config_error"].as_str() {
+        let path = status["config_path"].as_str().unwrap_or("-");
+        add(format!("{path} is {error}"), None);
+    }
+    if let Some(error) = status["scopes_error"].as_str() {
+        add(format!("The memory cannot be read: {error}"), None);
+    }
+    troubles
+}
+
+pub fn troubles(status: &Value) -> Vec<Trouble> {
+    let mut troubles = login_trouble(status);
+    troubles.extend(other_troubles(status));
+    troubles
+}
+
+fn found<W: Write>(troubles: Vec<Trouble>, view: &mut View<W>) -> io::Result<()> {
+    for trouble in troubles {
+        view.mark(trouble.mark, &trouble.text)?;
+        if let Some(fix) = trouble.fix {
+            view.command(6, fix)?;
+        }
+    }
+    Ok(())
+}
+
+/// How many projects apart from this one can be read here.
+pub fn others(status: &Value) -> usize {
+    let own = ["/me", "/user", "/project"];
+    status["scopes"].as_object().map_or(0, |scopes| {
+        scopes.keys().filter(|p| !own.contains(&p.as_str())).count()
+    })
+}
+
+pub fn recorded_mark(state: &str) -> Mark {
+    match state {
+        "blocked" | "failing" => Mark::Fail,
+        "waiting" | "unserved" | "loose" | "dropped" => Mark::Warn,
+        _ => Mark::Ok,
+    }
+}
+
 /// Account, machine, workspace. Returns how many further projects can be read here.
 fn place<W: Write>(status: &Value, view: &mut View<W>) -> io::Result<usize> {
     let text = |value: &Value| value.as_str().map(str::to_owned);
@@ -52,13 +141,7 @@ fn place<W: Write>(status: &Value, view: &mut View<W>) -> io::Result<usize> {
         if let Some(machine) = text(&login["device"]["name"]).or(text(&login["token_name"])) {
             view.pair("Machine", NAMES, &machine)?;
         }
-        if login["connected"] != true {
-            view.mark(Mark::Fail, "This machine is no longer signed in.")?;
-            view.command(6, "neosian login")?;
-        } else if login["expires_soon"] == true {
-            view.mark(Mark::Warn, "This machine's sign-in ends soon.")?;
-            view.command(6, "neosian login")?;
-        }
+        found(login_trouble(status), view)?;
     } else if status.get("profile").is_none() {
         let home = status["home"].as_str().unwrap_or("-");
         view.pair("Storage", NAMES, &format!("this computer, in {home}"))?;
@@ -71,24 +154,9 @@ fn place<W: Write>(status: &Value, view: &mut View<W>) -> io::Result<usize> {
         };
         let name = profile["profile"].as_str().unwrap_or("-");
         view.pair("Workspace", NAMES, &format!("{name}, {recording}"))?;
-        if let Some(issue) = profile["issue"].as_str() {
-            view.mark(Mark::Fail, issue)?;
-        } else if profile["ready"] != true {
-            view.mark(Mark::Fail, "This workspace is not ready.")?;
-            view.command(6, "neosian doctor")?;
-        }
     }
-    if let Some(error) = status["config_error"].as_str() {
-        let path = status["config_path"].as_str().unwrap_or("-");
-        view.mark(Mark::Fail, &format!("{path} is {error}"))?;
-    }
-    if let Some(error) = status["scopes_error"].as_str() {
-        view.mark(Mark::Fail, &format!("The memory cannot be read: {error}"))?;
-    }
-    let own = ["/me", "/user", "/project"];
-    let more = status["scopes"].as_object().map_or(0, |scopes| {
-        scopes.keys().filter(|p| !own.contains(&p.as_str())).count()
-    });
+    found(other_troubles(status), view)?;
+    let more = others(status);
     if more > 0 {
         view.pair("Projects", NAMES, &format!("{more} more can be read here"))?;
     }
@@ -138,11 +206,7 @@ fn recorded<W: Write>(report: &Value, view: &mut View<W>) -> io::Result<()> {
     let lines = recording::lines(report);
     let several = lines.iter().filter(|line| line.host.is_some()).count() > 1;
     for line in lines {
-        let mark = match line.state.as_str() {
-            "blocked" | "failing" => Mark::Fail,
-            "waiting" | "unserved" | "loose" | "dropped" => Mark::Warn,
-            _ => Mark::Ok,
-        };
+        let mark = recorded_mark(&line.state);
         let text = match line.host {
             Some(host) if several => format!("{host}: {}", line.text),
             _ => line.text,

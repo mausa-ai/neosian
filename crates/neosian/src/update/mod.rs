@@ -12,6 +12,7 @@ mod handover;
 mod handover_tests;
 mod plan;
 mod receipt;
+mod shown;
 mod signed;
 #[cfg(test)]
 mod tests;
@@ -26,6 +27,7 @@ use fetch::Source;
 use handover::Stream;
 use plan::plan;
 use serde_json::{Value, json};
+pub use shown::{standing, version};
 use std::{
     io::{self, Write},
     path::Path,
@@ -144,13 +146,19 @@ fn complete(
         args.major,
     );
     if !args.json {
+        let mut view = crate::look::page(&mut *out);
+        if view.rich() {
+            return shown::update(args, &decision, context, source, &mut view);
+        }
+    }
+    if !args.json {
         writeln!(out, "{}", decision.line)?;
         out.flush()?;
     }
     let mut code = u8::from(matches!(decision.action, "refuse" | "unreachable"));
     let mut refresh = Value::Null;
     if decision.action == "apply" {
-        code = match install(&decision, context, source) {
+        code = match install(&decision, context, source, &mut |_| ()) {
             Ok(true) => 0,
             Ok(false) => {
                 writeln!(err, "error: {}", unfit(&decision))?;

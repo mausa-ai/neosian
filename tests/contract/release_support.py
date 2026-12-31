@@ -56,6 +56,7 @@ class Key:
                 "commit": "0" * 40,
                 "at": at,
                 "files": {n: hashlib.sha256(b).hexdigest() for n, b in files.items()},
+                "new": ["Login asks nothing any more."],
             }
         )
         made = openssl(

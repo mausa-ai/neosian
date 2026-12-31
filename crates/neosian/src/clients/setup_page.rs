@@ -16,6 +16,7 @@ use std::path::Path;
 
 pub fn render(outcome: &Outcome, out: &mut impl Write) -> io::Result<()> {
     let mut view = page(out);
+    view.head("setup", "")?;
     if outcome.asked {
         // The list of agents stands above.
         view.line("")?;
@@ -187,7 +188,7 @@ fn change(row: &Value, before: &Value) -> String {
 fn written<W: Write>(outcome: &Outcome, view: &mut View<W>) -> io::Result<()> {
     let mut next = Vec::new();
     view.step(&say("step_agents"))?;
-    outcome_lines(outcome, view, &mut next)?;
+    outcome_lines(outcome, view, &mut next, true)?;
     for row in &outcome.rows {
         let refused: Vec<&Value> = refusals(row).collect();
         if !refused.is_empty() {

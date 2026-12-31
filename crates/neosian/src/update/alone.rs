@@ -210,7 +210,7 @@ fn go(
     if Stamp::now().instant() - signed.at.instant() < DAY.as_micros() as i64 || !ready() {
         return Ok(0);
     }
-    let result = apply::install(&decision, context, source);
+    let result = apply::install(&decision, context, source, &mut |_| ());
     state = State::of(root);
     let words = match &result {
         Ok(true) => {

@@ -19,6 +19,7 @@ use super::{Signed, attach, signed_in};
 use crate::chat::host::Fail;
 use crate::chat::machine::{self, Asking};
 use crate::clients::{context::Context, remote_install, runner};
+use crate::look::{self, Mark};
 
 /// How long a person has to allow the computer in the browser.
 const PATIENCE: Duration = Duration::from_secs(600);
@@ -79,7 +80,7 @@ fn failed(reason: &str, json: bool, out: &mut impl Write, err: &mut impl Write) 
     if json {
         writeln!(out, "{}", json!({"error": "remote", "hint": reason}))?;
     }
-    writeln!(err, "{reason}")?;
+    look::trouble(err, reason)?;
     Ok(1)
 }
 
@@ -155,7 +156,7 @@ fn on(home: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -> io
     };
     match prepare::tell(home, &switch) {
         Ok(_) => {}
-        Err(Fail::Unreachable) => writeln!(err, "{}", say("on_untold"))?,
+        Err(Fail::Unreachable) => look::warn(err, &say("on_untold"))?,
         Err(fail) => {
             let _ = switch::turn(home, false);
             return failed(&why(&fail), json, out, err);
@@ -220,7 +221,7 @@ fn startable(context: &Context) -> Vec<&'static str> {
 fn tell_startable(names: &[&str], out: &mut impl Write) -> io::Result<()> {
     for name in names {
         let words = [("agent", label(name)), ("client", name)];
-        writeln!(out, "{}", fill("start_with", &words))?;
+        look::note(out, Mark::Ok, &fill("start_with", &words))?;
     }
     Ok(())
 }
@@ -239,7 +240,7 @@ fn prepared(
     let done = prepare::agents(&context);
     for (client, reason) in &done.failed {
         let words = [("agent", label(client)), ("why", &*one_line(reason))];
-        writeln!(err, "{}", fill("on_failed", &words))?;
+        look::warn(err, &fill("on_failed", &words))?;
     }
     let (agents, code) = (done.agents, u8::from(!done.failed.is_empty()));
     let start = startable(&context);
@@ -249,9 +250,9 @@ fn prepared(
     }
     if agents.is_empty() {
         if !start.is_empty() {
-            writeln!(out, "{}", fill("on_alone", &[("page", signed.page())]))?;
+            look::note(out, Mark::Ok, &fill("on_alone", &[("page", signed.page())]))?;
         } else if code == 0 {
-            writeln!(out, "{}", say("on_none"))?;
+            look::note(out, Mark::Warn, &say("on_none"))?;
         }
         return tell_startable(&start, out).map(|()| code);
     }
@@ -260,7 +261,7 @@ fn prepared(
         .map(|client| label(client))
         .collect::<Vec<_>>();
     let words = [("agents", &*names.join(", ")), ("page", signed.page())];
-    writeln!(out, "{}", fill("on_done", &words))?;
+    look::note(out, Mark::Ok, &fill("on_done", &words))?;
     tell_startable(&start, out).map(|()| code)
 }
 
@@ -286,12 +287,12 @@ fn off(home: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -> i
     // The host hears it from the next open session, if not now.
     let told = switch.is_none_or(|now| prepare::tell(home, &now).is_ok());
     if !told {
-        writeln!(err, "{}", say("off_untold"))?;
+        look::warn(err, &say("off_untold"))?;
     }
     if json {
         writeln!(out, "{}", json!({"event": "off", "host_told": told}))?;
     } else {
-        writeln!(out, "{}", say("off_done"))?;
+        look::note(out, Mark::Off, &say("off_done"))?;
     }
     Ok(0)
 }
@@ -333,17 +334,17 @@ fn status(home: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -
         return writeln!(out, "{row}").map(|()| 0);
     }
     if untold {
-        writeln!(err, "{}", say("status_untold"))?;
+        look::warn(err, &say("status_untold"))?;
     }
-    let key = match (on, &switch) {
-        (true, _) => "status_allowed",
-        (false, Some(_)) => "status_off",
-        (false, None) => "status_never",
+    let (key, mark) = match (on, &switch) {
+        (true, _) => ("status_allowed", Mark::Ok),
+        (false, Some(_)) => ("status_off", Mark::Off),
+        (false, None) => ("status_never", Mark::Off),
     };
-    writeln!(out, "{}", fill(key, &[("page", signed.page())]))?;
+    look::note(out, mark, &fill(key, &[("page", signed.page())]))?;
     if on {
         if !agents.is_empty() || start.is_empty() {
-            writeln!(out, "{}", which(&agents))?;
+            look::note(out, Mark::Ok, &which(&agents))?;
         }
         tell_startable(&start, out)?;
     }

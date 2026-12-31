@@ -21,6 +21,12 @@ use std::{
     time::Duration,
 };
 
+/// How far an update is, for the person who watches it.
+pub enum Step<'a> {
+    /// So many bytes came, and they are the ones that were signed.
+    Checked(usize, &'a signed::Signed),
+}
+
 /// The releases on GitHub and the keys whose signature counts.
 pub fn releases(root: &Path) -> Source<'static> {
     Source {
@@ -53,7 +59,12 @@ pub fn turn(file: &Path) -> io::Result<Option<File>> {
 
 /// Whether the release is installed now: no when it does not start here, and an
 /// error when something else was in the way. Then everything is as it was before.
-pub fn install(decision: &Decision, context: &Context, source: &Source) -> io::Result<bool> {
+pub fn install(
+    decision: &Decision,
+    context: &Context,
+    source: &Source,
+    told: &mut dyn FnMut(Step),
+) -> io::Result<bool> {
     let Some(latest) = &decision.latest else {
         return Err(io::Error::other("nothing to install"));
     };
@@ -62,7 +73,7 @@ pub fn install(decision: &Decision, context: &Context, source: &Source) -> io::R
             "another update of neosian is at work; try again in a moment",
         ));
     };
-    let result = replace(&decision.current, latest, context, source);
+    let result = replace(&decision.current, latest, context, source, told);
     source.clear();
     result
 }
@@ -72,10 +83,12 @@ fn replace(
     latest: &Version,
     context: &Context,
     source: &Source,
+    told: &mut dyn FnMut(Step),
 ) -> io::Result<bool> {
     // Again, now that nobody else can change it: whoever was here before may have.
     let owned = receipt::owned(context, current).map_err(io::Error::other)?;
-    let next = source.program(latest, &source.signed(latest)?)?;
+    let signed = source.signed(latest)?;
+    let next = source.program(latest, &signed, told)?;
     if !reports(&next, latest) {
         return Ok(false);
     }

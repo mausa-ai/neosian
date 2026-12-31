@@ -71,7 +71,9 @@ pub fn width(text: &str) -> usize {
 
 fn columns(c: char) -> usize {
     match u32::from(c) {
-        0x300..=0x36f
+        // Signs of neosian's own (look::ours).
+        0x11..=0x14
+        | 0x300..=0x36f
         | 0x1ab0..=0x1aff
         | 0x1dc0..=0x1dff
         | 0x20d0..=0x20ff

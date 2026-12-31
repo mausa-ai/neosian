@@ -16,6 +16,7 @@ pub mod output;
 mod project;
 mod redo;
 mod retire;
+mod shown;
 pub mod steps;
 pub(crate) mod terminal;
 mod unblock;
@@ -94,6 +95,7 @@ pub fn run(args: &Login, out: &mut impl Write, err: &mut impl Write) -> io::Resu
         Style::stderr()
     };
     let mut ui = View::new(err, style);
+    ui.head("login", &connect::called(args))?;
     let route = match import::route(args) {
         // Asked once: an import that still waits after it stops the login.
         Ok(import::Route::Settle(sent)) => {
@@ -133,6 +135,10 @@ pub fn run(args: &Login, out: &mut impl Write, err: &mut impl Write) -> io::Resu
     };
     match done {
         Ok((doc, code, _)) if args.json => writeln!(out, "{doc}").map(|()| code),
+        // Their terminal says it all already.
+        Ok((doc, code, next)) if ui.rich() && crate::look::seen() => {
+            steps::finish(args, &doc, &mut ui, next).map(|done| done.max(code))
+        }
         Ok((doc, code, next)) => released(&doc, out)
             .and_then(|()| steps::finish(args, &doc, &mut ui, next))
             .map(|done| done.max(code)),
@@ -181,7 +187,7 @@ fn failure(
     if json_output {
         writeln!(out, "{}", json!({"error":"login","hint":message}))?;
     } else {
-        writeln!(err, "{message}")?;
+        crate::look::trouble(err, message)?;
     }
     Ok(1)
 }
@@ -206,7 +212,7 @@ fn disconnect(args: &Logout, err: &mut impl Write) -> Result<Value> {
     let home = files::home()?;
     let _op = local::lock(&home)?;
     apply::recover(&home)?;
-    retire::drain(&home, |warning| writeln!(err, "{warning}"))?;
+    retire::drain(&home, |warning| crate::look::warn(err, warning))?;
     let mut s = local::state(&home)?.ok_or("no managed login in this home")?;
     let bearer = if !s.signed_out && s.credential_source == local::Source::File {
         s.stored(&home).map(|c| c.token)
@@ -220,14 +226,14 @@ fn disconnect(args: &Logout, err: &mut impl Write) -> Result<Value> {
         })
         .is_ok();
     if !revoked {
-        writeln!(
+        crate::look::warn(
             err,
-            "Remote revocation was unconfirmed. Revoke this machine in the host's devices page."
+            "Remote revocation was unconfirmed. Revoke this machine in the host's devices page.",
         )
         .map_err(|_| "cannot display revocation result")?;
     }
     if s.credential_source == local::Source::Environment {
-        writeln!(err, "Unset NEOSIAN_LOGIN_TOKEN in the process environment.")
+        crate::look::warn(err, "Unset NEOSIAN_LOGIN_TOKEN in the process environment.")
             .map_err(|_| "cannot display logout guidance")?;
     }
     let spool = home.join("profile-spool");
@@ -237,19 +243,19 @@ fn disconnect(args: &Logout, err: &mut impl Write) -> Result<Value> {
     // Closed turns that have not landed wait in the same spool (#447).
     let closed = crate::record::waiting(&spool);
     if open {
-        writeln!(err, "An open turn remains in the private spool.")
+        crate::look::warn(err, "An open turn remains in the private spool.")
             .map_err(|_| "cannot display pending capture warning")?;
     }
     if closed {
-        writeln!(
+        crate::look::warn(
             err,
-            "Closed turns that have not landed remain in the private spool."
+            "Closed turns that have not landed remain in the private spool.",
         )
         .map_err(|_| "cannot display pending capture warning")?;
     }
     let pending = open || closed;
     if let Some(note) = import::logout_note(&home) {
-        writeln!(err, "{note}").map_err(|_| "cannot display the waiting import")?;
+        crate::look::warn(err, &note).map_err(|_| "cannot display the waiting import")?;
     }
     s.signed_out = true;
     local::write(&home, local::STATE, &s)?;
@@ -273,7 +279,7 @@ fn disconnect(args: &Logout, err: &mut impl Write) -> Result<Value> {
 pub fn logout(args: &Logout, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
     match disconnect(args, err) {
         Ok(doc) if args.json => writeln!(out, "{doc}").map(|()| 0),
-        Ok(_) => writeln!(out, "Logged out.").map(|()| 0),
+        Ok(_) => crate::look::note(out, crate::look::Mark::Ok, "Logged out.").map(|()| 0),
         Err(message) => failure(&message, args.json, out, err),
     }
 }

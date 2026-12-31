@@ -309,7 +309,7 @@ fn install_pair(args: &Setup, context: &Context, client: &str) -> Value {
 }
 
 pub fn run(args: &Setup, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
-    let ran = apply(args, out, err)?;
+    let ran = apply(args, out, err, &mut |_, _| {})?;
     let url = args.url.as_ref().is_some_and(|value| !value.is_empty());
     super::setup_text::report(ran, args.json, args.verbose, url, out, err)
 }
@@ -331,8 +331,14 @@ impl Setup {
     }
 }
 
-/// Select and write the clients; the checklist is drawn on `out`.
-pub fn apply(args: &Setup, out: &mut impl Write, err: &mut impl Write) -> io::Result<Ran> {
+/// Select and write the clients; the checklist is drawn on `out`, and `each` hears the
+/// name of the one that is next, how many are done and how many there are.
+pub fn apply(
+    args: &Setup,
+    out: &mut impl Write,
+    err: &mut impl Write,
+    each: &mut dyn FnMut(&str, (usize, usize)),
+) -> io::Result<Ran> {
     let mut context = Context::new()?;
     if let Err(message) = context
         .locations(&args.at)
@@ -450,7 +456,12 @@ pub fn apply(args: &Setup, out: &mut impl Write, err: &mut impl Write) -> io::Re
     });
     let rows: Vec<_> = clients
         .iter()
-        .map(|client| install_pair(args, &context, client))
+        .enumerate()
+        .map(|(done, client)| {
+            let label = super::targets::label(client).unwrap_or(client);
+            each(label, (done, clients.len()));
+            install_pair(args, &context, client)
+        })
         .collect();
     let failed = rows.iter().any(|row| {
         super::setup_outcome::PARTS.iter().any(|k| {

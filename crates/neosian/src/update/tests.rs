@@ -276,7 +276,9 @@ fn installs(
     decision: &plan::Decision,
     published: &Published,
 ) -> Result<bool, String> {
-    let result = published.give(scratch, |source| install(decision, context, source));
+    let result = published.give(scratch, |source| {
+        install(decision, context, source, &mut |_| ())
+    });
     assert!(!scratch.path().join("update").exists());
     result.map_err(|error| error.to_string())
 }
@@ -365,7 +367,7 @@ fn two_updates_do_not_meet_and_one_that_died_is_picked_up() {
     let words = good.give(&scratch, |source| {
         // What the other one unpacked stays as it is.
         scratch.plant("update/new/theirs", "");
-        let result = install(&decision, &context, source);
+        let result = install(&decision, &context, source, &mut |_| ());
         assert!(scratch.path().join("update/new/theirs").exists());
         result.unwrap_err().to_string()
     });

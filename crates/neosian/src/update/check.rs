@@ -58,6 +58,13 @@ pub fn release(value: &Value) -> Option<Version> {
         .then_some(version)
 }
 
+/// The newest release that was seen, and when somebody last looked.
+pub fn last(root: &Path) -> Option<(Stamp, Version)> {
+    let text = std::fs::read_to_string(root.join(STAMP)).ok()?;
+    let (at, latest) = text.trim().split_once(' ')?;
+    Some((Stamp::parse(at).ok()?, Version::parse(latest)?))
+}
+
 pub fn stamp(root: &Path, latest: &Version, now: Stamp) -> io::Result<()> {
     fileio::private_mkdir(root)?;
     fileio::atomic_write(&root.join(STAMP), &format!("{} {latest}\n", now.z()), false)

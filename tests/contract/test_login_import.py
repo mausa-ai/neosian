@@ -245,7 +245,7 @@ def test_a_choice_in_the_browser_imports_and_says_so(binary: Binary) -> None:
         code, raw = terminal(
             binary,
             ["login", "--host", host.url + "/host", "--workspace", "none"],
-            {**TRUST, "TERM": "xterm", "NO_COLOR": ""},
+            {**TRUST, "TERM": "xterm", "NO_COLOR": "", "LC_ALL": "C"},
             [],
         )
         assert code == 0, raw
@@ -276,7 +276,7 @@ def test_progress_ends_before_a_transfer_error(binary: Binary) -> None:
         code, raw = terminal(
             binary,
             ["login", "--host", host.url + "/host", "--workspace", "none", "--import"],
-            {**TRUST, "TERM": "xterm", "NO_COLOR": ""},
+            {**TRUST, "TERM": "xterm", "NO_COLOR": "", "LC_ALL": "C"},
             [],
         )
     text = ANSI.sub("", raw)

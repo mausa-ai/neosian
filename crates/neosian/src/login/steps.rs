@@ -4,6 +4,7 @@
 use super::{
     Login,
     output::{Mark, View, fill, host as shown, say},
+    shown as drawn,
 };
 use crate::clients::{
     setup::{self, Setup},
@@ -15,6 +16,10 @@ use std::io::{self, IsTerminal, Write};
 
 /// The sign-in step for a refresh or an environment credential.
 pub fn sign_in(ui: &mut View<impl Write>, refresh: bool) -> io::Result<()> {
+    if ui.rich() {
+        ui.begin();
+        return Ok(());
+    }
     if refresh {
         return ui.step(&say("step_refresh"));
     }
@@ -29,6 +34,9 @@ pub fn connected(
     host: &str,
     email: &str,
 ) -> io::Result<()> {
+    if ui.rich() {
+        return drawn::connected(ui, refresh, email);
+    }
     let key = if refresh { "refreshed" } else { "connected" };
     let line = fill(key, &[("host", &shown(host)), ("email", &shown(email))]);
     ui.mark(Mark::Ok, &line)
@@ -36,6 +44,10 @@ pub fn connected(
 
 /// The host confirmed the account and that nothing changed.
 pub fn unchanged(ui: &mut View<impl Write>, email: &str) -> io::Result<()> {
+    if ui.rich() {
+        let (name, aside) = (say("rich_signed_in"), say("rich_unchanged"));
+        return ui.row(Mark::Ok, &name, &shown(email), &aside);
+    }
     ui.mark(Mark::Ok, &fill("unchanged", &[("email", &shown(email))]))
 }
 
@@ -43,7 +55,9 @@ pub fn unchanged(ui: &mut View<impl Write>, email: &str) -> io::Result<()> {
 /// installed: the host's words, attributed and set apart. None is shown
 /// when the host sent none (or one that recording cannot use).
 pub fn notice(ui: &mut View<impl Write>, host: &str, text: &str) -> io::Result<()> {
-    if !text.is_empty() {
+    if ui.rich() && !text.is_empty() {
+        drawn::notice(ui, host, text)?;
+    } else if !text.is_empty() {
         ui.step(&say("step_recording"))?;
         ui.say(&fill("notice_from", &[("host", &shown(host))]))?;
         ui.quote(text)?;
@@ -53,6 +67,9 @@ pub fn notice(ui: &mut View<impl Write>, host: &str, text: &str) -> io::Result<(
 
 /// What recording does on this machine now; neosian's words, said once.
 pub fn recording(ui: &mut View<impl Write>, off: bool) -> io::Result<()> {
+    if ui.rich() {
+        return drawn::recording(ui, off);
+    }
     ui.step(&say("step_recording"))?;
     ui.say(&say(if off { "capture_off" } else { "capture_on" }))
 }
@@ -65,6 +82,13 @@ pub fn finish(
     ui: &mut View<impl Write>,
     mut next: Vec<String>,
 ) -> io::Result<u8> {
+    let connect = !args.non_interactive
+        && !args.no_agents
+        && io::stdin().is_terminal()
+        && !crate::clients::agent::asks();
+    if ui.rich() {
+        return drawn::finish(args, doc, ui, next, connect);
+    }
     workspaces(doc, ui)?;
     messages(doc, ui)?;
     remote(&doc["remote"], ui)?;
@@ -74,11 +98,7 @@ pub fn finish(
         if doc["updated"] == true {
             next.push(say("next_restart_refreshed"));
         }
-    } else if !args.non_interactive
-        && !args.no_agents
-        && io::stdin().is_terminal()
-        && !crate::clients::agent::asks()
-    {
+    } else if connect {
         ui.step(&say("step_agents"))?;
         code = agents(ui, args.verbose, &mut next)?;
     } else {
@@ -94,7 +114,7 @@ pub fn finish(
     Ok(code)
 }
 
-fn names(list: &Value) -> Vec<String> {
+pub(super) fn names(list: &Value) -> Vec<String> {
     list.as_array()
         .into_iter()
         .flatten()
@@ -104,8 +124,11 @@ fn names(list: &Value) -> Vec<String> {
 }
 
 /// Said while the approval page may still hand over the message keys.
-pub fn handover() -> String {
-    say("messages_handover")
+pub fn handover(ui: &mut View<impl Write>) -> io::Result<()> {
+    if ui.under_way(&say("step_messages"), &say("rich_waiting"), None)? {
+        return Ok(());
+    }
+    ui.say(&say("messages_handover"))
 }
 
 /// Whether this machine reads the person's chats, and what is left to do.
@@ -194,7 +217,12 @@ fn workspaces(doc: &Value, ui: &mut View<impl Write>) -> io::Result<()> {
 fn agents(ui: &mut View<impl Write>, verbose: bool, next: &mut Vec<String>) -> io::Result<u8> {
     // Setup's guidance (stderr when it runs alone) follows its lines here.
     let mut notes = Vec::new();
-    let ran = setup::apply(&Setup::login(), &mut ui.nested(), &mut notes)?;
+    let ran = setup::apply(
+        &Setup::login(),
+        &mut ui.nested(),
+        &mut notes,
+        &mut |_, _| {},
+    )?;
     let code = match ran {
         Ran::Exit(code) => code,
         // Nobody asked for an agent here, so none is no failure.
@@ -209,7 +237,7 @@ fn agents(ui: &mut View<impl Write>, verbose: bool, next: &mut Vec<String>) -> i
             .mark(Mark::Warn, &say("agents_none_selected"))
             .map(|()| 0)?,
         Ran::Done(outcome) => {
-            outcome_lines(&outcome, ui, next)?;
+            outcome_lines(&outcome, ui, next, true)?;
             if verbose {
                 setup_text::full(&outcome, &mut ui.nested(), &mut notes)?;
             }
@@ -224,16 +252,20 @@ fn finish_notes(ui: &mut View<impl Write>, notes: &[u8]) -> io::Result<()> {
     ui.nested().write_all(notes)
 }
 
+/// A line for each agent, or with `fine` false only for those that need something.
 pub fn outcome_lines(
     outcome: &Outcome,
     ui: &mut View<impl Write>,
     next: &mut Vec<String>,
+    fine: bool,
 ) -> io::Result<()> {
     let mut failing = Vec::new();
     for agent in setup_outcome::agents(outcome) {
         let label = shown(&agent.label);
         let Some((part, why)) = &agent.problem else {
-            ui.mark(Mark::Ok, &label)?;
+            if fine {
+                ui.mark(Mark::Ok, &label)?;
+            }
             continue;
         };
         let part = say(&format!("part_{part}"));
@@ -283,7 +315,7 @@ pub fn outcome_lines(
 }
 
 /// What the compact view leaves out of the account: identifiers and policy.
-fn details(doc: &Value, ui: &mut View<impl Write>) -> io::Result<()> {
+pub(super) fn details(doc: &Value, ui: &mut View<impl Write>) -> io::Result<()> {
     let account = shown(doc["account"]["id"].as_str().unwrap_or("-"));
     let device = match (doc["device"]["name"].as_str(), doc["device"]["id"].as_str()) {
         (Some(name), Some(id)) => format!("{} ({})", shown(name), shown(id)),

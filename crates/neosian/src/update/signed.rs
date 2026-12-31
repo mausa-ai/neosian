@@ -15,16 +15,20 @@ use std::collections::BTreeMap;
 pub const NAME: &str = "neosian-signed.json";
 /// What is signed begins with this, so the key can never be made to sign anything else.
 const LABEL: &str = "neosian release 1\n";
+/// How many lines about what is new are shown.
+const MOST: usize = 6;
 /// The public halves. Checks of a build put their own in their place, in the file.
 pub const KEYS: [&str; 2] = [
-    "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAE=",
-    "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAI=",
+    "BKHRjFrDfft1KByDFTMZeRErVYd+kTHv1+FkBbH2qx2XMdKM8aI2LJt4wNYZOsvsYrR6DRMEHsaWIWDYcP/Gr/Y=",
+    "BKGUiIp44fSUHCAy4Y6DeTwdgJhI5VS3hL2p/K9BkUEFEkX1a8CkQ3FSk91vAw7xX8iZht8NPbLnDLvXgpa/gfw=",
 ];
 
 #[derive(Debug)]
 pub struct Signed {
     /// When it was signed.
     pub at: Stamp,
+    /// What is new in it, in a few short lines.
+    pub new: Vec<String>,
     files: BTreeMap<String, String>,
 }
 
@@ -50,8 +54,11 @@ impl Signed {
         }
         let at = said["at"].as_str().and_then(|at| Stamp::parse(at).ok());
         let files = serde_json::from_value(said["files"].clone()).map_err(|_| broken())?;
+        let new = said["new"].as_array().into_iter().flatten();
+        let new = new.filter_map(Value::as_str).take(MOST).map(str::to_owned);
         Ok(Self {
             at: at.ok_or_else(broken)?,
+            new: new.collect(),
             files,
         })
     }
@@ -103,7 +110,11 @@ pub(super) mod tests {
                 .iter()
                 .map(|(name, bytes)| (*name, format!("{:x}", HexOf(bytes))))
                 .collect();
-            let said = json!({"version": version, "at": at, "files": files});
+            let new = [
+                "Login asks nothing any more.",
+                "Run neosian doctor now and then.",
+            ];
+            let said = json!({"version": version, "at": at, "files": files, "new": new});
             self.signs(LABEL, &said.to_string())
         }
     }
@@ -158,11 +169,8 @@ pub(super) mod tests {
 
     #[test]
     fn a_release_knows_the_real_keys() {
-        // 3.14.0 is out and knows none, so until the version is raised two that
-        // nobody has may stand here. A release with those could never be updated.
-        if crate::version::VERSION != "3.14.0" {
-            assert_ne!(KEYS[0], KEYS[1]);
-            assert!(KEYS.iter().all(|key| !key.contains("AAAAAAAAAAAAAAAA")));
-        }
+        // A release with keys that nobody has could never be updated.
+        assert_ne!(KEYS[0], KEYS[1]);
+        assert!(KEYS.iter().all(|key| !key.contains("AAAAAAAAAAAAAAAA")));
     }
 }

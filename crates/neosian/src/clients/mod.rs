@@ -48,6 +48,7 @@ pub mod status;
 mod status_page;
 mod status_render;
 mod status_session;
+mod status_shown;
 pub mod statusline;
 pub mod targets;
 mod vibe;

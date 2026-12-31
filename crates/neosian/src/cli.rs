@@ -10,6 +10,7 @@ use serde_json::json;
 
 use crate::conversation::{cli_continue, cli_recall, cli_search};
 use crate::help::{self, Asked};
+use crate::look::{Alarm, Style};
 use crate::screen::Screen;
 use crate::{clients, docs, mcp, memory, messaging, operator, record, serve, update, version};
 
@@ -20,7 +21,7 @@ use crate::{clients, docs, mcp, memory, messaging, operator, record, serve, upda
     about = "The memory and context core for LLM agents",
     disable_help_subcommand = true
 )]
-struct Cli {
+pub struct Cli {
     /// Text without colour, as in a pipe.
     #[arg(long, global = true, hide_short_help = true)]
     plain: bool,
@@ -183,7 +184,8 @@ where
     let mut args: Vec<OsString> = args.into_iter().collect();
     let stdout = io::stdout();
     let stderr = io::stderr();
-    let (mut out, mut err) = (Screen::of(&stdout), stderr.lock());
+    let style = framed(&args);
+    let (mut out, mut err) = (Screen::of(&stdout), Alarm::new(stderr.lock(), style));
     match help::asked(&args) {
         Some(Asked::Everyday) => {
             let command = Cli::command();
@@ -206,6 +208,14 @@ where
                 let hint = text.lines().next().unwrap_or_default();
                 let hint = hint.strip_prefix("error: ").unwrap_or(hint);
                 let _ = writeln!(out, "{}", json!({"error": "usage", "hint": hint}));
+            }
+            use clap::error::ErrorKind;
+            // What they could have typed instead is a page of its own.
+            let help = ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand;
+            if error.use_stderr() && error.kind() != help && style.rich {
+                let misread = crate::look::misread(&error.to_string());
+                let shown = crate::look::View::new(&mut err, style).panel(&misread);
+                return finish(shown.map(|()| 2), &mut err);
             }
             error.exit()
         }
@@ -269,7 +279,7 @@ where
         Command::Doctor(args) => clients::doctor::run(&args, &mut out, &mut err),
         Command::Statusline(args) => clients::statusline::run(&args, &mut out, &mut err),
         Command::Update(args) => update::run(&args, &mut out, &mut err),
-        Command::Version => writeln!(out, "{}", version::line()).map(|()| 0),
+        Command::Version => update::version(&mut out),
         Command::Schema(args) => crate::schema::run(&args, &mut out, &mut err),
         Command::Docs { topic, json } => docs::run(topic.as_deref(), json, &mut out, &mut err),
         Command::Memory { command } => memory::cli::run(&command, &mut out, &mut err),
@@ -304,6 +314,19 @@ where
         let _ = update::tell(&mut err);
     }
     finish(code, &mut err)
+}
+
+/// How errors look: in a frame for a person. What a program starts writes a log.
+fn framed(args: &[OsString]) -> Style {
+    let verb = args.get(1).and_then(|verb| verb.to_str());
+    let logs = ["serve", "mcp", "record", "statusline"];
+    let ours = verb.is_none_or(|verb| !logs.contains(&verb) && !verb.starts_with("harness-"));
+    let spoken = args.iter().all(|arg| arg != "--plain" && arg != "--json");
+    if ours && spoken {
+        Style::stderr()
+    } else {
+        Style::PLAIN
+    }
 }
 
 fn finish(code: io::Result<u8>, err: &mut impl Write) -> ExitCode {

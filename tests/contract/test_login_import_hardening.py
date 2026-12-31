@@ -225,7 +225,7 @@ def test_an_import_that_was_sent_stops_no_login(binary: Binary) -> None:
 def test_what_was_imported_is_not_offered_again(binary: Binary) -> None:
     seed(binary)
     argv = ["login", "--host", "", "--workspace", "none"]
-    env = {**TRUST, "TERM": "xterm", "NO_COLOR": ""}
+    env = {**TRUST, "TERM": "xterm", "NO_COLOR": "", "LC_ALL": "C"}
 
     def offers(host: ImportHost) -> list[Any]:
         return [totals for totals in host.intents if totals]
