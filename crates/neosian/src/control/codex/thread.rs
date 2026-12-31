@@ -316,3 +316,52 @@ impl Thread {
         Some((aside, text))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Session, Thread, Value, json};
+    use crate::testing::Scratch;
+    use std::path::Path;
+
+    #[test]
+    fn what_codex_looked_at_goes_along_with_its_step() {
+        let folder = Scratch::new("codex-looked");
+        let shot = folder.path().join("shot.png");
+        folder.plant("shot.png", "abc");
+        let (session, _say, heard) = Session::alone();
+        let mut thread = Thread::new(session, folder.path().to_owned());
+        let parts = json!([{"type": "text", "text": "Shot"}, {"type": "image", "data": "BBBB"}]);
+        let tool = json!({"type": "mcpToolCall", "id": "1", "server": "browser", "tool": "shot",
+            "arguments": {}, "status": "completed", "result": {"content": parts}});
+        let view = |id: &str, path: &Path| json!({"type": "imageView", "id": id, "path": path});
+        let gone = folder.path().join("gone.png");
+        for one in [
+            &tool,
+            &view("2", &shot),
+            &view("3", &gone),
+            &view("4", folder.path()),
+        ] {
+            thread.item(one, false);
+            thread.item(one, true);
+        }
+        let all: Vec<Value> = heard
+            .try_iter()
+            .map(|line| serde_json::from_str(&line).unwrap())
+            .collect();
+        let seen: Vec<_> = all.iter().filter(|one| one["kind"] == "picture").collect();
+        assert_eq!(seen.len(), 2);
+        assert_eq!(
+            (&seen[0]["of"], &seen[0]["data"]),
+            (&json!("1"), &json!("BBBB"))
+        );
+        assert_eq!(
+            (&seen[1]["of"], &seen[1]["data"]),
+            (&json!("2"), &json!("YWJj"))
+        );
+        let steps = all.iter().filter(|one| one["kind"] == "tool");
+        let steps: Vec<_> = steps.map(|one| one["detail"].as_str().unwrap()).collect();
+        assert_eq!(&steps[1..2], ["shot.png"]);
+        // The step ends all the same when its file cannot be read.
+        assert_eq!(all.iter().filter(|one| one["kind"] == "done").count(), 4);
+    }
+}
