@@ -12,6 +12,7 @@ const PERSON = ['composer', 'bridge']; // Where the person's own prompts come fr
 const ENDS = ['clear', 'compact', 'context', 'init', 'review', 'security-review'];
 const COMMAND = /^\/([^\s/]*)(?:\s+([^]*))?$/; // Not a path.
 const SHOWN = 8000; // The process shortens what the page shows; this only spares the pipe.
+const LARGEST = 28e6; // Characters of one picture. The process takes no larger one.
 const PIECE = 250; // How often what Claude says is passed on, in milliseconds.
 const SOON = 2000; // A process that ended by accident is started again after this,
 const AGAIN = 60000; // and after this when it does not last.
@@ -72,6 +73,14 @@ function output(result) {
   const inner = result?.result;
   if (typeof inner === 'string') return shorter(inner);
   return shorter([inner?.stdout, inner?.stderr].filter(one => typeof one === 'string' && one).join('\n'));
+}
+
+/** The pictures that a call gave the agent, as base64: a file it read, or parts of a server's. */
+function pictures(result) {
+  const inner = result?.result;
+  const parts = Array.isArray(inner) ? inner : Array.isArray(inner?.content) ? inner.content : [];
+  const found = inner?.type === 'image' ? [inner.file?.base64] : parts.map(one => (one?.type === 'image' ? one.source?.data ?? one.data : null));
+  return found.filter(one => typeof one === 'string' && one !== '' && one.length <= LARGEST);
 }
 
 /** What else a call was given. What is off is as if it were not there. */
@@ -425,12 +434,15 @@ export function register(on) {
       tell($, { kind: 'tool', id, tool: e.tool, detail: detail(e) });
     }
     let done = { ok: false, output: '' };
+    let seen = [];
     try {
       const result = await next(e);
       done = { ok: !result?.deny && !result?.isError, output: output(result) };
+      if (shown && !result?.deny) seen = pictures(result);
       return result;
     } finally {
       elsewhere($, e);
+      for (const data of seen) tell($, { kind: 'picture', of: id, data });
       if (shown) tell($, { kind: 'done', id, ...done });
     }
   });

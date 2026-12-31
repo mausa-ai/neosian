@@ -3,7 +3,7 @@
 // direct every session open there from their host's page too, and none once the
 // window is closed.
 import { TextRenderable } from "@opentui/core";
-import { attach, call, detail } from "./attached.js";
+import { attach, call, detail, pictures } from "./attached.js";
 
 const NEOSIAN = __NEOSIAN__;
 const MOST = 8; // Open tabs that are attached; each one holds a connection.
@@ -172,7 +172,7 @@ export default {
       "session.step.started": (at, { model }) => at.one.model(model?.id),
       "session.text.delta": (at, about) => at.one.text(`${about.assistantMessageID}:${about.ordinal}`, about.delta),
       "session.tool.called": (at, { id, input }) => at.one.tool(id, calls.get(id)?.name ?? "tool", detail(input, at.folder)),
-      "session.tool.success": (at, { id, content }) => at.one.done(id, true, written(content)),
+      "session.tool.success": (at, { id, content }) => at.one.done(id, true, written(content), pictures(content)),
       "session.tool.failed": (at, { id, error }) => at.one.done(id, false, error?.message),
       "session.deleted": (at) => { at.one.close(); attached.delete(at.session); if (last === at.session) last = ""; },
     };

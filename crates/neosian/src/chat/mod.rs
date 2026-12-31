@@ -31,7 +31,7 @@ mod keys;
 pub mod machine;
 mod origin;
 mod people;
-mod picture;
+pub mod picture;
 pub mod pictures;
 mod proxy;
 mod pulls;

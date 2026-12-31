@@ -41,6 +41,8 @@ pub struct Kept {
     asks: Vec<Open>,
     /// What the person sent and this has taken.
     sent: HashSet<String>,
+    /// The pictures that some of the events name.
+    pub looked: Looked,
 }
 
 /// A question that is open.
@@ -162,6 +164,7 @@ impl Kept {
             asked_at: now(),
             asks: vec![],
             sent: HashSet::new(),
+            looked: Looked::default(),
         }
     }
 
@@ -175,6 +178,9 @@ impl Kept {
         {
             return self.begins_with(all);
         }
+        if event.get("kind").is_some_and(|kind| kind == "picture") {
+            return self.looked.take(&event);
+        }
         let word = |key: &str| event.get(key).and_then(Value::as_str);
         let Some(kind) = word("kind").filter(|kind| KINDS.contains(kind)) else {
             return;
@@ -186,6 +192,12 @@ impl Kept {
             "end" | "closed" => {
                 self.working = false;
                 self.asks.clear();
+                self.looked.end();
+            }
+            "done" => {
+                let looked = word("id").and_then(|id| self.looked.of(id));
+                event.remove("pictures");
+                event.extend(looked.map(|all| ("pictures".into(), all)));
             }
             "ask" => match word("id") {
                 Some(id) => {
@@ -303,5 +315,8 @@ pub fn hex(bytes: &[u8]) -> String {
 }
 
 mod before;
+mod looked;
+use looked::Looked;
+pub use looked::Size;
 #[cfg(test)]
 mod tests;

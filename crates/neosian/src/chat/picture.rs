@@ -72,7 +72,16 @@ pub fn make(file: &[u8]) -> Result<Made, Why> {
     within(file, SIDE, BYTES)
 }
 
-fn within(file: &[u8], side: u32, bytes: usize) -> Result<Made, Why> {
+/// Its width and height, for one that is not too large to be unpacked. The rest of the
+/// file is not looked at yet.
+pub fn measured(file: &[u8]) -> Option<(u32, u32)> {
+    let (width, height) = size(file, format(file)?)?;
+    let fits = u64::from(width) * u64::from(height) <= PIXELS;
+    (fits && width > 0 && height > 0).then_some((width, height))
+}
+
+/// The same with no side longer than `side` and no more than `bytes`.
+pub fn within(file: &[u8], side: u32, bytes: usize) -> Result<Made, Why> {
     let format = format(file).ok_or(Why::Kind)?;
     let (width, height) = size(file, format).ok_or(Why::Broken)?;
     if u64::from(width) * u64::from(height) > PIXELS {

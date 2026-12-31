@@ -155,7 +155,7 @@ test('an open OpenCode session is directed, and one that is left is not', async 
   event('text.delta', 'oc-1', { assistantMessageID: 'x', ordinal: 0, delta: 'ne' });
   event('tool.input.started', 'oc-1', { id: 't', name: 'shell' });
   event('tool.called', 'oc-1', { id: 't', input: { command: 'ls' } });
-  event('tool.success', 'oc-1', { id: 't', content: [{ text: 'a.js' }] });
+  event('tool.success', 'oc-1', { id: 't', content: [{ text: 'a.js' }, { type: 'file', uri: 'data:image/png;base64,AAAA' }, { type: 'file', uri: 'file:///b.png' }] });
   event('step.started', 'child-of-oc-1', { model: { id: 'small' } });
   event('execution.succeeded', 'oc-1');
   assert.deepEqual(await told('oc-1', 'end'), [
@@ -165,7 +165,8 @@ test('an open OpenCode session is directed, and one that is left is not', async 
     { kind: 'model', model: 'm-1' },
     { kind: 'text', step: 'x:0', add: 'Done' },
     { kind: 'tool', id: 't', tool: 'shell', detail: 'ls' },
-    { kind: 'done', id: 't', ok: true, output: 'a.js' },
+    { kind: 'picture', of: 't', data: 'AAAA' },
+    { kind: 'done', id: 't', ok: true, output: 'a.js\n\n' },
     { kind: 'end', stopped: false },
   ]);
   reads('oc-1', 'other-1', 'Typed here');
@@ -383,7 +384,7 @@ test('an open Pi session is directed until Pi leaves it', async () => {
   message('assistant', []);
   for (const delta of ['Do', 'ne']) event('message_update', { assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta } });
   event('tool_execution_start', { toolCallId: 't', toolName: 'read', args: { path: join(root, 'a.js') } });
-  event('tool_execution_end', { toolCallId: 't', isError: true, result: { content: [{ text: 'gone' }] } });
+  event('tool_execution_end', { toolCallId: 't', isError: true, result: { content: [{ text: 'gone' }, { type: 'image', data: 'BBBB', mimeType: 'image/png' }] } });
   event('agent_settled');
   assert.deepEqual((await told('pi-1', 'end')).slice(0), [
     { kind: 'said', id: 'a', text: 'Fix it', from: 'remote', later: false },
@@ -391,6 +392,7 @@ test('an open Pi session is directed until Pi leaves it', async () => {
     { kind: 'start', begun: 'a' },
     { kind: 'text', step: '2:0', add: 'Done' },
     { kind: 'tool', id: 't', tool: 'read', detail: 'a.js' },
+    { kind: 'picture', of: 't', data: 'BBBB' },
     { kind: 'done', id: 't', ok: false, output: 'gone' },
     { kind: 'end', stopped: false },
   ]);

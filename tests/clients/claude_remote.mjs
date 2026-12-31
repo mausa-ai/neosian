@@ -481,12 +481,26 @@ test('a turn is followed step by step, without its subagents', async () => {
   await host.run('tool.call', { agentId: 'sub', tool: 'Bash', command: 'x', tool_use_id: '1' });
   await host.run('tool.call', { tool: 'Read', file_path: '/work/shop/b.js', tool_use_id: '2' },
     async () => ({ text: 'inside' }));
+  // What the agent looks at goes along; what a subagent looks at, or nobody got, does not.
+  const image = { type: 'image', file: { base64: 'AAAA', type: 'image/png' } };
+  const parts = [{ type: 'text', text: 'Shot' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'BBBB' } }];
+  await host.run('tool.call', { agentId: 'sub', tool: 'Read', file_path: '/work/shop/a.png', tool_use_id: '3' }, async () => ({ result: image }));
+  await host.run('tool.call', { tool: 'Read', file_path: '/work/shop/a.png', tool_use_id: '4' }, async () => ({ result: image }));
+  await host.run('tool.call', { tool: 'mcp__browser__shot', tool_use_id: '5' }, async () => ({ result: parts }));
+  await host.run('tool.call', { tool: 'Read', file_path: '/work/shop/a.png', tool_use_id: '6' }, async () => ({ deny: 'No.', result: image }));
+  const begun = host.sent();
+  const looked = begun.filter(one => one.kind === 'picture' || (one.kind === 'done' && one.id > '2'));
+  assert.deepEqual(looked.map(one => [one.kind, one.of ?? one.id, one.data]), [
+    ['picture', '4', 'AAAA'], ['done', '4', undefined],
+    ['picture', '5', 'BBBB'], ['done', '5', undefined], ['done', '6', undefined],
+  ]);
   await host.say({ do: 'stop' });
   assert.deepEqual(host.aborted, ['t']);
   await host.run('turn.complete', { turnId: 't', reason: 'aborted', isAborted: true });
   await host.say({ do: 'stop' });
   assert.deepEqual(host.aborted, ['t']);
-  assert.deepEqual(host.sent(), [
+  const rest = begun.filter(one => !['4', '5', '6'].includes(one.of ?? one.id));
+  assert.deepEqual([...rest, ...host.sent()], [
     { kind: 'start', begun: null },
     { kind: 'model', model: 'opus' },
     { kind: 'text', step: 't:0', add: 'Good day' },

@@ -33,6 +33,18 @@ export function detail(input = {}, folder = "") {
   return shorter(found ? named(input[found], folder) : isText(first) ? first : "");
 }
 
+const LARGEST = 28e6; // Characters of one picture. The process takes no larger one.
+/** The pictures among the parts of a result, as base64, however its agent writes them. */
+export function pictures(content) {
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((part) => {
+    const address = [part?.uri, part?.url, part?.source?.uri, part?.source?.url].find(isText) ?? "";
+    const [, inside] = /^data:image\/[a-z+.-]+;base64,(.+)$/s.exec(address) ?? [];
+    const data = part?.type === "image" ? [part.data, part.source?.data].find(isText) ?? inside : inside;
+    return data && data.length <= LARGEST ? [data] : [];
+  });
+}
+
 const MOST = 1 << 20; // Of what was before, as much as a page wants to read.
 /** Of what was said before, the newest parts that fit, each no longer than the page shows. */
 export function newest(all) {
@@ -216,7 +228,10 @@ export function attach({ neosian, agent, session, folder, working = false, befor
       flush();
       tell({ kind: "tool", id, tool, detail: about });
     },
-    done(id, ok, output = "") { tell({ kind: "done", id, ok, output: shorter(output) }); },
+    done(id, ok, output = "", seen = []) {
+      for (const data of seen) tell({ kind: "picture", of: id, data });
+      tell({ kind: "done", id, ok, output: shorter(output) });
+    },
     /** A question of the agent. `reply` fails when another answer came first. */
     ask(id, about, reply) {
       if (asks.has(id)) return;

@@ -3,10 +3,13 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 
 use super::{asks, word};
-use crate::control::session::{Ask, Session};
+use crate::chat::picture::FILE_BYTES;
+use crate::control::session::{Ask, Session, named};
 use crate::store::time::Stamp;
 
 /// What Codex's terminal says for the person when they begin a plan.
@@ -45,8 +48,31 @@ fn step<'a>(one: &'a Value, folder: &Path) -> Option<(&'a str, String, String)> 
             Some((word(one, "tool"), about, output.join("\n")))
         }
         "webSearch" => Some(("Search", word(one, "query").to_owned(), String::new())),
+        "imageView" => {
+            let path = named(word(one, "path"), folder);
+            Some(("View", path, String::new()))
+        }
         _ => None,
     }
+}
+
+/// The pictures that a step gave the agent, as base64. Of a file it opened Codex says only
+/// the name, so that very file is read.
+fn pictures(one: &Value) -> Vec<String> {
+    let parts = one["result"]["content"].as_array().into_iter().flatten();
+    let given = parts.filter(|part| word(part, "type") == "image");
+    let given = given.filter_map(|part| part["data"].as_str().map(str::to_owned));
+    let opened = (word(one, "type") == "imageView").then(|| word(one, "path"));
+    given
+        .chain(opened.and_then(|path| file(Path::new(path))))
+        .collect()
+}
+
+fn file(path: &Path) -> Option<String> {
+    let about = std::fs::metadata(path).ok()?;
+    let fits = about.is_file() && about.len() <= FILE_BYTES;
+    let file = fits.then(|| std::fs::read(path).ok()).flatten()?;
+    Some(STANDARD.encode(file))
 }
 
 /// What a person wrote, or what came from elsewhere.
@@ -205,6 +231,9 @@ impl Thread {
         if let Some((tool, about, output)) = step(one, &self.folder) {
             if ended {
                 let status = one["status"].as_str();
+                for data in pictures(one) {
+                    self.session.looked(id, &data);
+                }
                 self.session
                     .done(id, status.is_none_or(|one| one == "completed"), &output);
             } else {

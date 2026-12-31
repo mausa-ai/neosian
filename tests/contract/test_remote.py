@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
+import random
 import re
+import struct
 import time
+import zlib
 from collections.abc import Iterator
 from typing import Any
 
 import pytest
 
-from tests.contract.chat_crypto import b64
+from tests.contract.chat_crypto import b64, unb64
 from tests.contract.profile_support import run
 from tests.contract.remote_support import (
     Keys,
@@ -34,6 +38,27 @@ def host(binary: Binary) -> Iterator[RemoteHost]:
     with remote_host() as found:
         assert signed_in(binary, found)["remote"]["on"] is True
         yield found
+
+
+def drawn(width: int, height: int) -> bytes:
+    """A picture file with noise in it, so that it is large, and with a note."""
+    noise = random.Random(1)
+    rows = b"".join(b"\0" + noise.randbytes(width * 3) for _ in range(height))
+    about = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    parts = {
+        b"IHDR": about,
+        b"tEXt": b"Comment\0private note",
+        b"IDAT": zlib.compress(rows),
+        b"IEND": b"",
+    }
+    chunks = (
+        struct.pack(">I", len(data))
+        + kind
+        + data
+        + struct.pack(">I", zlib.crc32(kind + data))
+        for kind, data in parts.items()
+    )
+    return b"\x89PNG\r\n\x1a\n" + b"".join(chunks)
 
 
 def body(text: Any) -> str:
@@ -108,6 +133,55 @@ def test_a_page_reads_on_from_what_it_has(binary: Binary, host: RemoteHost) -> N
         assert len(session.read("0" * 32, 2, "other")["events"]) == 3
         assert session.line()["by"] == 2
         assert session.end() == 0
+
+
+def test_a_page_sees_what_the_agent_looked_at(binary: Binary, host: RemoteHost) -> None:
+    file = drawn(1200, 800)
+    looked = {"kind": "picture", "of": "1", "data": base64.b64encode(file).decode()}
+    step = {"kind": "tool", "id": "1", "tool": "Read", "detail": "shot.png"}
+    done = {"kind": "done", "id": "1", "ok": True, "output": ""}
+    with attached(binary, host) as session:
+        run_ = session.ready()["run"]
+        session.does(START, step, looked, done)
+        # The page is told of it. The picture itself waits here until it asks.
+        found = session.read(None, 0)
+        while len(found["events"]) < 3:
+            found = session.read(None, 0)
+        event = json.loads(found["events"][-1])
+        [named] = event["pictures"]
+        assert (named["width"], named["height"]) == (1200, 800)
+        assert set(named) == {"id", "width", "height"}
+        assert "data" not in event and len(found["events"]) == 3
+
+        small = unb64(session.sees(named["id"]))
+        assert small[:3] == b"\xff\xd8\xff" or small[:4] == b"\x89PNG"
+        large = session.sees(named["id"], "large")
+        assert len(small) <= 48 * 1024 < len(unb64(large)) <= 1536 * 1024
+        assert len(large) > 131_072, "in more than one part"
+        # The file itself never goes out, with all that a camera or a tool wrote in it.
+        assert b"private note" in file
+        assert b"private note" not in unb64(large) + small
+
+        assert session.sees("0" * 32) == ""
+        assert session.sees(named["id"], run="0" * 32) == ""
+        # Whom the person did not let in gets no answer, nor one with another's words.
+        stranger = Keys(host.account)
+        for other in ({"keys": stranger}, {"of": "another"}, {"at": 1}):
+            visit = session.visit(None, 0, **other)
+            signs = {key: visit[key] for key in ("watch", "at", "sign", "by")}
+            see = {"type": "see", "run": run_, "picture": named["id"], "size": "small"}
+            session.page(**see, **signs)
+        time.sleep(0.3)
+        assert session.host.said.empty()
+
+        # Turned off, it is forgotten here.
+        assert session.line()["event"] == "watched"
+        turn(binary, False)
+        assert session.line()["event"] == "off"
+        assert session.stands()["on"] is False
+        turn(binary, True)
+        session.ready()
+        assert session.sees(named["id"]) == ""
 
 
 def test_the_page_is_told_that_the_session_closed(

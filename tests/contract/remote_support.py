@@ -193,6 +193,27 @@ class Session:
         self.page(**self.visit(run, after, watch))
         return self.events()
 
+    def sees(self, picture: str, size: str = "small", **other: Any) -> str:
+        """What a page gets of a picture that an event named: the text of all parts."""
+        run = other.pop("run", self.run)
+        visit = self.visit(None, 0, **other)
+        signs = {key: visit[key] for key in ("watch", "at", "sign", "by")}
+        self.page(type="see", run=run, picture=picture, size=size, **signs)
+        parts: list[str] = []
+        while True:
+            found = self.told()
+            if found["type"] != "seen":
+                continue
+            asked = (found["watch"], found["run"], found["picture"], found["size"])
+            assert asked == (visit["watch"], run, picture, size)
+            if found["parts"] == 0:
+                return ""
+            assert found["part"] == len(parts)
+            assert 0 < len(found["data"]) <= 131_072
+            parts.append(found["data"])
+            if len(parts) == found["parts"]:
+                return "".join(parts)
+
     def command(self, what: str, body: str = "", **other: Any) -> dict[str, Any]:
         """Something the person sends, signed by their browser."""
         keys, at = other.get("keys", self.host.keys), other.get("at", int(time.time()))

@@ -6,7 +6,7 @@
 //! The host passes things on; who wrote them is checked here.
 //! For an agent that neosian starts itself, `beside` does the same in a thread.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::{self, BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
@@ -25,7 +25,7 @@ use crate::chat::crypto::{random, sha256};
 use crate::chat::socket::{Heard, Refusal, Socket};
 
 mod page;
-use page::Command;
+use page::{Command, See};
 
 /// The host's frames, with room for a prompt written as JSON.
 const FRAME: usize = 256 * 1024;
@@ -38,6 +38,8 @@ const LEFT: Duration = Duration::from_secs(30);
 /// One look at the connection, while a page waits for news and while none does.
 const CLOSE: Duration = Duration::from_millis(50);
 const QUIET: Duration = Duration::from_millis(500);
+/// While there is a picture to give.
+const BUSY: Duration = Duration::from_millis(1);
 /// How soon it is seen that remote control was turned on or off here.
 const SWITCH: Duration = Duration::from_secs(1);
 const SHORTEST: Duration = Duration::from_secs(1);
@@ -72,6 +74,8 @@ enum Frame {
         #[serde(flatten)]
         signed: Signed,
     },
+    /// A page wants to see a picture that an event named.
+    See(See),
     Prompt(Command),
     Answer(Command),
     Stop(Command),
@@ -102,6 +106,9 @@ struct Attached<'a> {
     lines: Receiver<String>,
     kept: Kept,
     pages: BTreeMap<String, Asked>,
+    /// The pictures that pages wait for, and what is still to be sent of the first.
+    wanted: VecDeque<See>,
+    parts: VecDeque<Value>,
     watched: usize,
     looked: Instant,
     switch: Switch,
@@ -153,6 +160,7 @@ pub fn beside(
     let name = sha256(format!("{agent}\0{id}").as_bytes());
     let mut kept = Kept::new(&folder);
     kept.session = session.filter(|name| crate::chat::session::is_name(name));
+    kept.looked.off = !switch.on;
     Attached {
         home,
         agent,
@@ -160,6 +168,8 @@ pub fn beside(
         lines,
         kept,
         pages: BTreeMap::new(),
+        wanted: VecDeque::new(),
+        parts: VecDeque::new(),
         watched: 0,
         looked: Instant::now(),
         switch,
@@ -192,7 +202,7 @@ impl Attached<'_> {
                 End::Elsewhere => taken = Some(Instant::now()),
                 End::Again => {}
             }
-            self.pages.clear();
+            self.nobody();
             self.watching(out)?;
             if began.elapsed() > STEADY {
                 pause = SHORTEST;
@@ -237,19 +247,30 @@ impl Attached<'_> {
         self.look()
     }
 
+    /// No page follows any more, or none that counts.
+    fn nobody(&mut self) {
+        self.pages.clear();
+        self.wanted.clear();
+        self.parts.clear();
+    }
+
     /// Look at this computer's switch. While it is off no page follows, and what a page
     /// signed before does not count once it is on again.
     fn look(&mut self) -> Option<End> {
         self.looked = Instant::now();
         let Some(now) = switch::read(self.home) else {
             self.ready = false;
-            self.pages.clear();
+            self.nobody();
             return Some(End::Stopped(say("needs_on")));
         };
         if now.number != self.switch.number {
             self.ready = false;
-            self.pages.clear();
+            self.nobody();
             self.kept.begin_again();
+            self.kept.looked.off = !now.on;
+            if !now.on {
+                self.kept.looked.forget();
+            }
             self.switch = now;
         }
         None
@@ -327,6 +348,7 @@ impl Attached<'_> {
                 let _ = socket.say(&frame);
             }
             self.give(&mut socket);
+            self.show(&mut socket);
             if self.ready {
                 self.watching(out)?;
             }
@@ -335,7 +357,12 @@ impl Attached<'_> {
                 return Ok(end);
             }
             let waits = self.pages.values().any(|one| !one.answered);
-            socket.look(if waits { CLOSE } else { QUIET });
+            let busy = !self.wanted.is_empty() || !self.parts.is_empty();
+            socket.look(match (busy, waits) {
+                (true, _) => BUSY,
+                (_, true) => CLOSE,
+                _ => QUIET,
+            });
             let text = match socket.hear() {
                 Ok(Heard::Text(text)) => text,
                 Ok(Heard::Nothing) if heard.elapsed() < SILENCE => continue,

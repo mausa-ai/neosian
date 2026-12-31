@@ -259,6 +259,11 @@ impl Session {
         self.tell(&json!({"kind": "tool", "id": id, "tool": tool, "detail": detail}));
     }
 
+    /// The step `id` gave the agent a picture: its file, as standard base64.
+    pub fn looked(&self, id: &str, data: &str) {
+        self.tell(&json!({"kind": "picture", "of": id, "data": data}));
+    }
+
     pub fn done(&self, id: &str, ok: bool, output: &str) {
         self.tell(&json!({"kind": "done", "id": id, "ok": ok, "output": output}));
     }

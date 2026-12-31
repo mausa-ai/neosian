@@ -8,7 +8,7 @@ use std::time::Instant;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::super::kept::{Given, PROMPT};
+use super::super::kept::{Given, PROMPT, Size};
 use super::super::signed::{Place, Signed, Verdict};
 use super::super::words::say;
 use super::{Asked, Attached, Frame, PATIENCE, put};
@@ -19,6 +19,19 @@ pub(super) struct Command {
     id: String,
     #[serde(default)]
     body: String,
+    #[serde(flatten)]
+    signed: Signed,
+}
+
+/// As many as wait at a time; a page asks again for what it did not get.
+const WAITING: usize = 400;
+
+#[derive(Deserialize)]
+pub(super) struct See {
+    watch: String,
+    run: String,
+    picture: String,
+    size: Size,
     #[serde(flatten)]
     signed: Signed,
 }
@@ -89,6 +102,15 @@ impl Attached<'_> {
                 self.pages.insert(watch, asked);
                 Ok(())
             }
+            // It reads, as following does, so that visit's signature is enough.
+            Frame::See(see) => {
+                let signer = &self.switch.signer;
+                let verdict = place.follows(signer, &see.signed, &self.name, &see.watch);
+                if verdict == Verdict::Holds && self.wanted.len() < WAITING {
+                    self.wanted.push_back(see);
+                }
+                Ok(())
+            }
             Frame::Prompt(sent) => {
                 let verdict = self.is_theirs(place, "prompt", &sent);
                 let said = serde_json::from_str::<Prompt>(&sent.body).ok();
@@ -127,6 +149,36 @@ impl Attached<'_> {
                         "answers": given.answers, "message": message}),
                 )
             }
+        }
+    }
+
+    /// Send one part of a picture that a page waits for. What the session does goes
+    /// first each time, however large the picture is.
+    pub(super) fn show(&mut self, socket: &mut Socket) {
+        if self.parts.is_empty() {
+            let Some(see) = self.wanted.pop_front() else {
+                return;
+            };
+            let size = match see.size {
+                Size::Small => "small",
+                Size::Large => "large",
+            };
+            let here = see.run == self.kept.run;
+            let parts = here.then(|| self.kept.looked.parts(&see.picture, see.size));
+            let parts = parts.unwrap_or_default();
+            let whole = json!({"type": "seen", "watch": see.watch, "run": see.run,
+                "picture": see.picture, "size": size, "part": 0, "parts": parts.len(),
+                "data": ""});
+            // One that is gone is told with no part.
+            self.parts = (0..parts.len().max(1)).map(|_| whole.clone()).collect();
+            for (at, data) in parts.into_iter().enumerate() {
+                self.parts[at]["part"] = json!(at);
+                self.parts[at]["data"] = json!(data);
+            }
+        }
+        if let Some(part) = self.parts.pop_front() {
+            // A connection that cannot take it is found dead at the next look.
+            let _ = socket.say(&part);
         }
     }
 

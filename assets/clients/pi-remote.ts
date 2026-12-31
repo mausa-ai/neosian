@@ -4,7 +4,7 @@
 // it acts, so nobody is asked on the page either.
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 // @ts-ignore: plain JavaScript beside this file
-import { attach, detail, shorter } from "./attached.js";
+import { attach, detail, pictures, shorter } from "./attached.js";
 
 const NEOSIAN = __NEOSIAN__;
 const COMMAND = /^\/([^\s/]+)(?:\s|$)/; // Not a path.
@@ -122,7 +122,8 @@ export default function neosianRemote(pi: ExtensionAPI) {
   });
   pi.on("tool_execution_start", (event, ctx) => { one?.tool(event.toolCallId, event.toolName, detail(event.args, ctx.cwd)); });
   pi.on("tool_execution_end", (event) => {
-    one?.done(event.toolCallId, !event.isError, shorter(textOf(event.result?.content)));
+    const content = event.result?.content;
+    one?.done(event.toolCallId, !event.isError, shorter(textOf(content)), pictures(content));
   });
   pi.on("session_shutdown", () => {
     one?.close();

@@ -8,6 +8,13 @@ phase close names the version.
 
 ## [Unreleased]
 
+- **You see from afar what your agent looks at.** While you follow an open session in the web
+  app, a step that gave the agent a picture shows it: a file it read, a screenshot of a browser,
+  a chart a tool drew. The pictures stay in the memory of `neosian remote attach` on your
+  computer, the newest 80 of them, and end with the session. One leaves the computer only when
+  your page asks for it, drawn anew, so what a camera wrote in the file stays with you. With
+  remote control off none is kept. This holds for Claude Code, Codex, OpenCode and Pi.
+
 ## [3.15.0] - 2026-12-31
 
 - **neosian keeps itself up to date, if you want it to.** The page that approves
