@@ -26,7 +26,7 @@ use crate::pyfmt::py_repr;
 use crate::store::error::{Error, MemoryError};
 use crate::wire::WIRE_VERSION;
 
-/// Requests this client keeps open at the same time. neosian cloud takes four from
+/// Requests this client keeps open at the same time. The host takes four from
 /// one account, whose other sessions ask too.
 const AT_ONCE: usize = 3;
 /// A server that says it is busy (`429`) did not do what was asked. A request is

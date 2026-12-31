@@ -37,7 +37,7 @@ const GROUPS: [(&str, &[(&str, &str)]); 2] = [
     (
         "This machine",
         &[
-            ("login", "connect it to neosian cloud"),
+            ("login", "connect it to your neosian account"),
             ("setup", "connect your agents"),
             ("status", "see what is connected"),
             ("doctor", "find what is wrong or switched off"),

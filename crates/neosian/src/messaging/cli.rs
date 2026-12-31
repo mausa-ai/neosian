@@ -306,7 +306,7 @@ impl Messages {
 fn open(home: &Path, json: bool, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
     let login = crate::login::local::state(home).ok().flatten();
     let Some(login) = login.filter(|_| !crate::chat::machine::messages_only(home)) else {
-        let said = "the page is part of neosian cloud, and this machine is not signed in to it; \
+        let said = "the page is on the web, and this machine is not signed in there; \
                     neosian messages list shows the messages here";
         return render(&Outcome::fail(said), json, out, err);
     };

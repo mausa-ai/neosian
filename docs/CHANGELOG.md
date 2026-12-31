@@ -8,6 +8,9 @@ phase close names the version.
 
 ## [Unreleased]
 
+- **One name.** The library and the service at cloud.neosian.com are both called neosian. Help
+  and documents no longer say "neosian cloud", and say "the web app" where they mean the page.
+
 ## [3.16.1] - 2027-01-01
 
 There is no release 3.16.0: its tag was set and nothing of it was published.

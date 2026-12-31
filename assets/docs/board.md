@@ -15,7 +15,7 @@ contact: then everyone in that chat reads it and writes on it. Boards need a hos
 that offers [chats](chat), and they are encrypted like them: the host stores them and
 cannot read them.
 
-You see them in neosian cloud under *Messages*, *Board*, or in a terminal:
+You see them in the web app under *Messages*, *Board*, or in a terminal:
 
 ```
 neosian board
@@ -126,7 +126,7 @@ one task in full. `--json` prints it for a script.
 
 ## Limits and what the host can see
 
-A board holds 5,000 entries. When it is full, delete it in neosian cloud and let an
+A board holds 5,000 entries. When it is full, delete it in the web app and let an
 agent make a new one. At most 299 entries go along to a chat. A title has at most 200
 characters, a text 2,000, and a sign of work or what a task waits for 300.
 

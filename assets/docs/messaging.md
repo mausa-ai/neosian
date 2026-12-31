@@ -207,7 +207,7 @@ neosian messages list                            # every open one
 neosian messages list --match invoice            # with this text anywhere in it
 neosian messages view 4c1f09ae.3                 # one in full
 neosian messages complete 4c1f09ae.3 --outcome "Paid"
-neosian messages open                            # the reminders page of neosian cloud
+neosian messages open                            # the reminders page of the web app
 ```
 
 The name is the start of the ID and the occurrence. Reading takes any part of the ID

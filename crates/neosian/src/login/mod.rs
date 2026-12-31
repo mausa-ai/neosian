@@ -40,7 +40,7 @@ use std::{
 
 #[derive(Args, Default)]
 pub struct Login {
-    /// HTTPS discovery document. Defaults to neosian cloud on the first login.
+    /// HTTPS discovery document. Defaults to cloud.neosian.com on the first login.
     #[arg(long)]
     host: Option<String>,
     /// Directory to bind to an assigned workspace.

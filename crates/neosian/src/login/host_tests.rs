@@ -12,7 +12,7 @@ const ORIGIN: &str = "https://cloud.neosian.com/api/v1/machine/host";
 fn discovery_json(feedback: Option<&str>) -> serde_json::Value {
     let mut doc = json!({
         "host_format": 1,
-        "name": "neosian cloud",
+        "name": "neosian",
         "device_authorization_endpoint": "https://cloud.neosian.com/api/v1/machine/device",
         "token_endpoint": "https://cloud.neosian.com/api/v1/machine/token",
         "machine_endpoint": "https://cloud.neosian.com/api/v1/machine/profiles",

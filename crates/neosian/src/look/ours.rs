@@ -179,10 +179,7 @@ mod tests {
                 "See neosian setup --client cursor --verbose.",
                 vec!["neosian setup --client cursor --verbose"],
             ),
-            (
-                "Connected to neosian cloud. This neosian is new. neosian",
-                vec![],
-            ),
+            ("Connected to neosian. This neosian is new. neosian", vec![]),
             (
                 "See https://cloud.neosian.com/devices, or not",
                 vec!["https://cloud.neosian.com/devices"],

@@ -288,7 +288,7 @@ fn selection_wires_feedback_only_for_unpinned_logged_in_remote_profiles() {
          refreshed_at = '2026-12-23T00:00:00Z'\nrefresh_after_seconds = 3600\n\
          credential_source = 'file'\ncredential_digest = '{digest}'\nsigned_out = false\n\
          [installed]\n[account]\nid = 'acct-1'\nemail = 'u@neosian.test'\n\
-         [discovery]\nhost_format = 1\nname = 'neosian cloud'\n\
+         [discovery]\nhost_format = 1\nname = 'neosian'\n\
          device_authorization_endpoint = 'https://cloud.neosian.com/device'\n\
          token_endpoint = 'https://cloud.neosian.com/token'\n\
          machine_endpoint = 'https://cloud.neosian.com/machine'\n\

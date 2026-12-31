@@ -159,7 +159,7 @@ def test_a_few_are_asked_at_the_same_time(
     plain = ("--json",) if command[0] == "messages" else ()
     answer = ask(binary, *command, *plain)
     assert answer.returncode == 0, answer.stderr
-    # neosian cloud takes four from an account; one stays for its other sessions.
+    # The host takes four from an account; one stays for its other sessions.
     assert way.most == 3
     places = [answer.stdout.index(name) for name in NAMES]
     assert places == sorted(places), "the projects keep their order"

@@ -9,7 +9,7 @@ An agent that works at your computer stops when it needs you. With remote contro
 write its next prompt, answer its question or stop it from your browser or your phone,
 in the session that is open at the terminal. You see there what it says and does.
 
-It needs a host that offers it, such as neosian cloud, and a passkey. `neosian login` turns
+It needs a host that offers it, such as cloud.neosian.com, and a passkey. `neosian login` turns
 it on: the page that approves the sign-in says so, and you can switch it off there first.
 Then one switch on the computer's card in *Machines* turns it on and off, and so do these:
 

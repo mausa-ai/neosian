@@ -8,9 +8,9 @@ summary: Device sign-in, machine credentials and host-managed workspace profiles
 Run `neosian login --host URL` with the HTTPS discovery URL supplied by a
 host that supports machine sign-in. On first login, omitting `--host` selects
 `https://cloud.neosian.com/api/v1/machine/host`. Later logins in the same
-neosian home reuse the chosen URL. The first-party neosian cloud sign-in
-service is still in development for 2.18.0. For a storage-only HTTP service,
-see the manual bindings in `neosian docs profiles`.
+neosian home reuse the chosen URL. New accounts there are by invitation: ask for
+one on `https://neosian.com`. For a storage-only HTTP service, see the manual
+bindings in `neosian docs profiles`.
 
 Compare the public code in your terminal with the one on the approval page.
 The host identifies the account, assigns workspaces and supplies its recording

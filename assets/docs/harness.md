@@ -312,7 +312,7 @@ loses `NEOSIAN_CLIENT_TOKEN`, `NEOSIAN_POSTGRES_DSN`, `NEOSIAN_LOGIN_TOKEN`,
 sources, and
 neosian's login state is unreadable to it. A child of a store reached with
 a credential (`--url`, Postgres, a profile with an HTTP or Postgres source,
-or a signed-in neosian cloud profile) therefore has no neosian memory of its
+or a profile of a signed-in machine) therefore has no neosian memory of its
 own: its own neosian tools fail at once, and its answers say so. It still
 starts in either mode, and its watcher, outside the policy, records its
 turn in this server's store, where you read it.

@@ -3,7 +3,7 @@
 
 tool: >-
   Send a short bug report, friction note, or feature request to the connected
-  neosian host. Use only for neosian or neosian cloud product feedback. Never
+  neosian host. Use only for feedback about neosian. Never
   include source code, credentials, tokens, file contents, or personal data.
   If unsure whether to file a report, ask the user first.
 

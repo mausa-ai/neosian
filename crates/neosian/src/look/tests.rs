@@ -19,9 +19,9 @@ fn a_narrow_plain_view_wraps_each_step_and_keeps_a_long_url_whole() {
             v.say("Open this page and check that it shows the same code:")?;
             v.say("https://cloud.neosian.com/connect?user_code=ABCD-EFGH")?;
             v.pair("Code", 4, "ABCD-EFGH")?;
-            v.mark(Mark::Ok, "Connected to neosian cloud as you@example.com")?;
+            v.mark(Mark::Ok, "Connected to neosian as you@example.com")?;
             v.step("Recording")?;
-            v.say("Notice from neosian cloud:")?;
+            v.say("Notice from neosian:")?;
             v.quote("Prompts and replies are saved.\n\u{1b}[31mred\u{1b}[0m line")?;
             v.step("Next")?;
             v.list(&["Restart your agents.".into()])
@@ -34,11 +34,11 @@ fn a_narrow_plain_view_wraps_each_step_and_keeps_a_long_url_whole() {
          \x20 that it shows the same code:\n\
          \x20 https://cloud.neosian.com/connect?user_code=ABCD-EFGH\n\
          \x20 Code  ABCD-EFGH\n\
-         \x20 ok  Connected to neosian\n\
-         \x20     cloud as you@example.com\n\
+         \x20 ok  Connected to neosian as\n\
+         \x20     you@example.com\n\
          \n\
          Recording\n\
-         \x20 Notice from neosian cloud:\n\
+         \x20 Notice from neosian:\n\
          \x20 | Prompts and replies are\n\
          \x20 | saved.\n\
          \x20 | red line\n\
