@@ -8,7 +8,21 @@ use serde_json::{Value, json};
 /// does not hold. They go beside the record (`record/looked.rs`) or nowhere.
 pub const BESIDE: &str = "tool_pictures";
 
-fn scrub(value: &mut Value, policy: &Capture) {
+/// Without what the policy never keeps, and otherwise as it is.
+pub fn without_keys(value: &mut Value, policy: &Capture) {
+    match value {
+        Value::Array(values) => values.iter_mut().for_each(|one| without_keys(one, policy)),
+        Value::Object(values) => {
+            values.retain(|key, _| !policy.remove_keys.contains(key));
+            for one in values.values_mut() {
+                without_keys(one, policy);
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn scrub(value: &mut Value, policy: &Capture) {
     match value {
         Value::String(text) => {
             for replacement in &policy.replacements {

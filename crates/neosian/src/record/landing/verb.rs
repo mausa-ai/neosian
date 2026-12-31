@@ -116,7 +116,8 @@ pub fn run_on(
     let mut pictures = 0;
     if slot.is_some() {
         land(args, cap, patience, &mut tally);
-        // After the turns, which must not wait for them.
+        // After the turns: only those of a stored one go, and none waits for them.
+        crate::record::looked::turn::tidy(&args.home);
         pictures = crate::chat::looked::send(&args.home, &|| cap.passed());
     }
     let mut summary = json!({

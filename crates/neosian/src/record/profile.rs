@@ -332,15 +332,16 @@ fn process(
         envelope.disposition = off(&guard, &spool_dir, &id)?;
         return Ok(envelope);
     }
-    // What the agent looked at goes beside the record, not into it.
-    let aside = managed
-        .then(|| {
-            let of = (id.as_str(), args.agent.as_str());
-            // Not every client names its directory in the payload.
-            super::looked::put_aside(home_of(&spool_dir), of, &project, payload, &policy)
-        })
+    // A client reader sees every call; it filters what it files.
+    let reader = super::readers::reads(&args.agent, args.watched.is_some());
+    // What the agent looked at goes beside the record, not into it. Not every client names
+    // its directory in the payload.
+    let home = home_of(&spool_dir);
+    let taken = (managed && !reader)
+        .then(|| super::looked::take_out(home, &args.agent, &project, payload, &policy))
         .flatten();
-    let record = crate::profile::filter::record(aside.as_ref().unwrap_or(payload), &policy);
+    let rest = taken.as_ref().map_or(payload, |taken| &taken.rest);
+    let mut record = crate::profile::filter::record(rest, &policy);
     let parent = super::watched::parent(args, native);
     let recorder = Recorder {
         agent: &args.agent,
@@ -356,8 +357,6 @@ fn process(
         envelope.disposition = "capture_paused";
         return Ok(envelope);
     }
-    // A client reader sees every call; it filters what it files.
-    let reader = super::readers::reads(&args.agent, args.watched.is_some());
     if record.is_none() && !reader {
         envelope.disposition = "excluded";
         return Ok(envelope);
@@ -365,6 +364,12 @@ fn process(
     if old.is_none() && record.is_some() {
         crate::store::fileio::atomic_write(&guard, &fingerprint, true)?;
     }
+    // Only now: a turn that was just closed would have taken them along.
+    let aside = taken.map(|taken| taken.put_aside(home, &id));
+    if matches!(aside, Some(Err(_))) {
+        record = crate::profile::filter::record(payload, &policy);
+    }
+    let aside = aside.and_then(Result::ok);
     let scope = history_scope.expect("validated capture requires history");
     let settings = super::settings::Settings {
         store: selected,
@@ -392,6 +397,9 @@ fn process(
         Some(record) => super::land::land(&settings, &spool, &id, &envelope.actor, &event, record)?,
         None => unreachable!("an excluded record returned above"),
     };
+    if let Some(aside) = aside.filter(|_| landed.disposition == "spooled") {
+        aside.recorded();
+    }
     super::landing::start::profile(&spool_dir, &id, &event, landed.lander);
     envelope.disposition = landed.disposition;
     envelope.conversation_id = landed.conversation_id;

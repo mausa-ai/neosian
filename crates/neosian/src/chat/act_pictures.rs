@@ -238,9 +238,9 @@ impl Chats {
         let envelope = self.envelope_as(id, &self.members(None)?, place, &text, &about)?;
         let mut body = json!({"envelope": envelope, "pictures": ids, "session": self.me.session,
             "card": about.card.map(|card| card.id)});
-        // Whoever erases the step's turn erases its pictures, also without the keys.
-        if let Some(step) = looked.and_then(|looked| looked.call) {
-            body["step"] = json!(step);
+        // Whoever erases the turn erases its pictures, also without the keys.
+        if let Some(looked) = looked {
+            body["turn"] = json!(looked.turn);
         }
         self.post(&page.id, &body)
     }

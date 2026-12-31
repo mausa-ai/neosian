@@ -298,7 +298,10 @@ fn land_one(
     };
     let (ended, landed) = store_until(sink, here.selection, &halt, &queued, &mut state, messages)?;
     let turn = match ended {
-        Ended::Stored(turn) => turn,
+        Ended::Stored(turn) => {
+            crate::record::looked::turn::landed(queue.root(), id, &line, turn.turn);
+            turn
+        }
         // The pause removed the turn: there is nothing left to hold.
         Ended::Held(_) if !halt.ours()? => return Ok(Outcome::Paused),
         Ended::Held(reason) => {

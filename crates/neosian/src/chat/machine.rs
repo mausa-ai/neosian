@@ -134,8 +134,10 @@ fn stored(home: &Path, state: &State) -> Result<Option<(Stored, Holder)>> {
 /// Forget the key: at logout, or when another account signs in.
 pub fn forget(home: &Path) -> crate::login::Done {
     super::cards::forget(home);
+    // Without the key no hook puts another one there.
+    let key = local::remove(home, FILE);
     super::looked::forget(home).map_err(|_| "cannot remove the pictures that wait")?;
-    local::remove(home, FILE)
+    key
 }
 
 #[derive(Deserialize)]

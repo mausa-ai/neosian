@@ -260,8 +260,10 @@ fn disconnect(args: &Logout, err: &mut impl Write) -> Result<Value> {
     s.signed_out = true;
     local::write(&home, local::STATE, &s)?;
     local::remove(&home, local::CREDENTIAL)?;
-    crate::chat::machine::forget(&home)?;
+    // One that fails leaves none of the others undone.
+    let messages = crate::chat::machine::forget(&home);
     crate::control::prepare::forget(&home)?;
+    messages?;
     if args.forget {
         apply::forget(&home, &s)?;
         import::forget(&home)?;

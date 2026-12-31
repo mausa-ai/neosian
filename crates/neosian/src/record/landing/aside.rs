@@ -84,6 +84,19 @@ pub fn opening(file: &Path) -> io::Result<Option<String>> {
     Ok(line.map(str::to_string))
 }
 
+/// The opening lines of the conversation's closed turns, waiting and held.
+pub fn openings(queue: &Queue, id: &str) -> io::Result<Vec<String>> {
+    let mut lines = Vec::new();
+    for directory in [queue.pending_dir(id), queue.held_dir(id)] {
+        for parts in entries(&directory)?.into_values() {
+            for (_, file) in parts.iter().filter(|(part, _)| *part == Part::Span) {
+                lines.extend(opening(file)?);
+            }
+        }
+    }
+    Ok(lines)
+}
+
 /// The conversations under `tree/<queue>` whose names the id grammar
 /// takes, in name order.
 fn conversations(tree: &Path, queue: &str) -> io::Result<Vec<String>> {

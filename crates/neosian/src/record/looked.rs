@@ -4,20 +4,22 @@
 //! place of each. This runs in a hook, which has no time for the network.
 
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
 use serde_json::Value;
 
 use super::payload::{Payload, TOOL_EVENT};
-use crate::chat::looked::{About, folder};
+use crate::chat::looked::{About, folder, listed, named};
 use crate::chat::picture::{FILE_BYTES, measured};
 use crate::conversation::message::falsy;
-use crate::profile::filter::BESIDE;
+use crate::profile::filter::{self, BESIDE};
 use crate::profile::model::{Capture, Field};
-use crate::store::fileio::write_private;
+use crate::store::fileio::{remove_file, write_private};
 use crate::store::time::Stamp;
+
+pub mod turn;
 
 /// A shorter run is a word, or a picture of a few pixels.
 const RUN: usize = 200;
@@ -31,15 +33,43 @@ const MOST: usize = 20;
 /// stay in the record as they came.
 const WAITING: usize = 2_000;
 
-/// The payload without its pictures, once each is a file that waits for conversation `id`.
-/// None when it has none, or when they cannot be put aside: then the record keeps them.
-pub fn put_aside(
+/// The pictures that an answer held, and the payload without them.
+pub struct Taken {
+    pub rest: Payload,
+    about: About,
+    found: Vec<Vec<u8>>,
+}
+
+/// The pictures as files that wait with the open turn. They go again when this is dropped,
+/// unless the step is in the record.
+pub struct Aside {
+    files: Vec<PathBuf>,
+    recorded: bool,
+}
+
+impl Aside {
+    pub fn recorded(mut self) {
+        self.recorded = true;
+    }
+}
+
+impl Drop for Aside {
+    fn drop(&mut self) {
+        for file in self.files.iter().filter(|_| !self.recorded) {
+            let _ = remove_file(file);
+        }
+    }
+}
+
+/// None when the payload has no picture, or none that is kept: then the record is what it
+/// always was.
+pub fn take_out(
     home: &Path,
-    (id, agent): (&str, &str),
+    agent: &str,
     directory: &Path,
     payload: &Payload,
     policy: &Capture,
-) -> Option<Payload> {
+) -> Option<Taken> {
     let word = |key: &str| payload.get(key).and_then(Value::as_str);
     let tool = word("tool_name").unwrap_or("tool");
     let kept = policy.fields.contains(&Field::ToolOutputs)
@@ -55,6 +85,8 @@ pub fn put_aside(
     let mut found = Vec::new();
     for key in ["tool_response", BESIDE] {
         if let Some(value) = rest.get_mut(key) {
+            // What is never kept is no picture either.
+            filter::without_keys(value, policy);
             take(value, &mut found);
         }
     }
@@ -68,33 +100,50 @@ pub fn put_aside(
         call: word("tool_use_id")
             .filter(|id| (1..=CALL).contains(&id.chars().count()))
             .map(str::to_owned),
-        title: title(tool, at, payload),
+        title: named(&title(tool, at, payload, policy)),
         agent: agent.into(),
         project: crate::chat::session::project(at),
     };
-    write(&folder(home, id), &about, &found).ok().map(|()| rest)
+    Some(Taken { rest, about, found })
 }
 
-fn write(folder: &Path, about: &About, files: &[Vec<u8>]) -> io::Result<()> {
-    let there = std::fs::read_dir(folder).map_or(0, Iterator::count);
-    if there + files.len() > WAITING {
-        return Err(io::ErrorKind::StorageFull.into());
+impl Taken {
+    /// Put them where those of conversation `id` wait, whose turn is open.
+    pub fn put_aside(&self, home: &Path, id: &str) -> io::Result<Aside> {
+        let folder = folder(home, id);
+        let turns = listed(&folder, true);
+        let there = turns.iter().map(|turn| listed(&folder.join(turn), false));
+        let there = there.chain([listed(&folder, false)]);
+        if there.map(|all| all.len()).sum::<usize>() + self.found.len() > WAITING {
+            return Err(io::ErrorKind::StorageFull.into());
+        }
+        let head = serde_json::to_string(&self.about)?;
+        let mut aside = Aside {
+            files: vec![],
+            recorded: false,
+        };
+        // The order of the names is the order in which they were looked at.
+        let now = Stamp::now().instant();
+        for (n, picture) in self.found.iter().enumerate() {
+            let file = folder.join(format!("{now:020}-{n:02}"));
+            aside.files.push(file.clone());
+            write_private(&file, |out| {
+                writeln!(out, "{head}")?;
+                out.write_all(picture)
+            })?;
+        }
+        Ok(aside)
     }
-    let head = serde_json::to_string(about)?;
-    // The order of the names is the order in which they were looked at.
-    let now = Stamp::now().instant();
-    for (n, file) in files.iter().enumerate() {
-        write_private(&folder.join(format!("{now:020}-{n:02}")), |out| {
-            writeln!(out, "{head}")?;
-            out.write_all(file)
-        })?;
-    }
-    Ok(())
 }
 
-/// What the picture is called: the tool, and what it was asked for.
-fn title(tool: &str, at: &Path, payload: &Payload) -> String {
-    let input = payload.get("tool_input").unwrap_or(&Value::Null);
+/// What the picture is called: the tool, and what it was asked for, as far as the record
+/// says that too.
+fn title(tool: &str, at: &Path, payload: &Payload, policy: &Capture) -> String {
+    let mut input = match policy.fields.contains(&Field::ToolInputs) {
+        true => payload.get("tool_input").cloned().unwrap_or_default(),
+        false => Value::Null,
+    };
+    filter::scrub(&mut input, policy);
     let keys = [
         "file_path",
         "path",
@@ -109,7 +158,9 @@ fn title(tool: &str, at: &Path, payload: &Payload) -> String {
         Err(_) => about.to_owned(),
     });
     // `mcp__browser__take_screenshot` is a tool of the server `browser`.
-    let tool = tool.rsplit("__").next().unwrap_or(tool);
+    let mut tool = Value::from(tool.rsplit("__").next().unwrap_or(tool));
+    filter::scrub(&mut tool, policy);
+    let tool = tool.as_str().unwrap_or_default();
     let parts = [
         Some(tool.to_owned()),
         about.filter(|about| !about.is_empty()),
@@ -228,20 +279,73 @@ mod tests {
         assert_eq!(rest[MOST], json!(data));
     }
 
+    fn keeps(fields: Vec<Field>) -> Capture {
+        Capture {
+            fields,
+            remove_keys: vec!["token".into()],
+            replacements: vec![crate::profile::model::Replacement {
+                from: "hush".into(),
+                to: "[gone]".into(),
+            }],
+            ..Capture::default()
+        }
+    }
+
     #[test]
     fn it_is_named_by_the_tool_and_what_it_was_asked() {
-        let of = |tool: &str, input: Value| {
+        let named = |tool: &str, input: Value, policy: &Capture| {
             let payload = json!({"tool_input": input});
-            title(tool, Path::new("/work/shop"), payload.as_object().unwrap())
+            let payload = payload.as_object().unwrap();
+            title(tool, Path::new("/work/shop"), payload, policy)
         };
-        assert_eq!(
-            of("Read", json!({"file_path": "/work/shop/a/b.png"})),
-            "Read · a/b.png"
-        );
-        assert_eq!(
-            of("Read", json!({"file_path": "/else/b.png"})),
-            "Read · /else/b.png"
-        );
-        assert_eq!(of("mcp__browser__take_shot", json!({})), "take_shot");
+        let all = keeps(vec![Field::ToolInputs, Field::ToolOutputs]);
+        for (tool, input, title) in [
+            (
+                "Read",
+                json!({"file_path": "/work/shop/a/b.png"}),
+                "Read · a/b.png",
+            ),
+            (
+                "Read",
+                json!({"file_path": "/else/b.png"}),
+                "Read · /else/b.png",
+            ),
+            ("mcp__browser__take_shot", json!({}), "take_shot"),
+            // As the record says it: without what the policy replaces and removes.
+            (
+                "Read",
+                json!({"file_path": "/hush/b.png"}),
+                "Read · /[gone]/b.png",
+            ),
+            ("mcp__browser__hush", json!({}), "[gone]"),
+        ] {
+            assert_eq!(named(tool, input, &all), title);
+        }
+        let few = keeps(vec![Field::ToolOutputs]);
+        assert_eq!(named("Read", json!({"file_path": "/a.png"}), &few), "Read");
+    }
+
+    #[test]
+    fn they_wait_only_when_their_step_is_in_the_record() {
+        let scratch = crate::testing::Scratch::new("looked-aside");
+        let taken = Taken {
+            rest: Payload::default(),
+            about: About::default(),
+            found: vec![vec![1], vec![2]],
+        };
+        let there = || listed(&folder(scratch.path(), "w-1"), false).len();
+        let aside = taken.put_aside(scratch.path(), "w-1").unwrap();
+        assert_eq!(there(), 2);
+        drop(aside);
+        assert_eq!(there(), 0);
+        taken.put_aside(scratch.path(), "w-1").unwrap().recorded();
+        assert_eq!(there(), 2);
+        // The folders of closed turns count too.
+        let full = Taken {
+            found: vec![vec![0]; WAITING - 1],
+            ..taken
+        };
+        assert!(full.put_aside(scratch.path(), "w-1").is_err());
+        assert_eq!(there(), 2);
     }
 }

@@ -40,6 +40,10 @@ class ChatHost(Host):
     reads: list[tuple[str, int, str | None]] = field(default_factory=list)
     # Answers to give instead, once each: (path prefix, status, code).
     refuse: list[tuple[str, int, str]] = field(default_factory=list)
+    # The recorded turns of each conversation by draft, once it takes some.
+    turns: dict[str, dict[str, dict[str, Any]]] | None = None
+    # What the profile records instead.
+    policy: dict[str, Any] = field(default_factory=dict)
     # Requests to apply and then drop the connection on, by path prefix.
     lose: list[str] = field(default_factory=list)
     state_of_bo: str = "active"
@@ -148,11 +152,16 @@ class ChatHost(Host):
         data: dict[str, Any],
         capabilities: str | None = None,
     ) -> tuple[int, dict[str, Any]]:
+        if self.turns is not None and path.endswith("/conversation/write_records"):
+            return self.wrote(self.turns, data)
         if not path.startswith("/chat/"):
             code, answer = super().reply(path, token, tag, data, capabilities)
             if path == "/host":
                 answer["chat_endpoint"] = self.url + "/chat"
                 answer["chat_connect_uri"] = self.url + "/approve"
+            if path == "/machine" and code == 200:
+                for one in answer["profiles"].values():
+                    one["capture"] |= self.policy
             if path == "/machine" and code == 200 and self.plan:
                 for key in ("default_profile", "device"):
                     answer.pop(key)
@@ -171,6 +180,35 @@ class ChatHost(Host):
                 self.lose.remove(prefix)
                 raise ConnectionAbortedError("the answer is lost")
         return code, answer
+
+    def wrote(
+        self, turns: dict[str, dict[str, dict[str, Any]]], data: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        """A turn comes in one request here, after one that asks whether it is there."""
+        for at, (prefix, status, name) in enumerate(self.refuse):
+            if prefix == "turn" and data["records"]:
+                del self.refuse[at]
+                error = {"code": name, "message": "no", "details": {}}
+                return status, {"error": error}
+        draft, there = data["draft"], turns.setdefault(data["conversation_id"], {})
+        if data.get("seal") and draft not in there:
+            there[draft] = {
+                "turn": len(there) + 1,
+                "created_at": AT,
+                "actor": data.get("actor"),
+                "redacted": False,
+                "records": len(data["records"]),
+                "bytes": sum(len(one["text"].encode()) for one in data["records"]),
+            }
+        turn = there.get(draft)
+        return 200, {
+            "draft": draft,
+            "state": "sealed" if turn else "none",
+            "next_seq": turn["records"] if turn else 0,
+            "turn": turn,
+            "stored_bytes": 0,
+            "freed_bytes": 0,
+        }
 
     def chat(self, path: Any, data: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         query = {key: values[0] for key, values in parse_qs(path.query).items()}

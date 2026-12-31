@@ -179,6 +179,7 @@ pub fn discard(chosen: &Chosen) -> io::Result<Outcome> {
         }
         sync_directory(&directory)?;
         let _ = fs::remove_dir(&directory);
+        crate::record::looked::turn::dropped(chosen.tree, chosen.id, chosen.line)?;
         Ok(Outcome::Discarded { bytes })
     })
 }

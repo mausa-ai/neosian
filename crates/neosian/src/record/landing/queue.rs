@@ -65,6 +65,11 @@ impl Queue {
         }
     }
 
+    /// The spool tree.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     pub fn pending_dir(&self, id: &str) -> PathBuf {
         self.root.join(PENDING).join(id)
     }
@@ -134,6 +139,7 @@ impl Queue {
             Some(_) => self.held_dir(id),
             None => self.pending_dir(id),
         };
+        crate::record::looked::turn::closes(&self.root, id, &line);
         state(&line, length as u64).write(&Self::part(&directory, n, "state"))?;
         if let Some(reason) = reason {
             atomic_write(&Self::part(&directory, n, "reason"), &reason.text(), false)?;
