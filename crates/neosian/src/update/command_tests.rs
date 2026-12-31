@@ -35,10 +35,18 @@ fn the_current_release_repairs_registrations_only_on_an_explicit_update() {
         let args = Command::try_parse_from(argv).unwrap().args;
         let mut out = vec![];
         let mut err = vec![];
-        assert_eq!(
-            complete(&args, &context, Some(&latest), "off", &mut out, &mut err).unwrap(),
-            0
-        );
+        let code = tests::Published::new("1.2.4", "").give(&scratch, |source| {
+            complete(
+                &args,
+                &context,
+                Some(&latest),
+                "off",
+                source,
+                &mut out,
+                &mut err,
+            )
+        });
+        assert_eq!(code.unwrap(), 0);
         let report: Value = serde_json::from_slice(&out).unwrap();
         assert_eq!(report["action"], "current");
         assert_eq!(report["refresh"], expected);
@@ -68,19 +76,11 @@ fn explicit_updates_install_by_default_regardless_of_passive_policy() {
                 &format!("#!/bin/sh\necho 'neosian v{current}'\n"),
             );
             fs::set_permissions(&context.executable, fs::Permissions::from_mode(0o700)).unwrap();
-            scratch.plant(
-                "install dir/next",
+            let published = tests::Published::new(
+                &newer,
                 &format!(
                     "#!/bin/sh\n[ \"$1\" = version ] && echo 'neosian v{newer}' && exit\n\
                      [ \"$*\" = 'setup --refresh --json' ] && echo '{{\"success\":true}}'\n"
-                ),
-            );
-            scratch.plant(
-                "install dir/neosian-update",
-                &format!(
-                    "#!/bin/sh\n[ \"$1\" = --tag ] && [ \"$2\" = v{newer} ] || exit 8\n\
-                     cp \"$(dirname \"$0\")/next\" \"$(dirname \"$0\")/neosian\"\n\
-                     echo installed\n"
                 ),
             );
             let mut argv = vec!["update", "--json"];
@@ -88,18 +88,19 @@ fn explicit_updates_install_by_default_regardless_of_passive_policy() {
             let args = Command::try_parse_from(argv).unwrap().args;
             let mut out = vec![];
             let mut err = vec![];
-            assert_eq!(
+            let code = published.give(&scratch, |source| {
+                let mode = mode(scratch.path());
                 complete(
                     &args,
                     &context,
                     Some(&latest),
-                    &mode(scratch.path()),
+                    &mode,
+                    source,
                     &mut out,
-                    &mut err
+                    &mut err,
                 )
-                .unwrap(),
-                0
-            );
+            });
+            assert_eq!(code.unwrap(), 0);
             let report: serde_json::Value = serde_json::from_slice(&out).unwrap();
             let preview = flag == Some("--check");
             assert_eq!(report["action"], if preview { "notify" } else { "apply" });
@@ -114,7 +115,7 @@ fn explicit_updates_install_by_default_regardless_of_passive_policy() {
             if preview {
                 assert_eq!(err, "");
             } else {
-                assert!(err.starts_with("installed\nRefreshing existing registrations: "));
+                assert!(err.starts_with("Refreshing existing registrations: "));
                 assert!(err.ends_with(" setup --refresh --json\n"), "{err}");
             }
             let installed = fs::read_to_string(&context.executable).unwrap();

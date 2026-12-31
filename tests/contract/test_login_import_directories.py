@@ -313,26 +313,22 @@ def test_a_crash_after_the_hosts_success_is_finished_by_the_next_login(
 
 
 @unix
-def test_setup_is_offered_only_after_the_directory_is_bound(binary: Binary) -> None:
+def test_agents_are_connected_only_after_the_directory_is_bound(binary: Binary) -> None:
     demo = inside(binary, "demo")
     seed(demo)
     env = {**TRUST, **clients(demo, True)}
     argv = ["login", "--host", "", "--workspace", "none", "--import", "--verbose"]
-    agents = [
-        (r"Choose agents to connect now\? \[Y/n\]", "y\n"),
-        (r"q cancels\.", "\r"),
-    ]
     with hosting() as host:
         argv[2] = host.url + "/host"
-        code, raw = terminal(demo, argv, env, agents)
+        code, raw = terminal(demo, argv, env, [])
     assert code == 0, raw
     # Words only: how a line wraps depends on the temporary path's length.
     text = flat(ANSI.sub("", raw))
     # Setup resolved this directory to the bound workspace, never the default.
     assert "profile personal capture" not in text
     bound = text.index("now uses w-4")
-    asked = text.index("Agents Choose agents to connect now?")
-    assert bound < asked < text.index("profile w-4 capture")
+    agents = text.index(" Agents ", bound)
+    assert bound < agents < text.index("profile w-4 capture")
 
 
 def test_a_host_that_does_not_vary_by_the_capability_header(binary: Binary) -> None:

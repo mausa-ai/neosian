@@ -1,11 +1,25 @@
 //! Published binary releases and a separate cache from Python's PyPI check.
 
-use super::version::Version;
+use super::{fetch, version::Version};
 use crate::store::{fileio, time::Stamp};
 use serde_json::Value;
 use std::{io, path::Path, time::Duration};
 
-pub const RELEASE_URL: &str = "https://api.github.com/repos/mausa-ai/neosian/releases/latest";
+/// Another GitHub than the public one, as the installer names it too. Whatever comes
+/// from there has to carry neosian's signature like everything else.
+pub fn elsewhere() -> Option<String> {
+    let host = std::env::var("NEOSIAN_INSTALLER_GHE_BASE_URL").ok();
+    host.filter(|host| !host.is_empty())
+}
+
+/// Where the newest release is told.
+pub fn newest() -> String {
+    let api = elsewhere().map_or("https://api.github.com".into(), |host| {
+        format!("{host}/api/v3")
+    });
+    format!("{api}/repos/mausa-ai/neosian/releases/latest")
+}
+
 const STAMP: &str = "binary-update-check";
 
 pub fn latest(url: &str) -> Option<Version> {
@@ -37,30 +51,11 @@ pub fn release(value: &Value) -> Option<Version> {
     if !version.final_release {
         return None;
     }
-    let installer = if cfg!(windows) {
-        "neosian-installer.ps1"
-    } else {
-        "neosian-installer.sh"
-    };
     value["assets"]
         .as_array()?
         .iter()
-        .any(|a| a["name"] == installer)
+        .any(|a| a["name"] == fetch::ARCHIVE)
         .then_some(version)
-}
-
-pub fn cached(root: &Path, now: Stamp) -> Option<Version> {
-    let text = std::fs::read_to_string(root.join(STAMP)).ok()?;
-    let parts: Vec<_> = text.split_whitespace().collect();
-    if parts.len() != 2 {
-        return None;
-    }
-    let checked = Stamp::parse(parts[0]).ok()?;
-    let age = now.instant() - checked.instant();
-    (0..86_400_000_000)
-        .contains(&age)
-        .then(|| Version::parse(parts[1]))
-        .flatten()
 }
 
 pub fn stamp(root: &Path, latest: &Version, now: Stamp) -> io::Result<()> {

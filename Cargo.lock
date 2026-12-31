@@ -1228,6 +1228,7 @@ dependencies = [
  "image",
  "jiff",
  "md-5",
+ "ring",
  "rustls",
  "serde",
  "serde_json",

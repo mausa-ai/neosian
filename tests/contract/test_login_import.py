@@ -38,7 +38,6 @@ BEARER = {**TRUST, "NEOSIAN_LOGIN_TOKEN": SECRET}
 AREA = "login-import"
 OWNED = {AREA, "login", "profiles", "profile-bindings.toml", ".profile.lock"}
 TOTALS = "It holds 2 memory scopes and 3 conversations,"
-AGENTS = (r"Choose agents to connect now\? \[Y/n\]", "n\n")
 NAMES = ["user:contract", "user:contract/proj:demo", "cc-a", "cc-b", "cc-c"]
 NO_TURNS = {"kind": "conversation", "name": "cc-empty", "reason": "no_turns"}
 unix = pytest.mark.skipif(os.name == "nt", reason="a pseudo-terminal needs Unix")
@@ -247,7 +246,7 @@ def test_a_choice_in_the_browser_imports_and_says_so(binary: Binary) -> None:
             binary,
             ["login", "--host", host.url + "/host", "--workspace", "none"],
             {**TRUST, "TERM": "xterm", "NO_COLOR": ""},
-            [AGENTS],
+            [],
         )
         assert code == 0, raw
         assert routes(host) == FLOW
@@ -278,7 +277,7 @@ def test_progress_ends_before_a_transfer_error(binary: Binary) -> None:
             binary,
             ["login", "--host", host.url + "/host", "--workspace", "none", "--import"],
             {**TRUST, "TERM": "xterm", "NO_COLOR": ""},
-            [AGENTS],
+            [],
         )
     text = ANSI.sub("", raw)
     assert code == 1, text
@@ -296,7 +295,7 @@ def test_an_approval_without_the_import_sends_nothing_and_keeps_no_copy(
             binary,
             ["login", "--host", host.url + "/host", "--workspace", "none"],
             TRUST,
-            [AGENTS],
+            [],
         )
         assert code == 0, raw
         assert len(host.intents) == 1 and host.imports() == []
@@ -315,9 +314,7 @@ def test_an_account_with_messages_only_is_asked_and_told_nothing_more(
     says that the import was chosen."""
     before = seed(binary)
     with hosting(approve_import=False, messages_only=True) as host:
-        code, raw = terminal(
-            binary, ["login", "--host", host.url + "/host"], TRUST, [AGENTS]
-        )
+        code, raw = terminal(binary, ["login", "--host", host.url + "/host"], TRUST, [])
         assert code == 0, raw
         assert len(host.intents) == 1 and host.imports() == []
     said = " ".join(ANSI.sub("", raw).split())
@@ -335,7 +332,7 @@ def test_a_home_that_cannot_be_measured_does_not_stop_a_login(binary: Binary) ->
     link.symlink_to(binary.directory)
     with hosting() as host:
         args = ["login", "--host", host.url + "/host", "--workspace", "none"]
-        code, raw = terminal(binary, args, TRUST, [AGENTS])
+        code, raw = terminal(binary, args, TRUST, [])
         assert code == 0, raw
         assert "Could not measure it" in ANSI.sub("", raw)
         assert host.intents == [None] and host.imports() == []
@@ -355,7 +352,7 @@ def test_a_host_without_import_is_never_mentioned(binary: Binary) -> None:
             binary,
             ["login", "--host", host.url + "/host", "--workspace", "none"],
             TRUST,
-            [AGENTS],
+            [],
         )
         assert code == 0, raw
         shown = ANSI.sub("", raw)
@@ -576,7 +573,7 @@ def test_unattended_logins_and_refresh_never_import(binary: Binary) -> None:
 def test_an_empty_home_is_not_offered(binary: Binary) -> None:
     with hosting() as host:
         args = ["login", "--host", host.url + "/host", "--workspace", "none"]
-        code, raw = terminal(binary, args, TRUST, [AGENTS])
+        code, raw = terminal(binary, args, TRUST, [])
         assert code == 0 and "Your memory" not in raw, raw
         flag = login(binary, host, "--import")
         assert flag.returncode == 0, flag.stderr

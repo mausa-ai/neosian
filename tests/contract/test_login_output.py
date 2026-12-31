@@ -4,6 +4,7 @@ to a terminal's width, and the JSON lines and exit codes as they were."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -212,8 +213,8 @@ def terminal(
     columns: int = 80,
     meanwhile: Callable[[], None] = lambda: None,
 ) -> tuple[int, str]:
-    """Run in a pseudo-terminal `columns` wide, answering each prompt in turn;
-    `meanwhile` happens while the first one waits."""
+    """Run in a pseudo-terminal `columns` wide, answering each text of `answers`
+    in turn; `meanwhile` happens once the first one is there."""
     import fcntl
     import pty
     import struct
@@ -264,9 +265,6 @@ def clients(binary: Binary, codex_cli: bool) -> dict[str, str]:
     return {"PATH": f"{tools}{os.pathsep}/usr/bin{os.pathsep}/bin"}
 
 
-AGENTS = [(r"\[Y/n\]", "\n"), (r"q cancels\.", "\r")]
-
-
 @unix
 def test_a_first_login_in_a_terminal_reads_as_steps(binary: Binary) -> None:
     checkout = binary.directory / "checkout"
@@ -278,14 +276,13 @@ def test_a_first_login_in_a_terminal_reads_as_steps(binary: Binary) -> None:
             binary,
             ["login", "--host", url, "--project", str(checkout)],
             env,
-            [(r"\[none\]:", "personal\n"), *AGENTS],
+            [],
         )
     assert code == 0, raw
     assert "\x1b[1mApprove this machine\x1b[0m" in raw and "\x1b[32mok\x1b[0m" in raw
     text = REDRAWN.sub("", ANSI.sub("", raw))
     assert headings(text) == [
         "Approve this machine",
-        "This directory",
         "Recording",
         "Workspaces",
         "Agents",
@@ -293,10 +290,8 @@ def test_a_first_login_in_a_terminal_reads_as_steps(binary: Binary) -> None:
     ]
     assert text.count(NOTICE) == 1 and "Workspaces with shared recording" not in text
     assert "  Code  BCDF-GHJK\n" in text
-    assert "  none  changes nothing here; an unbound directory uses the default" in text
-    # Setup's own checklist chose the agents; each has one line.
-    listed = "  Connect your agents\n\n  > [x] Codex    not connected yet\n"
-    assert listed + "    [x] Cursor   not connected yet\n" in text
+    # The person chose on the approval page. Nothing is asked here any more.
+    assert "[Y/n]" not in text and "[x]" not in text and "]:" not in text
     assert "  ok  Codex\n  ok  Cursor\n" in text
     assert (
         "  1. Restart your agents. Run neosian status or neosian doctor anytime to check\n     your setup.\n"
@@ -309,19 +304,20 @@ def test_a_first_login_in_a_terminal_reads_as_steps(binary: Binary) -> None:
 
 
 @unix
-def test_a_narrow_terminal_without_colour_declines_setup(binary: Binary) -> None:
+def test_a_narrow_terminal_without_colour_and_without_an_agent(binary: Binary) -> None:
     with login_host() as (_, url):
         code, text = terminal(
             binary,
             ["login", "--host", url, "--workspace", "none"],
-            {**BEARER, **clients(binary, False)},
-            [(r"\[Y/n\]", "n\n")],
+            {**BEARER, "PATH": "/usr/bin:/bin"},
+            [],
             columns=40,
         )
     assert code == 0 and "\x1b" not in text, text
     for row in text.splitlines():
         assert len(row) <= 40 or " " not in row.strip() or RELEASED.match(row), row
     assert text.count("Notice from Test host:") == 1
+    assert "  No agent found on this machine.\n" in text
     assert text.endswith(
         "Next\n"
         "  1. Connect your agents with neosian\n"
@@ -336,7 +332,7 @@ def test_a_partial_setup_failure_names_the_agent(binary: Binary) -> None:
     env = {**BEARER, **clients(binary, False)}
     with login_host() as (host, url):
         code, text = terminal(
-            binary, ["login", "--host", url, "--workspace", "none"], env, AGENTS
+            binary, ["login", "--host", url, "--workspace", "none"], env, []
         )
         assert code == 1, text
         assert (
@@ -355,7 +351,7 @@ def test_a_partial_setup_failure_names_the_agent(binary: Binary) -> None:
             binary,
             ["login", "--host", url, "--workspace", "none", "--verbose"],
             env,
-            AGENTS,
+            [],
         )
     assert code == 1
     assert ".cursor/mcp.json  " in verbose and "not found; searched" in verbose
@@ -386,6 +382,56 @@ def test_a_login_can_leave_the_agents_alone(binary: Binary) -> None:
     assert code == 0, text
     assert "Choose agents" not in text and "[x]" not in text
     assert "neosian setup --write" in text
+
+
+@unix
+def test_an_agent_that_was_left_out_stays_left_out(binary: Binary) -> None:
+    env = {**BEARER, **clients(binary, True)}
+    argv = ["login", "--host", "", "--workspace", "none"]
+    binary.home.mkdir(exist_ok=True)
+    (binary.home / "setup-unticked").write_text("cursor\n")
+    with login_host() as (_, url):
+        argv[2] = url
+        code, text = terminal(binary, argv, env, [])
+        assert code == 0, text
+        assert "  ok  Codex\n" in text and "ok  Cursor" not in text
+        (binary.home / "setup-unticked").write_text("codex\ncursor\n")
+        code, text = terminal(binary, argv, env, [])
+    assert code == 0, text
+    assert "You left out every agent found here." in " ".join(text.split())
+
+
+def test_a_repository_goes_to_the_one_workspace_it_is_assigned_to(
+    binary: Binary,
+) -> None:
+    checkout = binary.directory / "checkout"
+    checkout.mkdir()
+    git = ["git", "-C", str(checkout)]
+    subprocess.run([*git, "init", "--quiet"], check=True)
+    remote = "git@example.test:team/shop.git"
+    subprocess.run([*git, "remote", "add", "origin", remote], check=True)
+    key = "sha256:" + hashlib.sha256(b"example.test/team/shop").hexdigest()
+
+    def login(url: str, *more: str) -> str:
+        argv = ("login", "--host", url, "--project", str(checkout), *more)
+        done = run(binary, *argv, env=BEARER)
+        assert done.returncode == 0, done.stderr
+        return done.stderr
+
+    with login_host() as (host, url):
+        host.names = ("personal", "assigned", "other")
+        # Two workspaces for one repository: nobody can know which, so nothing changes.
+        host.repositories = [
+            {"key": key, "profile": name} for name in ("assigned", "other")
+        ]
+        assert "uses assigned" not in login(url) and "uses other" not in login(url)
+        host.repositories, host.etag = [{"key": key, "profile": "assigned"}], '"2"'
+        assert f"{checkout.name} uses assigned" in " ".join(login(url).split())
+        # What the directory uses already stays, whatever the host suggests later.
+        host.repositories, host.etag = [{"key": key, "profile": "other"}], '"3"'
+        assert f"{checkout.name} uses other" not in " ".join(login(url).split())
+        said = login(url, "--workspace", "other")
+        assert f"{checkout.name} uses other" in " ".join(said.split())
 
 
 def test_standalone_setup_keeps_its_own_report(binary: Binary) -> None:

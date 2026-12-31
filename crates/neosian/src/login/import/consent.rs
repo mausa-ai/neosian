@@ -6,7 +6,8 @@
 //! the home holds memory and the login is a person's (in a terminal, or with
 //! `--import`). A refresh, an environment credential, `--non-interactive`,
 //! `--json` without `--import` and any login whose stdin is not a terminal
-//! never measure, never offer and never import.
+//! never measure, never offer and never import, and neither does a login
+//! after an import (`past.rs`).
 //!
 //! Nothing but the totals leaves the machine before the machine document
 //! says that the approval included the import. An offer that is not taken up
@@ -20,6 +21,7 @@ use serde_json::{Value, json};
 
 use super::copy::holds_store;
 use super::journal::{Left, Unit};
+use super::past;
 use super::report::{self, Offered};
 use super::snapshot::{self, Snapshot};
 use super::units::{NO_TURNS, UNFIT, inventory};
@@ -109,6 +111,11 @@ pub(crate) fn offer(
         }
         return Ok(None);
     }
+    // It went there before: only a person who asks for it sends more.
+    let sent = past::sent(home, url, prior)?;
+    if sent && !args.import {
+        return Ok(None);
+    }
     ui.step(&say("step_memory"))
         .and_then(|()| ui.say(&say("memory_measuring")))
         .and_then(|()| ui.flush())
@@ -130,6 +137,14 @@ pub(crate) fn offer(
     offer.host = url.to_string();
     offer.endpoint = endpoint;
     offer.account = prior.map(|s| s.account.id.clone());
+    if let Some(past) = past::read(home, url)? {
+        offer.units.retain(|unit| !past.holds(unit));
+        if offer.units.is_empty() && !past.units.is_empty() {
+            let line = fill("memory_sent", &[("at", &shown(&past.at))]);
+            ui.mark(Mark::Ok, &line).map_err(lost)?;
+            return Ok(None);
+        }
+    }
     if offer.units.is_empty() {
         if args.import {
             // What stays here is named with its reason, also when nothing goes (N6).

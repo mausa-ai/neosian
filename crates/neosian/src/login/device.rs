@@ -163,6 +163,9 @@ pub fn authorize(
     if doc.computer_endpoint.is_some() {
         start["computer"] = json!(super::computer::this());
     }
+    if super::updates::asked(doc) {
+        start["updates"] = json!(true);
+    }
     let mut response = host::post(agent, &doc.device_authorization_endpoint, start)?;
     host::status(&response, &[201, 200])?;
     let mut grant: Started = host::body(&mut response)?;

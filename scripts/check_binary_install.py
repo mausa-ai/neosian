@@ -1,8 +1,8 @@
 """Exercise the real cargo-dist installer against locally built artifacts.
 
 Run `dist build --artifacts=host --installer=shell` first. Only curl's
-transport is replaced; the generated script, archive, updater and public
-entry point are real. No installed client or user home is touched.
+transport is replaced; the generated script, archive and public entry point
+are real. No installed client or user home is touched.
 """
 
 import json
@@ -88,7 +88,8 @@ def check() -> None:
             assert receipt["install_prefix"] == str(binary.parent.resolve())
             assert receipt["source"]["owner"] == "mausa-ai"
             assert receipt["source"]["name"] == "neosian"
-            assert (binary.parent / "neosian-update").is_file()
+            # neosian replaces itself; an updater that checks no signature is not there.
+            assert not (binary.parent / "neosian-update").exists()
             assert (home / ".local/bin/neosian").resolve() == binary.resolve()
             version = subprocess.check_output(
                 [binary, "version"], env=run_env, text=True
@@ -128,7 +129,7 @@ def check() -> None:
             assert upgraded.returncode == 0, upgraded.stdout + upgraded.stderr
             assert json.loads(opencode.read_text())["mcp"] == {"neosian": entry}
             print(
-                f"installed {expected}; receipt, updater, PATH, embedded docs and rename verified"
+                f"installed {expected}; receipt, PATH, embedded docs and rename verified"
             )
         print("corrupt archive refused before installation")
 

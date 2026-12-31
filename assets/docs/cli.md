@@ -138,26 +138,41 @@ even when the file is read-only. `--binary PATH` chooses the registered
 executable. `status --json` reports paths and registrations without provider
 credentials. `neosian doctor` checks the installation, the login and the agents,
 and lists as `off` what is switched off on this machine, with the command that
-turns it on. `neosian update` installs an available stable release through this
-native installation's updater and verifies the installed version. It runs
-the installed release's `setup --refresh` after an install and when the binary
-is already current. This retries client repairs after an interrupted update.
-Restart the clients the refresh names. On Windows the running program is moved
-aside to `neosian.previous-0.exe` while sessions use it, and a later update
-removes it; versions up to 3.7.1 could not do that, so close all agents and run
-`neosian-update.exe` beside `neosian.exe` once. `--check` previews the install
-without installing or refreshing. `--write` remains accepted for existing scripts.
-Those two flags cannot be combined. The command refuses a major-version jump:
-it installs and refreshes nothing and names the command to run yourself, for
-example `not applied (3.0.0 is a new major); run it yourself:
-~/.neosian/bin/neosian-update --tag v3.0.0`. It also refuses an updater that
-does not belong to this installation.
-`update --mode off|notify|auto` only stores the policy for passive checks at
-interactive `status`; it does not install anything. That policy never prevents
-an explicit `neosian update`. An `auto` install at `status` refreshes too and
-prints its report on stderr before the status report. Ordinary hooks and MCP
-calls never initiate update checks. Package-manager installations should be
-updated using that package manager, followed by `neosian setup --refresh`.
+turns it on.
+
+`neosian update` installs the newest stable release and verifies the installed
+version. It loads the release from GitHub itself and uses it only when the list
+of its files is signed with neosian's own release key, which was never on GitHub;
+`neosian-signed.json` of each release holds the list and the signature. The new
+version is unpacked and started once before it takes the place of the one you have, so
+one that does not run here changes nothing. It then runs the installed
+release's `setup --refresh`, and does so too when the binary is already current,
+which retries client repairs after an interrupted update. Restart the clients the
+refresh names. On Windows the running program is moved aside to
+`neosian.previous-0.exe` while sessions use it, and a later update removes it.
+`--check` previews the install without installing or refreshing. `--write` remains
+accepted for existing scripts. Those two flags cannot be combined. A new major
+version waits for you: the command installs and refreshes nothing, and names
+`neosian update --major`. Read in the changelog what it changes first.
+
+neosian can keep itself up to date. The page that approves `neosian login` asks, and
+`neosian update --mode` changes it here:
+
+- `auto`: once a day a command that runs anyway starts a look in a process of its own.
+  It installs a new version a day after that was signed, once no agent on this machine
+  has used neosian for three minutes, and refreshes the registrations. The next command
+  that you run in a terminal says so in one line. A version that does not start here is
+  not tried again. Agents that are open keep the version they started with. Without an
+  answer from GitHub it looks again after an hour.
+- `notify`: the same look, and one line for each new release.
+- `off`: neosian looks for nothing by itself. This holds until you choose something.
+
+None of it prevents an explicit `neosian update`. An agent, a pipe and `--json` never
+hear of updates. Package-manager installations should be updated using that package
+manager, followed by `neosian setup --refresh`; for those `auto` only says that there
+is a new release. Versions up to 3.14.0 update through `neosian-update` beside
+the program, which checks no signature of ours; it is not installed any more, and you
+may delete it.
 
 To move from 2.20.0 to 3.0.0, which `neosian update` on 2.20.0 refuses as a
 new major:

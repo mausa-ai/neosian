@@ -2,14 +2,9 @@
 use super::{
     host::{Machine, Result},
     local,
-    output::{View, fill, host as shown, say},
 };
 use crate::profile::files::Project;
-use std::{
-    io::{IsTerminal, Write},
-    path::Path,
-    process::Command,
-};
+use std::{path::Path, process::Command};
 
 fn key(remote: &str) -> Option<String> {
     let remote = remote.trim();
@@ -39,13 +34,15 @@ fn key(remote: &str) -> Option<String> {
     ))
 }
 
+/// The directory's workspace: the one that was named, else the only one that the
+/// host assigned to this repository. Nobody is asked: where neither is there, the
+/// directory stays as it is.
 pub fn select(
     doc: &Machine,
     dir: &Path,
     workspace: Option<&str>,
-    prompt: bool,
+    bound: impl Fn(&Path) -> bool,
     create: bool,
-    ui: &mut View<impl Write>,
 ) -> Result<Option<Project>> {
     if workspace == Some("none") {
         return Ok(None);
@@ -58,29 +55,10 @@ pub fn select(
     }
     let checkout = dir.ancestors().find(|p| p.join(".git").exists());
     let root = checkout.unwrap_or(&dir);
-    let mut chosen = workspace.map(str::to_owned);
-    if chosen.is_none() && prompt && std::io::stdin().is_terminal() && checkout.is_some() {
-        let key = repository_key(root);
-        let mut matches = doc
-            .repositories
-            .iter()
-            .filter(|r| Some(&r.key) == key.as_ref());
-        let first = matches
-            .next()
-            .filter(|_| matches.next().is_none())
-            .map(|r| r.profile.as_str());
-        ask(doc, root, first, create, ui).map_err(|_| "cannot display workspace choices")?;
-        let mut input = String::new();
-        std::io::stdin()
-            .read_line(&mut input)
-            .map_err(|_| "cannot read workspace choice")?;
-        chosen = if input.trim().is_empty() {
-            first.map(str::to_owned)
-        } else {
-            Some(input.trim().into())
-        };
-    }
-    let Some(name) = chosen.filter(|s| s != "none") else {
+    let Some(name) = workspace.map(str::to_owned).or_else(|| {
+        let open = checkout.is_some() && !bound(&dir);
+        open.then(|| assigned(doc, root)).flatten()
+    }) else {
         return Ok(None);
     };
     if !(doc.profiles.contains_key(&name) || create && name == "new") {
@@ -92,33 +70,13 @@ pub fn select(
     }))
 }
 
-/// The directory question: what each answer does, then the prompt.
-fn ask(
-    doc: &Machine,
-    root: &Path,
-    suggested: Option<&str>,
-    create: bool,
-    ui: &mut View<impl Write>,
-) -> std::io::Result<()> {
-    let names: Vec<_> = doc.profiles.keys().map(|name| shown(name)).collect();
-    ui.step(&say("step_directory"))?;
-    ui.say(&shown(&root.display().to_string()))?;
-    ui.say(&fill("directory_assigned", &[("names", &names.join(", "))]))?;
-    ui.say(&say("directory_name"))?;
-    if create {
-        let name = root
-            .file_name()
-            .map(|n| n.to_string_lossy())
-            .unwrap_or_default();
-        ui.pair("new", 4, &fill("directory_new", &[("name", &shown(&name))]))?;
-    }
-    let default = shown(doc.default_profile.as_deref().unwrap_or("-"));
-    ui.pair("none", 4, &fill("directory_none", &[("default", &default)]))?;
-    if let Some(name) = suggested {
-        ui.say(&fill("directory_suggested", &[("name", &shown(name))]))?;
-    }
-    let answer = suggested.map_or("none".into(), shown);
-    ui.prompt(&fill("directory_prompt", &[("default", &answer)]))
+/// The workspace that the host assigned to this repository, where it is one.
+fn assigned(doc: &Machine, root: &Path) -> Option<String> {
+    let key = repository_key(root)?;
+    let mut matches = doc.repositories.iter().filter(|r| r.key == key);
+    let first = matches.next()?;
+    let one = matches.next().is_none() && doc.profiles.contains_key(&first.profile);
+    one.then(|| first.profile.clone())
 }
 
 fn repository_key(root: &Path) -> Option<String> {

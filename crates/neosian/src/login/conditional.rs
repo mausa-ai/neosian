@@ -58,6 +58,7 @@ mod tests {
                 remote_endpoint: None,
                 remote_uri: None,
                 computer_endpoint: None,
+                updates_endpoint: None,
                 scopes: vec!["state:read".into()],
             },
             account: Account {

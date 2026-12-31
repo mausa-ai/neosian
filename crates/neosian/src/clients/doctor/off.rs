@@ -94,10 +94,10 @@ pub(super) fn checks(rows: &[Value], home: &Path, offline: bool) -> Vec<Check> {
             "updates",
             "neosian does not look for a newer version by itself",
             "updates_off",
-            "neosian update looks once; neosian update --mode notify tells you in neosian status",
+            "neosian update looks once; neosian update --mode auto keeps neosian up to date, and --mode notify only tells you",
         )
         .shown("neosian does not look for new versions")
-        .run("neosian update --mode notify"));
+        .run("neosian update --mode auto"));
     }
     found
 }

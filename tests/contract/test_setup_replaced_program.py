@@ -13,7 +13,7 @@ import pytest
 
 from tests.contract.refresh_support import HOMES, Machine, by_client, machine
 from tests.contract.support import Binary
-from tests.contract.test_login_output import AGENTS, clients, login_host, terminal
+from tests.contract.test_login_output import clients, login_host, terminal
 from tests.contract.test_machine_login import TRUST
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX client CLI doubles")
@@ -95,7 +95,7 @@ def test_an_update_during_a_login_leaves_paths_that_run(binary: Binary) -> None:
             Binary(program, binary.directory),
             ["login", "--host", url, "--workspace", "none"],
             env,
-            AGENTS,
+            [("Approve this machine", "")],
             meanwhile=update,
         )
     assert code == 0, text

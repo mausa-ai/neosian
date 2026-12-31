@@ -19,6 +19,7 @@ mod retire;
 pub mod steps;
 pub(crate) mod terminal;
 mod unblock;
+mod updates;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -93,7 +94,14 @@ pub fn run(args: &Login, out: &mut impl Write, err: &mut impl Write) -> io::Resu
         Style::stderr()
     };
     let mut ui = View::new(err, style);
-    let done = match import::route(args) {
+    let route = match import::route(args) {
+        // Asked once: an import that still waits after it stops the login.
+        Ok(import::Route::Settle(sent)) => {
+            import::settle(args, *sent, &mut ui).and_then(|()| import::route(args))
+        }
+        route => route,
+    };
+    let done = match route {
         Ok(import::Route::Login) => {
             connect::run(args, false, out, &mut ui).and_then(|(mut doc, offer)| {
                 let (code, next) = match offer {
@@ -120,6 +128,7 @@ pub fn run(args: &Login, out: &mut impl Write, err: &mut impl Write) -> io::Resu
         Ok(import::Route::Discard) => {
             return finished(args, import::discard(args, out, &mut ui), out, &mut ui);
         }
+        Ok(import::Route::Settle(sent)) => Err(import::still_waiting(&sent)),
         Err(message) => Err(message),
     };
     match done {
@@ -249,6 +258,7 @@ fn disconnect(args: &Logout, err: &mut impl Write) -> Result<Value> {
     crate::control::prepare::forget(&home)?;
     if args.forget {
         apply::forget(&home, &s)?;
+        import::forget(&home)?;
         writeln!(
             err,
             "Unbound directories now use local storage and record sessions locally."

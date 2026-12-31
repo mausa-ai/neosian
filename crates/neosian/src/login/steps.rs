@@ -57,14 +57,6 @@ pub fn recording(ui: &mut View<impl Write>, off: bool) -> io::Result<()> {
     ui.say(&say(if off { "capture_off" } else { "capture_on" }))
 }
 
-/// Whether an interactive `[Y/n]` prompt answer accepts the default Yes.
-pub(crate) fn accepted_default_yes(response: &str) -> bool {
-    matches!(
-        response.trim().to_ascii_lowercase().as_str(),
-        "" | "y" | "yes"
-    )
-}
-
 /// The rest of a text-mode login that succeeded; its exit code.
 /// `next` holds the actions an import left (L1c), listed first.
 pub fn finish(
@@ -76,6 +68,7 @@ pub fn finish(
     workspaces(doc, ui)?;
     messages(doc, ui)?;
     remote(&doc["remote"], ui)?;
+    updates(&doc["updates"], ui)?;
     let mut code = 0;
     if args.refresh {
         if doc["updated"] == true {
@@ -87,14 +80,7 @@ pub fn finish(
         && !crate::clients::agent::asks()
     {
         ui.step(&say("step_agents"))?;
-        ui.prompt(&say("agents_offer"))?;
-        let mut response = String::new();
-        let read = io::stdin().read_line(&mut response)?;
-        if read > 0 && accepted_default_yes(&response) {
-            code = agents(ui, args.verbose, &mut next)?;
-        } else {
-            next.push(say("next_setup"));
-        }
+        code = agents(ui, args.verbose, &mut next)?;
     } else {
         next.push(say("next_setup"));
     }
@@ -134,6 +120,18 @@ fn messages(doc: &Value, ui: &mut View<impl Write>) -> io::Result<()> {
         Mark::Warn
     };
     ui.mark(mark, &say(&format!("messages_{standing}")))
+}
+
+/// Whether neosian keeps itself up to date here.
+fn updates(chosen: &Value, ui: &mut View<impl Write>) -> io::Result<()> {
+    let Some(on) = chosen.as_bool() else {
+        return Ok(());
+    };
+    ui.step(&say("step_updates"))?;
+    ui.mark(
+        Mark::Ok,
+        &say(if on { "updates_on" } else { "updates_off" }),
+    )
 }
 
 /// Whether the person can direct this machine's agents from their page.
@@ -199,15 +197,15 @@ fn agents(ui: &mut View<impl Write>, verbose: bool, next: &mut Vec<String>) -> i
     let ran = setup::apply(&Setup::login(), &mut ui.nested(), &mut notes)?;
     let code = match ran {
         Ran::Exit(code) => code,
+        // Nobody asked for an agent here, so none is no failure.
         Ran::NoClient(searched) => {
             ui.mark(Mark::Warn, &say("agents_none_found"))?;
             if verbose {
                 write!(ui.nested(), "{}", setup_text::discovery_text(&searched))?;
             }
-            1
+            0
         }
-        Ran::Cancelled => ui.mark(Mark::Warn, &say("agents_cancelled")).map(|()| 1)?,
-        Ran::NoneSelected => ui
+        Ran::Cancelled | Ran::NoneSelected => ui
             .mark(Mark::Warn, &say("agents_none_selected"))
             .map(|()| 0)?,
         Ran::Done(outcome) => {
@@ -303,19 +301,4 @@ fn details(doc: &Value, ui: &mut View<impl Write>) -> io::Result<()> {
         ui.pair(&label, pad, &value)?;
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::accepted_default_yes;
-
-    #[test]
-    fn agents_prompt_accepts_enter_and_yes_and_declines_no() {
-        for yes in ["", "\n", "  \r\n", "y", "Y", "yes", "YES", " Yes \n"] {
-            assert!(accepted_default_yes(yes), "expected yes for {yes:?}");
-        }
-        for no in ["n", "N", "no", "NO", "nope", "q"] {
-            assert!(!accepted_default_yes(no), "expected no for {no:?}");
-        }
-    }
 }

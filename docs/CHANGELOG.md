@@ -8,6 +8,36 @@ phase close names the version.
 
 ## [Unreleased]
 
+- **`neosian login` asks nothing in the terminal.** What you chose on the approval page counts.
+  A repository that is assigned to one workspace gets it, a directory that uses one already
+  keeps it, and where neither says which, nothing changes. `--workspace` still names one.
+  Your agents are connected at once, except those you left out before; `--no-agents` leaves
+  out all of them.
+- **neosian keeps itself up to date, if you want it to.** The page that approves
+  `neosian login` asks, and `neosian update --mode auto` does the same here. A new version
+  installs itself a day after it is out and once your agents have been quiet for three
+  minutes, and the next command you run says so in one line. A new major version always
+  waits for you: `neosian update --major`. A computer that is signed in already says once
+  that neosian can do this, and changes nothing until you choose.
+- **An update has to carry neosian's own signature.** `neosian update` loads a release itself
+  and installs it only when its files are signed with a key that was never on GitHub. Whoever
+  gets into neosian's GitHub account can no longer put a program on your computer that way.
+  A new version is started once before it takes the place of the one you have, so one that
+  does not run on your computer changes nothing. The first installation still trusts the
+  address you took it from.
+- **`neosian-update` is no longer installed.** It would take whatever GitHub gives out.
+  One from an earlier version stays where it is until you delete it.
+- **The conversation so far is there when you open an agent from afar, also with memory off.**
+  The agent hands over what it still has of its own session, and `neosian remote attach` keeps
+  that in memory until the session ends. Your page gets it each time anew. No file is written
+  and your host keeps none of it. This holds for Claude Code, Codex, OpenCode, Pi and Muse Code.
+- **An import that is through stops no login.** One that was sent in full, and whose end this
+  machine never heard of, held up every later login. A login settles it now by itself.
+- **Memory that was imported is not offered again.** After an import no login offers another.
+  `neosian login --import` sends only what is new or changed since.
+  An import from before this version left no list of what it sent, so asking for one there sends
+  all of it once more.
+
 ## [3.14.0] - 2026-12-31
 
 - **Remote control comes with `neosian login`.** The page that approves the sign-in says that

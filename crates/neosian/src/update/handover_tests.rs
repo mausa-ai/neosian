@@ -19,38 +19,42 @@ fn newer() -> String {
     format!("{base}.{}", patch.parse::<u64>().unwrap() + 1)
 }
 
-/// An installation whose updater installs `next`: `version` reports the newer
-/// release, and any other call records its arguments and runs `body`.
-fn installation(scratch: &Scratch, body: &str) -> Context {
+/// An installation and the release for it: `version` reports the newer one, and
+/// any other call records its arguments and runs `body`.
+fn installation(scratch: &Scratch, body: &str) -> (Context, tests::Published) {
     let (context, mut receipt) = tests::installation(scratch);
     receipt["version"] = json!(crate::version::VERSION);
     scratch.plant("neosian-receipt.json", &receipt.to_string());
     scratch.plant("install dir/neosian", "#!/bin/sh\nexit 0\n");
     fs::set_permissions(&context.executable, fs::Permissions::from_mode(0o700)).unwrap();
     let newer = newer();
-    scratch.plant(
-        "install dir/next",
-        &format!(
-            "#!/bin/sh\n[ \"$1\" = version ] && echo 'neosian v{newer}' && exit\n\
-             echo \"$*\" >> \"$(dirname \"$0\")/handover\"\n{body}\n"
-        ),
+    let next = format!(
+        "#!/bin/sh\n[ \"$1\" = version ] && echo 'neosian v{newer}' && exit\n\
+         echo \"$*\" >> \"$(dirname \"$0\")/handover\"\n{body}\n"
     );
-    scratch.plant(
-        "install dir/neosian-update",
-        "#!/bin/sh\ncp \"$(dirname \"$0\")/next\" \"$(dirname \"$0\")/neosian\"\n",
-    );
-    context
+    (context, tests::Published::new(&newer, &next))
 }
 
-fn run(context: &Context, json: bool) -> (u8, String, String) {
+fn run(
+    scratch: &Scratch,
+    (context, published): &(Context, tests::Published),
+    json: bool,
+) -> (u8, String, String) {
     let mut argv = vec!["update"];
     if json {
         argv.push("--json");
     }
     let args = Command::try_parse_from(argv).unwrap().args;
+    // Each run begins with the release before.
+    let (_, mut receipt) = tests::installation(scratch);
+    receipt["version"] = json!(crate::version::VERSION);
+    scratch.plant("neosian-receipt.json", &receipt.to_string());
     let latest = version::Version::parse(&newer()).unwrap();
     let (mut out, mut err) = (vec![], vec![]);
-    let code = complete(&args, context, Some(&latest), "off", &mut out, &mut err).unwrap();
+    let code = published.give(scratch, |source| {
+        let latest = Some(&latest);
+        complete(&args, context, latest, "off", source, &mut out, &mut err).unwrap()
+    });
     let text = |b: Vec<u8>| String::from_utf8(b).unwrap();
     (code, text(out), text(err))
 }
@@ -73,12 +77,12 @@ fn a_verified_install_hands_over_exactly_setup_refresh() {
         "[ \"$3\" = --json ] && echo '{\"success\": true, \"clients\": []}' && exit\n\
          echo 'Restart OpenCode to load the release.'; echo 'a note' >&2",
     );
-    let (code, out, err) = run(&context, true);
+    let (code, out, err) = run(&scratch, &context, true);
     assert_eq!(code, 0, "{err}");
     let report: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(report["action"], "apply");
     assert_eq!(report["refresh"], json!({"success": true, "clients": []}));
-    let (code, out, err) = run(&context, false);
+    let (code, out, err) = run(&scratch, &context, false);
     assert_eq!(code, 0, "{err}");
     let restart = format!(
         "\nRestart OpenCode to load the release.\nneosian {} is installed; restart running clients so they use it.\n",
@@ -88,7 +92,7 @@ fn a_verified_install_hands_over_exactly_setup_refresh() {
     let started = format!(
         "Refreshing existing registrations: {}\n",
         crate::clients::context::shell_join(&[
-            context.executable.clone(),
+            context.0.executable.clone(),
             "setup".into(),
             "--refresh".into()
         ])
@@ -107,13 +111,13 @@ fn a_failed_client_keeps_the_install_and_exits_1() {
         &scratch,
         "echo '{\"success\": false, \"clients\": [{\"result\": \"failed\"}]}'; exit 1",
     );
-    let (code, out, _) = run(&context, true);
+    let (code, out, _) = run(&scratch, &context, true);
     assert_eq!(code, 1);
     let report: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(report["refresh"]["success"], false);
     assert_eq!(report["refresh"]["clients"][0]["result"], "failed");
-    assert!(installed(&context));
-    let (code, out, _) = run(&context, false);
+    assert!(installed(&context.0));
+    let (code, out, _) = run(&scratch, &context, false);
     assert_eq!(code, 1, "{out}");
     assert!(out.contains("\"result\": \"failed\""), "{out}");
 }
@@ -137,7 +141,7 @@ fn a_rejected_or_garbled_handover_is_reported_and_never_rolled_back() {
     ] {
         let scratch = Scratch::new("handover-rejected");
         let context = installation(&scratch, body);
-        let (code, out, err) = run(&context, true);
+        let (code, out, err) = run(&scratch, &context, true);
         assert_eq!(code, 1, "{body}");
         let report: Value = serde_json::from_str(&out).unwrap();
         let refresh = &report["refresh"];
@@ -149,8 +153,8 @@ fn a_rejected_or_garbled_handover_is_reported_and_never_rolled_back() {
         );
         assert_eq!(refresh["hint"], HINT_TEXT);
         assert!(err.contains(&format!("hint: {HINT_TEXT}")), "{err}");
-        assert!(installed(&context));
-        let (code, _, err) = run(&context, false);
+        assert!(installed(&context.0));
+        let (code, _, err) = run(&scratch, &context, false);
         assert_eq!(code, u8::from(text_fails), "{body}");
         assert_eq!(
             err.contains("did not complete the registration refresh"),
@@ -162,17 +166,18 @@ fn a_rejected_or_garbled_handover_is_reported_and_never_rolled_back() {
 #[test]
 fn a_failed_install_never_hands_over() {
     let scratch = Scratch::new("handover-install-failed");
-    let context = installation(&scratch, "exit 0");
-    scratch.plant("install dir/neosian-update", "#!/bin/sh\nexit 7\n");
-    let (code, out, _) = run(&context, true);
-    assert_eq!(code, 7);
+    let (context, _) = installation(&scratch, "exit 0");
+    let context = (
+        context,
+        tests::Published::new(&newer(), "#!/bin/sh\nexit 7\n"),
+    );
+    let (code, out, _) = run(&scratch, &context, true);
+    assert_eq!(code, 1);
     let report: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(report["refresh"], Value::Null);
-    // An install that does not report the checked release is not handed over to either.
-    scratch.plant("install dir/neosian-update", "#!/bin/sh\nexit 0\n");
-    let (code, _, err) = run(&context, false);
+    let (code, _, err) = run(&scratch, &context, false);
     assert_eq!(code, 1);
-    assert!(err.contains("does not report the checked release"));
+    assert!(err.contains("does not start here; you still have"), "{err}");
     assert_eq!(handover(&scratch), "");
 }
 

@@ -213,10 +213,6 @@ where
     if cli.plain {
         crate::look::plain();
     }
-    let verb = match &cli.command {
-        Command::Status(_) => "status",
-        _ => "",
-    };
     if matches!(
         &cli.command,
         Command::Audit(_)
@@ -247,19 +243,15 @@ where
             );
         }
     }
-    if update::human_door(
-        verb,
-        stdout.is_terminal(),
-        args.iter().any(|s| s == "--json"),
-    ) {
-        match update::human_check(&mut err) {
-            Ok(Some(code)) => return ExitCode::from(code),
-            Ok(None) => {}
-            Err(error) => {
-                let _ = writeln!(err, "update: {error}");
-            }
-        }
-    }
+    let verb = args
+        .get(1)
+        .and_then(|verb| verb.to_str())
+        .unwrap_or_default();
+    update::along(verb);
+    // An agent and a program that reads the answer hear nothing of updates.
+    let person = stdout.is_terminal()
+        && !crate::clients::agent::asks()
+        && !args.iter().any(|arg| arg == "--json" || arg == "--alone");
     let code = match cli.command {
         Command::Login(args) => crate::login::run(&args, &mut out, &mut err),
         Command::Logout(args) => crate::login::logout(&args, &mut out, &mut err),
@@ -308,6 +300,9 @@ where
         Command::RecordLand(args) => crate::record::landing::verb::run(&args, &mut out, &mut err),
         Command::LoginSnapshot(args) => crate::login::import::run(&args, &mut out, &mut err),
     };
+    if person && code.is_ok() {
+        let _ = update::tell(&mut err);
+    }
     finish(code, &mut err)
 }
 

@@ -107,6 +107,9 @@ pub struct Discovery {
     /// Where a machine says what kind of computer it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub computer_endpoint: Option<String>,
+    /// Where a machine hears whether it keeps itself up to date.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updates_endpoint: Option<String>,
     pub scopes: Vec<String>,
 }
 
@@ -150,6 +153,7 @@ impl Discovery {
             &self.remote_endpoint,
             &self.remote_uri,
             &self.computer_endpoint,
+            &self.updates_endpoint,
         ]
         .into_iter()
         .flatten()

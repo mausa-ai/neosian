@@ -59,7 +59,7 @@ pub fn spawn(lander: &Lander) -> io::Result<()> {
 }
 
 #[cfg(unix)]
-fn detach(command: &mut Command) {
+pub(crate) fn detach(command: &mut Command) {
     use std::os::unix::process::CommandExt;
     unsafe extern "C" {
         fn setsid() -> i32;
@@ -78,7 +78,7 @@ fn detach(command: &mut Command) {
 }
 
 #[cfg(windows)]
-fn detach(command: &mut Command) {
+pub(crate) fn detach(command: &mut Command) {
     use std::os::windows::io::AsRawHandle;
     use std::os::windows::process::CommandExt;
     use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};

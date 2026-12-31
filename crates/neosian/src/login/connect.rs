@@ -7,7 +7,7 @@ use super::{
     import::{self, Offer},
     local::{self, Source, State},
     output::{Mark, Style, View, lost, say},
-    project, steps,
+    project, steps, updates,
 };
 use crate::{
     chat::machine::{self, NewKey},
@@ -99,12 +99,19 @@ impl Session<'_> {
         Ok(fetched)
     }
 
+    /// Whether this directory has a workspace of its own here already; that one stays.
+    fn bound(&self, dir: &Path) -> bool {
+        let registered = files::registry(self.home)
+            .is_ok_and(|registry| registry.projects.iter().any(|p| dir.starts_with(&p.root)));
+        let imported = |s: &State| s.imported.select(&s.managed, dir).is_some();
+        registered || self.prior.is_some_and(imported)
+    }
+
     fn checkout(
         &self,
         doc: &mut Machine,
         etag: &mut Option<String>,
         bearer: &str,
-        ui: &mut View<impl Write>,
     ) -> Result<Option<Project>> {
         if self.args.refresh && self.args.workspace.is_none() || doc.profiles.is_empty() {
             return Ok(None);
@@ -114,9 +121,8 @@ impl Session<'_> {
             doc,
             self.args.project.as_deref().unwrap_or(Path::new(".")),
             self.args.workspace.as_deref(),
-            !self.args.non_interactive && !self.args.json,
+            |dir| self.bound(dir),
             create.is_some(),
-            ui,
         )?;
         let Some(mut p) = choice else { return Ok(None) };
         if p.profile == "new" {
@@ -164,7 +170,7 @@ impl Session<'_> {
         };
         steps::connected(ui, args.refresh, &self.discovery.name, &doc.account.email)
             .map_err(lost)?;
-        let project = self.checkout(&mut doc, &mut etag, token, ui)?;
+        let project = self.checkout(&mut doc, &mut etag, token)?;
         let finishing = self.finishing.as_ref();
         let (imported, finished) =
             directories::settle(self.home, self.prior, &doc, finishing, project.as_ref())?;
@@ -409,6 +415,11 @@ pub(super) fn run(
             let remote = settled.and_then(|settled| settled.remote);
             if let Some(found) = prepare::after_login(&home, remote.as_ref()) {
                 report["remote"] = found;
+            }
+            let updates = session.discovery.updates_endpoint.as_deref();
+            let updates = updates.filter(|_| updates::asked(&session.discovery));
+            if let Some(endpoint) = updates {
+                report["updates"] = json!(updates::settle(&session.agent, &home, endpoint, &token));
             }
         }
         if enable {

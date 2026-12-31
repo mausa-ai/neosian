@@ -3,7 +3,8 @@
 //! (it resumes with the credential the session belongs to, never a new
 //! approval), and `login --discard-import`. A waiting import blocks every
 //! other login except a refresh, because a new approval would replace the
-//! credential its session is bound to. An import the host finished waits
+//! credential its session is bound to. One that was sent to the end does so
+//! only while the host still works on it (`finish.rs`, `settle`). An import the host finished waits
 //! only for its directories (L1d, `finish.rs`): every login finishes it.
 //!
 //! Nothing is sent before three checks pass: the host is the one the
@@ -35,6 +36,9 @@ pub(crate) enum Route {
     Login,
     Resume(Box<Journal>),
     Discard,
+    /// Everything of a waiting import was sent: how it ended is asked, and
+    /// the login goes on.
+    Settle(Box<Journal>),
     /// The host finished the import and this machine is connected: a
     /// refresh binds its directories.
     Finish,
@@ -67,11 +71,17 @@ pub(super) fn route_at(args: &Login, home: &Path) -> Result<Route> {
             })
         }
         Some(waiting) if args.import => Ok(Route::Resume(Box::new(waiting))),
-        Some(waiting) if !args.refresh => {
-            Err(fill("import_waiting", &[("host", &shown(&waiting.host))]))
+        Some(sent) if sent.stage == Stage::Committed && !args.refresh => {
+            Ok(Route::Settle(Box::new(sent)))
         }
+        Some(waiting) if !args.refresh => Err(still_waiting(&waiting)),
         _ => Ok(Route::Login),
     }
+}
+
+/// Why a login does not go on while an import waits.
+pub(crate) fn still_waiting(waiting: &Journal) -> String {
+    fill("import_waiting", &[("host", &shown(&waiting.host))])
 }
 
 /// The source scope that is the person's own memory: the current login's

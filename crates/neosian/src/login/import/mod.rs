@@ -9,7 +9,8 @@
 //! recovery state (`drive.rs`, `journal.rs`), what the person is told
 //! (`report.rs`) and the ways in (`entry.rs`). L1d: after the host's
 //! success, the refresh that binds the imported projects to their
-//! directories (`finish.rs`, over `login/directories.rs`).
+//! directories (`finish.rs`, over `login/directories.rs`). `past.rs` keeps
+//! what was sent, so that no login sends it twice.
 
 mod cleanup;
 mod consent;
@@ -22,6 +23,7 @@ mod hardening_tests;
 mod journal;
 mod link;
 mod manifest;
+mod past;
 mod report;
 mod result;
 mod session;
@@ -36,9 +38,10 @@ mod verb;
 
 pub(crate) use cleanup::{discard, orphan};
 pub(crate) use consent::{Offer, offer};
-pub(crate) use entry::{Route, route};
+pub(crate) use entry::{Route, route, still_waiting};
 pub(crate) use finish::{
-    after_connect, after_login, finished, finishing, logout_note, resume, waiting,
+    after_connect, after_login, finished, finishing, logout_note, resume, settle, waiting,
 };
+pub(crate) use past::forget;
 pub(crate) use session::Target;
 pub use verb::{LoginSnapshot, run};

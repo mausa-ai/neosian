@@ -1,8 +1,8 @@
-//! Windows writes over no file that a program runs from, and `neosian update` runs
-//! from the file it replaces, as does every open `neosian mcp`. It does allow a
-//! rename: the running program moves aside, and a copy stands in its place until the
-//! updater writes the new release there. On Unix the new file takes the name and the
-//! programs that run keep the old one.
+//! Puts the next program in the place of the one that runs. Windows writes over no
+//! file that a program runs from, and `neosian update` runs from the file it
+//! replaces, as does every open `neosian mcp`. It does allow a rename: there the
+//! running program moves aside first. On Unix the new file takes the name in one step
+//! and the programs that run keep the old one.
 
 use std::{
     ffi::OsStr,
@@ -12,21 +12,44 @@ use std::{
 
 const MARK: &str = ".previous-";
 
-/// Moves the running `program` aside. A copy stays, so an agent that starts neosian
-/// meanwhile finds one, and a failed update leaves the installed release as it was.
-pub fn make_way(program: &Path) -> io::Result<()> {
+/// The next program is whole beside the old one before anything moves, so an agent
+/// that starts neosian meanwhile gets one or the other. On Windows there is none
+/// between two renames.
+pub fn swap(next: &Path, program: &Path) -> io::Result<()> {
+    let (stem, end) = parts(program);
+    let beside = program.with_file_name(format!("{stem}.next{end}"));
+    let result = copy(next, &beside).and_then(|()| {
+        if cfg!(windows) {
+            exchange(&beside, program)
+        } else {
+            fs::rename(&beside, program)
+        }
+    });
+    if result.is_err() {
+        let _ = fs::remove_file(&beside);
+    }
+    result.map_err(|error| {
+        let words = format!("{} cannot be replaced: {error}", program.display());
+        io::Error::new(error.kind(), words)
+    })
+}
+
+fn copy(next: &Path, beside: &Path) -> io::Result<()> {
+    fs::copy(next, beside)?;
+    fs::File::options().write(true).open(beside)?.sync_all()
+}
+
+/// Moves the running `program` aside and `beside` to its name.
+fn exchange(beside: &Path, program: &Path) -> io::Result<()> {
     clear(program);
     let old = (0..)
         .map(|number| aside(program, number))
         .find(|path| !path.exists())
         .expect("one of all numbers is free");
     fs::rename(program, &old)?;
-    if let Err(error) = fs::copy(&old, program) {
-        let _ = fs::remove_file(program);
-        fs::rename(&old, program)?;
-        return Err(error);
-    }
-    Ok(())
+    fs::rename(beside, program).inspect_err(|_| {
+        let _ = fs::rename(&old, program);
+    })
 }
 
 /// Removes what earlier updates moved aside. What still runs stays for the next one.
@@ -79,7 +102,7 @@ mod tests {
     }
 
     #[test]
-    fn a_copy_stands_in_and_the_next_update_clears_what_was_moved() {
+    fn the_old_one_moves_aside_and_the_next_update_clears_it() {
         let scratch = Scratch::new("update-aside");
         for name in [
             "neosian.exe",
@@ -91,20 +114,35 @@ mod tests {
         }
         let dir = scratch.path().join("bin");
         let program = dir.join("neosian.exe");
-        make_way(&program).unwrap();
         let expected = [
             "neosian-update.exe",
             "neosian.exe",
             "neosian.previous-0.exe",
             "neosian.previous-mine.exe",
         ];
-        assert_eq!(names(&dir), expected);
-        assert_eq!(fs::read_to_string(&program).unwrap(), "neosian.exe");
-        fs::write(&program, "newer").unwrap();
-        make_way(&program).unwrap();
-        assert_eq!(names(&dir), expected);
-        assert_eq!(fs::read_to_string(aside(&program, 0)).unwrap(), "newer");
-        assert!(make_way(&dir.join("missing.exe")).is_err());
+        for (before, now) in [("neosian.exe", "newer"), ("newer", "newest")] {
+            scratch.plant("bin/neosian.next.exe", now);
+            exchange(&dir.join("neosian.next.exe"), &program).unwrap();
+            assert_eq!(names(&dir), expected);
+            assert_eq!(fs::read_to_string(&program).unwrap(), now);
+            assert_eq!(fs::read_to_string(aside(&program, 0)).unwrap(), before);
+        }
+        // What cannot come leaves the old one where it is.
+        assert!(exchange(&dir.join("missing.exe"), &program).is_err());
+        assert_eq!(fs::read_to_string(&program).unwrap(), "newest");
+    }
+
+    #[test]
+    fn a_swap_that_fails_leaves_nothing_behind() {
+        let scratch = Scratch::new("update-swap");
+        scratch.plant("bin/neosian", "old");
+        scratch.plant("new/neosian", "new");
+        let (bin, next) = (scratch.path().join("bin"), scratch.path().join("new"));
+        swap(&next.join("neosian"), &bin.join("neosian")).unwrap();
+        assert_eq!(fs::read_to_string(bin.join("neosian")).unwrap(), "new");
+        let error = swap(&next.join("missing"), &bin.join("neosian")).unwrap_err();
+        assert!(error.to_string().contains("cannot be replaced"), "{error}");
+        assert!(!names(&bin).iter().any(|name| name.contains("next")));
     }
 
     /// What the next test starts: a system program does not work as a copy.
@@ -126,7 +164,8 @@ mod tests {
         let scratch = Scratch::new("update-running");
         scratch.plant("bin/keep", "");
         let program = scratch.path().join("bin/neosian.exe");
-        fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+        let next = std::env::current_exe().unwrap();
+        fs::copy(&next, &program).unwrap();
         let waits = concat!(module_path!(), "::a_program_that_waits");
         let (_, waits) = waits.split_once("::").unwrap();
         let mut running: Vec<_> = (0..2)
@@ -140,8 +179,7 @@ mod tests {
                 let mut said = BufReader::new(child.stdout.as_mut().unwrap()).lines();
                 assert!(said.any(|line| line.unwrap() == "ready"));
                 assert!(fs::write(&program, "newer").is_err(), "it is in use");
-                make_way(&program).unwrap();
-                fs::write(&program, fs::read(aside(&program, 0)).unwrap()).unwrap();
+                swap(&next, &program).unwrap();
                 child
             })
             .collect();

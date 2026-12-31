@@ -1,11 +1,16 @@
-//! cargo-dist's receipt must own this executable before its sibling updater may run.
+//! cargo-dist's receipt must own this executable before a release may replace it.
 
+use super::version::Version;
 use crate::{
     clients::context::{Context, absolute},
     shape,
+    store::fileio,
 };
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 
 fn locations(context: &Context) -> Vec<PathBuf> {
     if context.env.contains_key("AXOUPDATER_CONFIG_WORKING_DIR") {
@@ -31,7 +36,47 @@ fn locations(context: &Context) -> Vec<PathBuf> {
     paths
 }
 
-pub fn updater(context: &Context, version: &str) -> Result<PathBuf, &'static str> {
+/// An installation that neosian may replace, by what its receipt says.
+#[derive(Debug)]
+pub struct Owned {
+    receipt: PathBuf,
+    text: Value,
+}
+
+/// A receipt that holds once the program it describes is in its place.
+pub struct Announced {
+    beside: PathBuf,
+    receipt: PathBuf,
+}
+
+/// Whoever dies between the new program and its receipt leaves this one, and `owned`
+/// reads it as well.
+fn beside(receipt: &Path) -> PathBuf {
+    receipt.with_extension("next.json")
+}
+
+impl Owned {
+    /// Writes the receipt of the next release beside the one that holds now.
+    pub fn announce(&self, version: &Version) -> io::Result<Announced> {
+        let mut text = self.text.clone();
+        text["version"] = version.to_string().into();
+        let beside = beside(&self.receipt);
+        fileio::atomic_write(&beside, &text.to_string(), true)?;
+        Ok(Announced {
+            beside,
+            receipt: self.receipt.clone(),
+        })
+    }
+}
+
+impl Announced {
+    pub fn settle(self) {
+        // Where it cannot take the place, it counts beside it too.
+        let _ = fs::rename(&self.beside, &self.receipt);
+    }
+}
+
+pub fn owned(context: &Context, version: &str) -> Result<Owned, &'static str> {
     if shape::kind(&context.env) == "container" {
         return Err("this install is a container");
     }
@@ -40,10 +85,21 @@ pub fn updater(context: &Context, version: &str) -> Result<PathBuf, &'static str
         .map(|p| p.join("neosian-receipt.json"))
         .find(|p| p.exists())
         .ok_or("no cargo-dist install receipt; reinstall with the original installer")?;
-    let receipt: Value = std::fs::read_to_string(path)
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .ok_or("unreadable cargo-dist install receipt")?;
+    let holds = |file: &Path| {
+        let text: Value = fs::read_to_string(file)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .ok_or("unreadable cargo-dist install receipt")?;
+        describes(&text, context, version).map(|()| text)
+    };
+    let text = holds(&path).or_else(|why| holds(&beside(&path)).map_err(|_| why))?;
+    Ok(Owned {
+        receipt: path,
+        text,
+    })
+}
+
+fn describes(receipt: &Value, context: &Context, version: &str) -> Result<(), &'static str> {
     let source = &receipt["source"];
     if source["release_type"] != "github"
         || source["owner"] != "mausa-ai"
@@ -82,13 +138,5 @@ pub fn updater(context: &Context, version: &str) -> Result<PathBuf, &'static str
     {
         return Err("the cargo-dist receipt belongs to another installation");
     }
-    let updater = parent.join(if cfg!(windows) {
-        "neosian-update.exe"
-    } else {
-        "neosian-update"
-    });
-    if !shape::executable(&updater) {
-        return Err("the sibling neosian-update executable is missing");
-    }
-    Ok(updater)
+    Ok(())
 }

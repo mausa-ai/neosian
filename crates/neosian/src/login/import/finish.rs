@@ -17,13 +17,14 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::consent::Offer;
-use super::entry::{offered, resumed};
+use super::entry::{offered, resumed, resumed_at};
 use super::journal::{self, Journal, Stage};
+use super::past;
 use super::snapshot;
 use crate::login::directories::Finish;
 use crate::login::host::Result;
 use crate::login::output::{Mark, Style, View, fill, host as shown, lost, say};
-use crate::login::{Login, connect};
+use crate::login::{Login, connect, local};
 use crate::profile::files;
 
 /// What the journal means for a login, read under the login lock: the
@@ -57,8 +58,11 @@ pub(crate) fn finishing(args: &Login, home: &Path, url: &str) -> Result<Option<F
 }
 
 /// Removes the journal, and the area it lives in, once the directories
-/// are bound.
+/// are bound; what was sent is remembered first.
 pub(crate) fn finished(home: &Path) -> Result<()> {
+    if let Some(journal) = journal::read(home)?.filter(|j| j.stage == Stage::Succeeded) {
+        past::keep(home, &journal, true)?;
+    }
     snapshot::dispose(home).map(|_| ()).map_err(|f| f.message())
 }
 
@@ -159,6 +163,41 @@ pub(crate) fn resume(
             .map_err(lost)?;
     }
     Ok(code)
+}
+
+/// Before a login on a machine whose import was sent to the end: its result
+/// is asked for, its directories are bound, and what it left here goes. Where
+/// the machine's credential is another by now nobody can ask, and nothing is
+/// missing without the copy: all of it was sent, and the store still has it.
+/// An import the host still works on is kept, and the login after this one
+/// refuses as for any other that waits.
+pub(crate) fn settle(args: &Login, sent: Journal, ui: &mut View<impl Write>) -> Result<()> {
+    settle_at(args, sent, &files::home()?, ui)
+}
+
+pub(super) fn settle_at(
+    args: &Login,
+    sent: Journal,
+    home: &Path,
+    ui: &mut View<impl Write>,
+) -> Result<()> {
+    let (at, kept) = (shown(&sent.begun_at), sent.clone());
+    let other = [say("import_other_credential"), say("import_other_account")];
+    match resumed_at(args, sent, home, ui) {
+        Ok((mut answer, ..)) if answer["status"] == "succeeded" => {
+            after_success(args, &mut answer, None, ui).map(|_| ())
+        }
+        Ok(_) => Ok(()),
+        Err(why) if other.contains(&why) => {
+            let _op = local::lock(home)?;
+            past::keep(home, &kept, false)?;
+            snapshot::dispose(home).map_err(|f| f.message())?;
+            ui.step(&say("step_import"))
+                .and_then(|()| ui.mark(Mark::Ok, &fill("import_settled", &[("at", &at)])))
+                .map_err(lost)
+        }
+        Err(why) => Err(why),
+    }
 }
 
 /// The refresh after the host's success, with no login lock held and its

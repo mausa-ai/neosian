@@ -33,7 +33,7 @@ from tests.contract.test_login_import import (
     source,
     unix,
 )
-from tests.contract.test_login_output import ANSI
+from tests.contract.test_login_output import ANSI, terminal
 from tests.contract.test_machine_login import TRUST
 
 
@@ -199,3 +199,62 @@ def test_received_may_be_absent_from_a_fresh_session_only(binary: Binary) -> Non
         again = login(other, host, "--import", "--json")
         assert last(again)["import"]["status"] == "succeeded", again.stderr
     assert source(binary) == before
+
+
+def test_an_import_that_was_sent_stops_no_login(binary: Binary) -> None:
+    before = seed(binary)
+    with hosting(result="waiting") as host:
+        first = login(binary, host, "--workspace", "none", "--import")
+        assert first.returncode == 0, first.stderr
+        # The host still works on it, and a new approval would end its session.
+        busy = login(binary, host, "--workspace", "none")
+        assert busy.returncode == 1 and "is waiting to finish" in busy.stderr
+        assert journal(binary)["stage"] == "committed"
+        host.result, mark = "succeeded", len(host.log)
+        again = login(binary, host, "--workspace", "none", "--json")
+        assert again.returncode == 0, again.stderr
+        assert last(again)["event"] == "connected"
+        assert "Imported" in again.stderr
+        # Its result was asked for, and nothing was sent again.
+        assert routes(host, mark) == ["GET /ID"]
+    assert not (binary.home / AREA).exists()
+    assert source(binary) == before
+
+
+@unix
+def test_what_was_imported_is_not_offered_again(binary: Binary) -> None:
+    seed(binary)
+    argv = ["login", "--host", "", "--workspace", "none"]
+    env = {**TRUST, "TERM": "xterm", "NO_COLOR": ""}
+
+    def offers(host: ImportHost) -> list[Any]:
+        return [totals for totals in host.intents if totals]
+
+    with hosting() as host:
+        argv[2] = host.url + "/host"
+        code, raw = terminal(binary, argv, env, [])
+        assert code == 0 and "Imported 2 memory scopes" in raw, raw
+        assert len(offers(host)) == 1
+        before = routes(host)
+
+        # The store is still here. A login goes on without a word about it.
+        code, raw = terminal(binary, argv, env, [])
+        assert code == 0 and "Your memory" not in raw, raw
+        assert len(offers(host)) == 1 and routes(host) == before
+
+        # Whoever asks for an import is told that nothing is new.
+        code, raw = terminal(binary, [*argv, "--import"], env, [])
+        assert code == 0, raw
+        assert "Nothing is new since the import of" in " ".join(raw.split())
+        assert len(offers(host)) == 1 and routes(host) == before
+
+        # What is new since goes, and nothing else.
+        made = binary.run(
+            *("memory", "create", "/memories/a", "--content", "c"),
+            *("--scope", "user:contract/proj:later"),
+        )
+        assert made.returncode == 0, made.stderr
+        code, raw = terminal(binary, [*argv, "--import"], env, [])
+        assert code == 0, raw
+        new = offers(host)[-1]
+        assert (new["scopes"], new["conversations"]) == (1, 0)

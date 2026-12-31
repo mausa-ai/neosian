@@ -8,15 +8,15 @@ own updater then installs this build, which this script serves as GitHub would. 
 --published the updater asks GitHub itself, for the version of the release checkout
 (NEOSIAN_VERIFY_ROOT, or this tree).
 
-Stand-ins: the agents' command lines, the note that says which release is newest, and
-the later build, which is this one under a higher version number.
+Stand-ins: the agents' command lines, the note that says which release is newest, the
+later build, which is this one under a higher version number, and the key that it is
+signed with.
 """
 
 import argparse
 import contextlib
 import functools
 import hashlib
-import http.server
 import io
 import json
 import os
@@ -32,7 +32,7 @@ import traceback
 import urllib.error
 import urllib.request
 import zipfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -42,6 +42,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tests.contract.refresh_support import HOMES, Machine, machine  # noqa: E402
+from tests.contract.release_support import SIGNED, Key, github  # noqa: E402
 from tests.contract.support import Binary  # noqa: E402
 
 WINDOWS = sys.platform == "win32"
@@ -55,6 +56,8 @@ GITHUB = "https://github.com"
 RELEASES = "mausa-ai/neosian/releases"
 # Before this release `neosian update` could not replace itself on Windows.
 WINDOWS_UPDATES = (3, 7, 2)
+# The last version that installs what GitHub gives out, without a signature.
+UNSIGNED = (3, 14, 0)
 KEPT = "kept across the update"
 # A shell stand-in serves the two agents that are asked to register neosian.
 AGENTS = [c for c in HOMES if not WINDOWS or c not in ("claude-code", "codex")]
@@ -113,16 +116,15 @@ def archive() -> Path:
     return found[0]
 
 
-def this_build() -> Release:
+def this_build(key: Key) -> Release:
     path = archive()
-    target = path.name.removesuffix(".zip").removesuffix(".tar.xz")
-    names = (path.name, INSTALLER, f"{target}-update")
-    files = {name: path.with_name(name).read_bytes() for name in names}
+    files = {n: path.with_name(n).read_bytes() for n in (path.name, INSTALLER)}
+    files[SIGNED] = key.release(VERSION, files)
     return Release(VERSION, files)
 
 
-def later_build(work: Path) -> Release:
-    """This build under the next version number of the same length."""
+def later_build(work: Path, key: Key) -> Release:
+    """This build under the next version number of the same length, signed."""
     major, minor, patch = number(VERSION)
     version = next(
         v
@@ -143,7 +145,7 @@ def later_build(work: Path) -> Release:
             )
         return path.read_bytes()
 
-    build = this_build()
+    build = this_build(key)
     name = archive().name
     packed = io.BytesIO()
     if WINDOWS:
@@ -171,51 +173,8 @@ def later_build(work: Path) -> Release:
     script = files[INSTALLER].replace(old, new)
     before, after = (hashlib.sha256(f[name]).hexdigest() for f in (build.files, files))
     files[INSTALLER] = script.replace(before.encode(), after.encode())
+    files[SIGNED] = key.release(version, files)
     return Release(version, files)
-
-
-@contextlib.contextmanager
-def github(release: Release) -> Iterator[str]:
-    """The addresses an updater and an installer ask, on this machine."""
-
-    class Handler(http.server.BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            tag = f"/api/v3/repos/{RELEASES}/tags/v{release.version}"
-            download = f"/{RELEASES}/download/v{release.version}/"
-            body = None
-            if self.path == tag:
-                assets = [
-                    {"name": n, "url": u, "browser_download_url": u}
-                    for n in release.files
-                    for u in [f"{url}{download}{n}"]
-                ]
-                name = f"v{release.version}"
-                body = json.dumps(
-                    {
-                        "tag_name": name,
-                        "name": name,
-                        "url": url + tag,
-                        "prerelease": False,
-                        "assets": assets,
-                    }
-                ).encode()
-            elif self.path.startswith(download):
-                body = release.files.get(self.path.removeprefix(download))
-            self.send_response(200 if body else 404)
-            self.send_header("Content-Length", str(len(body or b"")))
-            self.end_headers()
-            self.wfile.write(body or b"")
-
-        def log_message(self, *_: Any) -> None:
-            pass
-
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    url = f"http://127.0.0.1:{server.server_port}"
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        yield url
-    finally:
-        server.shutdown()
 
 
 @dataclass
@@ -260,6 +219,8 @@ class Session:
 class Installation:
     host: Machine
     extra: dict[str, str] = field(default_factory=dict)
+    # Whether it installs only what is signed.
+    signed: bool = False
 
     @property
     def program(self) -> Path:
@@ -406,7 +367,12 @@ def at_a_terminal(place: Installation) -> str:
     return notes
 
 
-def update(place: Installation, version: str) -> str:
+def update(place: Installation, version: str) -> None:
+    said = f"neosian {version} is installed; restart running clients"
+    if place.signed:
+        notes = place.run(str(place.program), "update")
+        assert said in notes, notes
+        return
     home = place.host.binary.home
     config = home / "config.toml"
     text = config.read_text(encoding="utf-8") if config.exists() else ""
@@ -418,8 +384,7 @@ def update(place: Installation, version: str) -> str:
         notes = at_a_terminal(place)
     finally:
         config.write_text(text, encoding="utf-8")
-    assert f"neosian {version} is installed; restart running clients" in notes, notes
-    return notes
+    assert said in notes, notes
 
 
 def by_hand(place: Installation, version: str) -> None:
@@ -464,10 +429,15 @@ def works(place: Installation, version: str) -> None:
     assert "/user/before" in context, context
 
 
-def from_release(version: str, work: Path, release: Release, url: str | None) -> str:
+def from_release(
+    version: str, work: Path, release: Release, url: str | None, key: Key
+) -> str:
     place = install(version, work)
+    place.signed = number(version) > UNSIGNED
     if url:
         place.extra["NEOSIAN_INSTALLER_GHE_BASE_URL"] = url
+        if place.signed:
+            key.trusted_by(place.program)
     session = place.session()
     session.memory("create", path="/user/before", content=KEPT)
     own = number(version)[0] == number(release.version)[0] and (
@@ -534,27 +504,26 @@ def setup_waits(place: Installation, meanwhile: Callable[[], None]) -> None:
     assert process.wait(30) == 0 and answered, said
 
 
-def to_later(start: str, work: Path, build: Release, later: Release) -> str:
-    """This build is the one that runs, updates itself and is replaced."""
+def to_later(start: str, work: Path, build: Release, later: Release, key: Key) -> str:
+    """This build is the one that runs, updates itself and is replaced. It takes only
+    what is signed, so it is given the key of this check in the place of its own."""
     place = install(start, work)
-    with github(build) as url:
+    with github(build.version, build.files) as url:
         place.extra["NEOSIAN_INSTALLER_GHE_BASE_URL"] = url
         by_hand(place, build.version)
+    place.signed = True
+    key.trusted_by(place.program)
     assert place.version() == build.version
     session = place.session()
     session.memory("create", path="/user/before", content=KEPT)
-    with github(later) as url:
+    with github(later.version, later.files) as url:
         place.extra["NEOSIAN_INSTALLER_GHE_BASE_URL"] = url
-        setup_waits(place, lambda: void(update(place, later.version)))
+        setup_waits(place, lambda: update(place, later.version))
     session.memory("create", path="/user/meanwhile", content=KEPT)
     works(place, later.version)
     session.close()
     also = "" if WINDOWS else " and a setup waiting"
     return f"updated with a session open{also}"
-
-
-def void(_: object) -> None:
-    pass
 
 
 def main() -> None:
@@ -566,20 +535,25 @@ def main() -> None:
         prefix="neosian-update-", ignore_cleanup_errors=True
     ) as directory:
         work = Path(directory).resolve()
-        build = Release(VERSION, {}) if args.published else this_build()
-        served = contextlib.nullcontext(None) if args.published else github(build)
+        key = Key.make(work)
+        build = Release(VERSION, {}) if args.published else this_build(key)
+        served = (
+            contextlib.nullcontext(None)
+            if args.published
+            else github(build.version, build.files)
+        )
         with served as url, ThreadPoolExecutor() as pool:
             before = starts()
             jobs = {
                 f"{version} to {VERSION}": pool.submit(
-                    from_release, version, work / f"from {version}", build, url
+                    from_release, version, work / f"from {version}", build, url, key
                 )
                 for version in before
             }
             if not args.published:
-                later = later_build(work)
+                later = later_build(work, key)
                 jobs[f"{VERSION} to a later one"] = pool.submit(
-                    to_later, before[0], work / "to later", build, later
+                    to_later, before[0], work / "to later", build, later, key
                 )
             for name, job in jobs.items():
                 try:

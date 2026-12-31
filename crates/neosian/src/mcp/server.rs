@@ -322,7 +322,12 @@ impl Handler for Server {
             })),
             "ping" => Answer::Result(json!({})),
             "tools/list" => Answer::Result(self.listed()),
-            "tools/call" => self.call(params),
+            "tools/call" => {
+                if let Ok(home) = crate::home::home() {
+                    crate::update::busy(&home);
+                }
+                self.call(params)
+            }
             "prompts/list" => self.prompts(),
             "prompts/get" => self.prompt(params),
             other => Answer::method_not_found(other),

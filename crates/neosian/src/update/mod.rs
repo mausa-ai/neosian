@@ -1,28 +1,34 @@
-//! Binary updates use published GitHub Releases and cargo-dist's sibling updater (§39.5).
+//! Binary updates use published GitHub Releases that carry our own signature (§39.5).
 
+mod alone;
+mod apply;
 mod aside;
 mod check;
 #[cfg(test)]
 mod command_tests;
+mod fetch;
 mod handover;
 #[cfg(test)]
 mod handover_tests;
 mod plan;
 mod receipt;
+mod signed;
 #[cfg(test)]
 mod tests;
 mod version;
 
 use crate::{clients::context::Context, config, home, shape, store::time::Stamp};
-use check::{RELEASE_URL, cached, latest, stamp};
+pub use alone::{along, busy, tell};
+use apply::{install, releases};
+use check::{latest, newest, stamp};
 use clap::Args;
+use fetch::Source;
 use handover::Stream;
 use plan::plan;
 use serde_json::{Value, json};
 use std::{
     io::{self, Write},
     path::Path,
-    process::{Command, Stdio},
 };
 
 const MODES: [&str; 3] = ["off", "notify", "auto"];
@@ -37,69 +43,34 @@ pub struct Update {
     write: bool,
     #[arg(long)]
     json: bool,
-    /// Set the human-door update policy and stop.
+    /// Install the next major version too; read what it changes first.
+    #[arg(long, conflicts_with = "check")]
+    major: bool,
+    /// auto: neosian keeps itself up to date. notify: it says once when there is
+    /// a new release. off: it looks for none by itself.
     #[arg(long, value_parser = MODES)]
     mode: Option<String>,
+    /// The process that updates by itself; every command may start it.
+    #[arg(long, hide = true)]
+    alone: bool,
 }
 
 pub fn mode(root: &Path) -> String {
+    chosen(root).unwrap_or("off".into())
+}
+
+/// None until somebody chose.
+pub fn chosen(root: &Path) -> Option<String> {
     config::read(&root.join("config.toml"))
         .ok()
         .and_then(|doc| doc.get("update")?.get("mode")?.as_str().map(str::to_string))
         .filter(|m| MODES.contains(&m.as_str()))
-        .unwrap_or("off".into())
-}
-
-fn apply(argv: &[String], err: &mut impl Write) -> io::Result<u8> {
-    // Pin the checked tag: a newly published release cannot cross a fence.
-    let result = Command::new(&argv[0])
-        .args(&argv[1..])
-        .stdin(Stdio::null())
-        .output()?;
-    err.write_all(&result.stdout)?;
-    err.write_all(&result.stderr)?;
-    Ok(result
-        .status
-        .code()
-        .and_then(|c| c.try_into().ok())
-        .unwrap_or(1))
-}
-
-fn install(decision: &plan::Decision, context: &Context, err: &mut impl Write) -> io::Result<u8> {
-    match apply_and_verify(decision, context, err) {
-        Err(error) if error.kind() != io::ErrorKind::BrokenPipe => {
-            writeln!(err, "error: {error}")?;
-            Ok(1)
-        }
-        result => result,
-    }
-}
-
-fn apply_and_verify(
-    decision: &plan::Decision,
-    context: &Context,
-    err: &mut impl Write,
-) -> io::Result<u8> {
-    if cfg!(windows) {
-        aside::make_way(Path::new(&context.executable))?;
-    }
-    let code = apply(&decision.argv, err)?;
-    if code != 0 {
-        return Ok(code);
-    }
-    let result = Command::new(&context.executable).arg("version").output()?;
-    let expected = format!("neosian v{}", decision.latest.as_deref().unwrap());
-    if !result.status.success() || String::from_utf8_lossy(&result.stdout).trim() != expected {
-        writeln!(
-            err,
-            "error: updater exited successfully but the executable does not report the checked release"
-        )?;
-        return Ok(1);
-    }
-    Ok(0)
 }
 
 pub fn run(args: &Update, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
+    if args.alone {
+        return alone::run(args);
+    }
     match execute(args, out, err) {
         Err(error) if error.kind() != io::ErrorKind::BrokenPipe => {
             if args.json {
@@ -112,22 +83,31 @@ pub fn run(args: &Update, out: &mut impl Write, err: &mut impl Write) -> io::Res
     }
 }
 
+/// Whether this installation is one that neosian can replace.
+pub fn possible() -> bool {
+    Context::new().is_ok_and(|context| receipt::owned(&context, crate::version::VERSION).is_ok())
+}
+
+/// Keeps what the person chose.
+pub fn choose(root: &Path, mode: &str) -> io::Result<()> {
+    let path = root.join("config.toml");
+    let mut doc = config::read(&path)?;
+    let section = doc
+        .entry("update")
+        .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+    if !section.is_table() {
+        *section = toml::Value::Table(toml::Table::new());
+    }
+    if let Some(section) = section.as_table_mut() {
+        section.insert("mode".into(), toml::Value::String(mode.into()));
+    }
+    config::write(&path, &doc)
+}
+
 fn execute(args: &Update, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
     let root = home::home()?;
     if let Some(mode) = &args.mode {
-        let path = root.join("config.toml");
-        let mut doc = config::read(&path)?;
-        let section = doc
-            .entry("update")
-            .or_insert_with(|| toml::Value::Table(toml::Table::new()));
-        if !section.is_table() {
-            *section = toml::Value::Table(toml::Table::new());
-        }
-        section
-            .as_table_mut()
-            .unwrap()
-            .insert("mode".into(), toml::Value::String(mode.clone()));
-        config::write(&path, &doc)?;
+        choose(&root, mode)?;
         if args.json {
             writeln!(out, "{}", json!({"mode": mode}))?;
         } else {
@@ -137,11 +117,12 @@ fn execute(args: &Update, out: &mut impl Write, err: &mut impl Write) -> io::Res
     }
     let context = Context::new()?;
     let mode = mode(&root);
-    let latest = latest(RELEASE_URL);
+    let latest = latest(&newest());
     if let Some(latest) = &latest {
         stamp(&root, latest, Stamp::now())?;
     }
-    complete(args, &context, latest.as_ref(), &mode, out, err)
+    let source = releases(&root);
+    complete(args, &context, latest.as_ref(), &mode, &source, out, err)
 }
 
 fn complete(
@@ -149,12 +130,19 @@ fn complete(
     context: &Context,
     latest: Option<&version::Version>,
     mode: &str,
+    source: &Source,
     out: &mut impl Write,
     err: &mut impl Write,
 ) -> io::Result<u8> {
     // An explicit update is already consent to install. The saved policy only
     // controls passive checks at the human status door, not this command.
-    let decision = plan(crate::version::VERSION, latest, context, !args.check);
+    let decision = plan(
+        crate::version::VERSION,
+        latest,
+        context,
+        !args.check,
+        args.major,
+    );
     if !args.json {
         writeln!(out, "{}", decision.line)?;
         out.flush()?;
@@ -162,7 +150,17 @@ fn complete(
     let mut code = u8::from(matches!(decision.action, "refuse" | "unreachable"));
     let mut refresh = Value::Null;
     if decision.action == "apply" {
-        code = install(&decision, context, err)?;
+        code = match install(&decision, context, source) {
+            Ok(true) => 0,
+            Ok(false) => {
+                writeln!(err, "error: {}", unfit(&decision))?;
+                1
+            }
+            Err(error) => {
+                writeln!(err, "error: {error}")?;
+                1
+            }
+        };
     }
     if !args.check && code == 0 && matches!(decision.action, "apply" | "current") {
         (code, refresh) = handover::refresh(
@@ -181,65 +179,23 @@ fn complete(
         writeln!(
             out,
             "{}",
-            json!({"current": crate::version::VERSION, "latest": decision.latest, "shape": shape::kind(&context.env), "mode": mode, "action": decision.action, "line": decision.line, "refresh": refresh})
+            json!({"current": crate::version::VERSION, "latest": decision.latest.as_ref().map(ToString::to_string), "shape": shape::kind(&context.env), "mode": mode, "action": decision.action, "line": decision.line, "refresh": refresh})
         )?;
     }
     Ok(code)
 }
 
+fn unfit(decision: &plan::Decision) -> String {
+    let (latest, current) = (decision.latest.as_ref(), &decision.current);
+    let latest = latest.map(ToString::to_string).unwrap_or_default();
+    format!("neosian {latest} does not start here; you still have {current}")
+}
+
 /// Running clients keep the previous release in memory until they restart.
 fn installed(decision: &plan::Decision) -> String {
+    let latest = decision.latest.as_ref();
     format!(
         "neosian {} is installed; restart running clients so they use it.",
-        decision.latest.as_deref().unwrap_or("-")
+        latest.map(ToString::to_string).unwrap_or_default()
     )
-}
-
-pub fn human_door(verb: &str, terminal: bool, json: bool) -> bool {
-    terminal && !json && verb == "status"
-}
-
-pub fn human_check(err: &mut impl Write) -> io::Result<Option<u8>> {
-    let root = home::home()?;
-    let mode = mode(&root);
-    if mode == "off" {
-        return Ok(None);
-    }
-    let now = Stamp::now();
-    let latest = cached(&root, now).or_else(|| {
-        let version = latest(RELEASE_URL)?;
-        let _ = stamp(&root, &version, now);
-        Some(version)
-    });
-    let Some(latest) = latest else {
-        return Ok(None);
-    };
-    let context = Context::new()?;
-    let decision = plan(
-        crate::version::VERSION,
-        Some(&latest),
-        &context,
-        mode == "auto",
-    );
-    if decision.action != "current" {
-        writeln!(err, "{}", decision.line)?;
-    }
-    if decision.action == "apply" {
-        let code = install(&decision, &context, err)?;
-        if code != 0 {
-            return Ok(Some(code));
-        }
-        // Stdout belongs to status; the refresh report goes to stderr before it.
-        handover::refresh(&context.executable, false, &mut |_, bytes| {
-            err.write_all(bytes)
-        })?;
-        writeln!(err, "{}", installed(&decision))?;
-        let status = Command::new(context.executable)
-            .args(std::env::args_os().skip(1))
-            .status()?;
-        return Ok(Some(
-            status.code().and_then(|c| c.try_into().ok()).unwrap_or(1),
-        ));
-    }
-    Ok(None)
 }

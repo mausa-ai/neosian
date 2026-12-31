@@ -1,16 +1,19 @@
-"""An install through the `auto` policy at interactive `status` hands over to the
-installed release's refresh before status runs (DESIGN §40.48), and a new major
-is refused, installed by hand and then refreshed (the 2.20.0 to 3.0.0 path)."""
+"""`neosian update` takes a release that carries neosian's signature and hands over
+to its refresh (DESIGN §40.48); a new major waits for its person. Where the person
+said so, neosian does the same by itself once the agents are quiet."""
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
-import shlex
 import shutil
 import subprocess
+import tarfile
 import threading
-from datetime import UTC, datetime
+import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +31,7 @@ from tests.contract.refresh_support import (
     outdated_adapter,
     renamed,
 )
+from tests.contract.release_support import SIGNED, Key, github
 from tests.contract.support import Binary, package_version
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX terminal")
@@ -71,19 +75,43 @@ def terminal(argv: list[str], env: dict[str, str], cwd: Path) -> tuple[int, str,
     return result.returncode, text, result.stderr.decode()
 
 
+ARCHIVES = [
+    f"neosian-{arch}-{system}.tar.xz"
+    for system in ("apple-darwin", "unknown-linux-gnu")
+    for arch in ("aarch64", "x86_64")
+]
+
+
+def packed(name: str, program: str) -> bytes:
+    made = io.BytesIO()
+    with tarfile.open(fileobj=made, mode="w:xz", preset=0) as archive:
+        member = tarfile.TarInfo(f"{name.removesuffix('.tar.xz')}/neosian")
+        member.size, member.mode = len(program.encode()), 0o755
+        archive.addfile(member, io.BytesIO(program.encode()))
+    return made.getvalue()
+
+
+def next_patch() -> str:
+    base, patch = package_version().rsplit(".", 1)
+    return f"{base}.{int(patch) + 1}"
+
+
+@contextlib.contextmanager
 def installation(
     host: Machine, newer: str, reject: bool = False
-) -> tuple[Path, dict[str, str]]:
-    """This build as the running release, and an updater that installs a newer
-    one: it reports `newer` to `version` and runs this build for everything else
-    (or, with `reject`, refuses the refresh as a release without it would)."""
+) -> Iterator[tuple[Path, dict[str, str], dict[str, bytes]]]:
+    """This build as the running release, and a GitHub with a signed newer one: it
+    reports `newer` to `version` and runs this build for everything else (or, with
+    `reject`, refuses the refresh as a release without it would)."""
     binary = host.binary
     prefix = host.root / "install dir"
     prefix.mkdir()
     running = prefix / "neosian"
     shutil.copy2(binary.executable, running)
+    key = Key.make(host.root)
+    key.trusted_by(running)
     log = host.root / "installed-release.log"
-    (prefix / "next").write_text(
+    program = (
         "#!/bin/sh\n"
         f"[ \"$1\" = version ] && echo 'neosian v{newer}' && exit\n"
         f"echo \"$*\" >> '{log}'\n"
@@ -94,19 +122,8 @@ def installation(
         )
         + f"exec '{binary.executable}' \"$@\"\n"
     )
-    stamp = binary.home / "binary-update-check"
-    updater = prefix / "neosian-update"
-    updater.write_text(
-        "#!/bin/sh\n"
-        f"[ \"$1 $2\" = '--tag v{newer}' ] || exit 8\n"
-        'rm -f "$(dirname "$0")/neosian"\n'
-        'cp "$(dirname "$0")/next" "$(dirname "$0")/neosian"\n'
-        'chmod 700 "$(dirname "$0")/neosian"\n'
-        # The installed release is current: the re-run status finds nothing new.
-        f"echo \"$(date -u +%Y-%m-%dT%H:%M:%SZ) {package_version()}\" > '{stamp}'\n"
-        "echo installed\n"
-    )
-    updater.chmod(0o700)
+    files = {name: packed(name, program) for name in ARCHIVES}
+    files[SIGNED] = key.release(newer, files)
     receipts = host.root / "receipt"
     receipts.mkdir()
     (receipts / "neosian-receipt.json").write_text(
@@ -125,47 +142,61 @@ def installation(
             }
         )
     )
-    binary.home.mkdir(exist_ok=True)
-    (binary.home / "config.toml").write_text('[update]\nmode = "auto"\n')
-    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-    stamp.write_text(f"{now} {newer}\n")
     # The stand-in scripts need the system tools; no client CLI is involved.
     path = f"{host.root / 'commands'}{os.pathsep}/usr/bin{os.pathsep}/bin"
-    return running, {"AXOUPDATER_CONFIG_PATH": str(receipts), "PATH": path}
+    with github(newer, files) as url:
+        extra = {
+            "AXOUPDATER_CONFIG_PATH": str(receipts),
+            "NEOSIAN_INSTALLER_GHE_BASE_URL": url,
+            "PATH": path,
+        }
+        yield running, extra, files
 
 
-def test_auto_policy_at_status_refreshes_before_status_runs(binary: Binary) -> None:
+def run_in(
+    host: Machine, env: dict[str, str], *command: str
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        command,
+        cwd=host.project,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def test_an_update_refreshes_what_is_registered(binary: Binary) -> None:
     host = machine(binary)
     result = host.run("setup", "--client=opencode", "--client=pi", "--write")
     assert result.returncode == 0, result.stdout + result.stderr
     plugin = host.home("opencode") / "plugins/neosian-record.js"
     outdated_adapter(plugin)
-    base, patch = package_version().rsplit(".", 1)
-    newer = f"{base}.{int(patch) + 1}"
-    running, extra = installation(host, newer)
-
-    code, status, notes = terminal(
-        [str(running), "status"], host.environment(**extra), host.project
-    )
-    assert code == 0, status + notes
+    newer = next_patch()
+    with installation(host, newer) as (running, extra, _):
+        env = host.environment(**extra)
+        code, said, notes = terminal([str(running), "update"], env, host.project)
+    assert code == 0, said + notes
     log = (host.root / "installed-release.log").read_text()
-    assert log == "setup --refresh\nstatus\n"
-    assert "installed\n" in notes
-    assert "OpenCode: updated" in notes and "Pi: current" in notes
-    assert notes.rstrip().endswith(
+    assert log == "setup --refresh\n"
+    assert notes.startswith("Refreshing"), notes
+    receipt = json.loads((host.root / "receipt/neosian-receipt.json").read_text())
+    assert receipt["version"] == newer
+    assert sorted(os.listdir(running.parent)) == ["neosian"]
+    assert "OpenCode: updated" in said and "Pi: current" in said
+    assert said.rstrip().endswith(
         "Restart OpenCode to load these changes.\n"
         f"neosian {newer} is installed; restart running clients so they use it."
     )
-    assert notes.index("Refreshing") < notes.index("OpenCode: updated")
-    assert "refreshes the user-level registrations" not in status
-    assert "Agents" in status and "OpenCode" in status
+    assert not (binary.home / "update").exists()
     assert "__NEOSIAN_RECORD_ARGV__" not in plugin.read_text()
     assert "an earlier neosian adapter" not in plugin.read_text()
     check = host.run("setup", "--check", "--client=opencode", "--client=pi")
     assert check.returncode == 0, check.stdout
 
 
-def test_auto_policy_refreshes_antigravity_and_vibe_in_their_native_files(
+def test_an_update_refreshes_antigravity_and_vibe_in_their_native_files(
     binary: Binary,
 ) -> None:
     """The installed release's refresh reaches the two memory-only clients (A1a):
@@ -183,16 +214,12 @@ def test_auto_policy_refreshes_antigravity_and_vibe_in_their_native_files(
     config.write_text(config.read_text().replace('transport = "stdio"\n', ""))
     stripped = config.read_text()
     registered = (agy / "mcp_config.json").read_bytes()
-    base, patch = package_version().rsplit(".", 1)
-    newer = f"{base}.{int(patch) + 1}"
-    running, extra = installation(host, newer)
-
-    code, status, notes = terminal(
-        [str(running), "status"], host.environment(**extra, **homes), host.project
-    )
-    assert code == 0, status + notes
-    assert "Antigravity CLI: current" in notes and "Mistral Vibe: updated" in notes
-    assert "Restart Mistral Vibe to load these changes." in notes
+    with installation(host, next_patch()) as (running, extra, _):
+        env = host.environment(**extra, **homes)
+        code, said, notes = terminal([str(running), "update"], env, host.project)
+    assert code == 0, said + notes
+    assert "Antigravity CLI: current" in said and "Mistral Vibe: updated" in said
+    assert "Restart Mistral Vibe to load these changes." in said
     assert (agy / "mcp_config.json").read_bytes() == registered
     assert config.read_text() == stripped.replace(
         '[[mcp_servers]]\nname = "neosian"\n',
@@ -201,36 +228,120 @@ def test_auto_policy_refreshes_antigravity_and_vibe_in_their_native_files(
 
 
 @pytest.mark.parametrize("outcome", ["failed", "incomplete"])
-def test_status_still_runs_after_a_refresh_that_did_not_finish(
+def test_a_refresh_that_did_not_finish_is_told_and_the_release_stays(
     binary: Binary, outcome: str
 ) -> None:
     host = machine(binary)
     result = host.run("setup", "--client=claude-code", "--client=pi", "--write")
     assert result.returncode == 0, result.stdout + result.stderr
     claude = host.home("claude-code")
-    (claude / "neosian-cache/plugin/hooks/display.js").write_text("// earlier\n")
-    base, patch = package_version().rsplit(".", 1)
-    newer = f"{base}.{int(patch) + 1}"
-    running, extra = installation(host, newer, reject=outcome == "incomplete")
-
-    code, status, notes = terminal(
-        [str(running), "status"],
-        host.environment(**extra, CLAUDE_FAIL="plugin install"),
-        host.project,
-    )
-    assert code == 0, status + notes
-    assert "Claude Code" in status and "status --verbose" in status
+    display = claude / "neosian-cache/plugin/hooks/display.js"
+    display.write_text("// earlier\n")
+    newer = next_patch()
+    rejects = outcome == "incomplete"
+    with installation(host, newer, reject=rejects) as (running, extra, _):
+        env = host.environment(**extra, CLAUDE_FAIL="plugin install")
+        code, said, notes = terminal([str(running), "update"], env, host.project)
+    assert code == 1, said + notes
     log = (host.root / "installed-release.log").read_text()
-    assert log == "setup --refresh\nstatus\n"
+    assert log == "setup --refresh\n"
     if outcome == "failed":
-        assert "Claude Code: failed; nothing was changed" in notes
-        assert "  hint    fix the cause, then run neosian setup --refresh" in notes
+        assert "Claude Code: failed; nothing was changed" in said
+        assert "  hint    fix the cause, then run neosian setup --refresh" in said
     else:
         assert "did not complete the registration refresh (exit 2)" in notes
         assert "hint: run neosian setup --refresh" in notes
-    assert (claude / "neosian-cache/plugin/hooks/display.js").read_text() == (
-        "// earlier\n"
-    )
+    assert display.read_text() == "// earlier\n"
+    assert run_in(host, env, str(running), "version").stdout == f"neosian v{newer}\n"
+
+
+def test_what_neosian_did_not_sign_is_not_installed(binary: Binary) -> None:
+    host = machine(binary)
+    with installation(host, next_patch()) as (running, extra, files):
+        env = host.environment(**extra)
+        before = running.read_bytes()
+        whole = dict(files)
+        (host.root / "foreign").mkdir()
+        foreign = Key.make(host.root / "foreign")
+        for wrong, why in (
+            ({SIGNED: foreign.release(next_patch(), whole)}, "is not signed with"),
+            ({SIGNED: b""}, "not signed yet"),
+            (dict.fromkeys(ARCHIVES, b"another"), "not the file that was signed"),
+        ):
+            files.update(whole | wrong)
+            result = run_in(host, env, str(running), "update")
+            assert result.returncode == 1 and why in result.stderr, result.stderr
+            assert running.read_bytes() == before
+            assert not (binary.home / "update").exists()
+
+
+def test_one_that_does_not_start_changes_nothing(binary: Binary) -> None:
+    host = machine(binary)
+    newer = next_patch()
+    with installation(host, newer) as (running, extra, files):
+        env = host.environment(**extra)
+        before = running.read_bytes()
+        files.pop(SIGNED)
+        for name in ARCHIVES:
+            files[name] = packed(name, "#!/bin/sh\nexit 1\n")
+        files[SIGNED] = Key(host.root / "release.pem").release(newer, files)
+        result = run_in(host, env, str(running), "update")
+        words = f"error: neosian {newer} does not start here; you still have"
+        assert result.returncode == 1 and words in result.stderr, result.stderr
+        assert running.read_bytes() == before
+        said = run_in(host, env, str(running), "version")
+        assert said.stdout == f"neosian v{package_version()}\n"
+
+
+def test_it_updates_by_itself_once_the_agents_are_quiet(binary: Binary) -> None:
+    host = machine(binary)
+    assert host.run("setup", "--client=pi", "--write").returncode == 0
+    newer = next_patch()
+    state, busy = binary.home / "update.json", binary.home / "update-busy"
+
+    def updated() -> bool:
+        return bool(json.loads(state.read_text())["done"])
+
+    def until(done: Any) -> None:
+        deadline = time.monotonic() + 45
+        while not done():
+            assert time.monotonic() < deadline, sorted(os.listdir(binary.home))
+            time.sleep(0.1)
+
+    with installation(host, newer) as (running, extra, _):
+        env = host.environment(**extra)
+
+        def neosian(*command: str) -> tuple[int, str, str]:
+            return terminal([str(running), *command], env, host.project)
+
+        # Nobody chose it: nothing looks, and it is offered once. An agent that has
+        # a terminal does not hear of it.
+        offer = "To turn that on, run: neosian update --mode auto"
+        env["CLAUDECODE"] = "1"
+        assert offer not in neosian("status")[2]
+        del env["CLAUDECODE"]
+        assert offer in neosian("status")[2]
+        assert offer not in neosian("status")[2]
+        assert not (binary.home / "update-look").exists()
+        assert neosian("update", "--mode", "auto")[0] == 0
+        assert neosian("status")[0] == 0
+        until(busy.exists)
+        # An agent at work keeps it waiting, and its command says so.
+        long_ago = time.time() - 3600
+        os.utime(busy, (long_ago, long_ago))
+        assert run_in(host, env, str(running), "version").returncode == 0
+        assert time.time() - busy.stat().st_mtime < 30
+        assert not updated()
+        os.utime(busy, (long_ago, long_ago))
+        until(updated)
+        assert not busy.exists()
+        log = (host.root / "installed-release.log").read_text()
+        assert log == "setup --refresh --json\n"
+        # The next command that a person runs says it once.
+        code, _, notes = neosian("status")
+        words = f"neosian updated itself from {package_version()} to {newer}."
+        assert code == 0 and words in notes, notes
+        assert words not in neosian("status")[2]
 
 
 # Where each client keeps neosian's MCP entry (Codex: its `config.toml` table).
@@ -273,59 +384,38 @@ def names(host: Machine) -> dict[str, list[str]]:
     return found
 
 
-def test_a_new_major_is_refused_then_installed_by_hand_and_refreshed(
+def test_a_new_major_waits_for_its_person_and_moves_every_client(
     binary: Binary,
 ) -> None:
-    """The documented path from 2.20.0 to 3.0.0 (`neosian docs cli`, the
-    changelog's "Upgrading from 2.20.0"). `crates/neosian/src/update/` is
-    unchanged since `v2.20.0` and this tree still says 2.20.0, so the refusal
-    here is the released one of 3.0.0 (after the version bump, the same rule one
-    major later). The updater refuses the new major with the command to run and
-    installs and refreshes nothing; the person runs that command, then `setup
-    --refresh`, which moves every client to `neosian`; a second run changes
-    nothing, and `setup --undo-rename` puts them back. The installed release and
-    its updater are stand-ins (`installation`); a real 2.20.0 binary and a
-    published 3.0.0 archive are the owner's run."""
+    """`neosian update` refuses a new major with the command to run and installs
+    nothing; the person runs that command. The refresh of the installed release then
+    moves every client from the name of 2.20.0 to `neosian`; a second run changes
+    nothing, and `setup --undo-rename` puts them back."""
     host = machine(binary)
     host.setup()
     entries = as_2_20_0(host)
     newer = f"{int(package_version().split('.')[0]) + 1}.0.0"
-    running, extra = installation(host, newer)
-    environment = host.environment(**extra)
-    before = running.read_bytes()
-
-    code, status, notes = terminal([str(running), "status"], environment, host.project)
-    assert code == 0, status + notes
-    refusal = f"not applied ({newer} is a new major); run it yourself: "
-    [line] = [line for line in notes.splitlines() if refusal in line]
-    assert running.read_bytes() == before
-    assert not (host.root / "installed-release.log").exists()
-    assert "Refreshing" not in notes and "is installed" not in notes
-    assert names(host) == {client: [FORMER] for client in CLIENTS}
-
-    command = shlex.split(line.split(refusal, 1)[1])
-    assert command == [str(running.parent / "neosian-update"), "--tag", f"v{newer}"]
-    installed = subprocess.run(
-        command, env=environment, capture_output=True, text=True, timeout=60
-    )
-    assert installed.returncode == 0, installed.stderr
-    assert names(host) == {client: [FORMER] for client in CLIENTS}
-
-    def run(*args: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            [str(running), *args],
-            cwd=host.project,
-            env=environment,
-            capture_output=True,
-            text=True,
-            timeout=60,
-            check=False,
+    with installation(host, newer) as (running, extra, _):
+        environment = host.environment(**extra)
+        before = running.read_bytes()
+        refused = run_in(host, environment, str(running), "update")
+        assert refused.returncode == 1
+        assert refused.stdout == (
+            f"not applied ({newer} is a new major); run it yourself:"
+            " neosian update --major\n"
+        )
+        assert running.read_bytes() == before
+        assert names(host) == {client: [FORMER] for client in CLIENTS}
+        refreshed = run_in(
+            host, environment, str(running), "update", "--major", "--json"
         )
 
+    def run(*args: str) -> subprocess.CompletedProcess[str]:
+        return run_in(host, environment, str(running), *args)
+
     assert run("version").stdout == f"neosian v{newer}\n"
-    refreshed = run("setup", "--refresh", "--json")
     assert refreshed.returncode == 0, refreshed.stdout + refreshed.stderr
-    rows = by_client(json.loads(refreshed.stdout))
+    rows = by_client(json.loads(refreshed.stdout)["refresh"])
     assert {c: rows[c]["rename"]["state"] for c in CLIENTS} == dict.fromkeys(
         CLIENTS, "moved"
     )

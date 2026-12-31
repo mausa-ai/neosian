@@ -8,7 +8,7 @@ use std::path::Path;
 
 use super::consent::Offer;
 use super::entry::{Route, offered, resumed_at, route_at};
-use super::finish::finishing;
+use super::finish::{finishing, settle_at};
 use super::journal::{self, Journal, Stage, Unit};
 #[cfg(unix)]
 use super::snapshot::Fault;
@@ -47,6 +47,7 @@ fn signed_in(home: &Path, digest: &str) {
             remote_endpoint: None,
             remote_uri: None,
             computer_endpoint: None,
+            updates_endpoint: None,
             scopes: vec!["state:read".into()],
         },
         account: Account {
@@ -206,4 +207,24 @@ fn a_linked_store_or_manifest_is_refused_before_it_is_opened() {
         fs::rename(&elsewhere, &path).unwrap();
     }
     assert!(snapshot::open(home.path()).unwrap().is_some());
+}
+
+#[test]
+fn an_import_that_was_sent_to_the_end_stops_no_login() {
+    let home = Scratch::new("l1e-settled");
+    // Another login installed its own credential, so nobody can ask the host.
+    signed_in(home.path(), "installed-by-another-login");
+    waiting(home.path(), Stage::Committed);
+    let plain = Login::default();
+    let Route::Settle(sent) = route_at(&plain, home.path()).unwrap() else {
+        panic!("a sent import is settled");
+    };
+    let mut ui = View::new(Vec::new(), Style::PLAIN);
+    settle_at(&plain, *sent, home.path(), &mut ui).unwrap();
+    assert!(matches!(route_at(&plain, home.path()), Ok(Route::Login)));
+    assert!(!home.path().join(DIRECTORY).exists());
+
+    // One that was not is never thrown away by a login.
+    waiting(home.path(), Stage::Transfer);
+    assert!(route_at(&plain, home.path()).is_err());
 }

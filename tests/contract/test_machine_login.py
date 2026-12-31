@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 from tests.contract.profile_support import PREFIX, PROFILE, WORKSPACE, run
-from tests.contract.support import Binary
+from tests.contract.support import Binary, package_version
 from tests.contract.test_setup_check import setup
 from tests.contract.test_transport import CERTS
 
@@ -48,6 +48,7 @@ class Host:
     url: str = ""
     account: str = "account-one"
     names: tuple[str, ...] = ("personal",)
+    repositories: list[dict[str, str]] = field(default_factory=list)
     notice: str = NOTICE
     etag: str = '"1"'
     state_path: str = "/state"
@@ -76,6 +77,9 @@ class Host:
     # Whether machines say what kind of computer they are, and what one said.
     asks_computer: bool = False
     computer: dict[str, Any] | None = None
+    # What the person chose about updates; none where the host does not ask.
+    updates: bool | None = None
+    asked_updates: bool = False
 
     def upgrade(self, handler: BaseHTTPRequestHandler) -> None:
         """Only a host with chats takes a WebSocket (`chat_support.py`)."""
@@ -105,10 +109,15 @@ class Host:
                 "scopes": ["state:read", "state:write"],
             } | (
                 {"computer_endpoint": self.url + "/what"} if self.asks_computer else {}
+            ) | (
+                {}
+                if self.updates is None
+                else {"updates_endpoint": self.url + "/updates"}
             )
         if path == "/device":
             assert token is None and data["scopes"] == ["state:read", "state:write"]
             self.computer = data.get("computer")
+            self.asked_updates = data.get("updates") is True
             return 201, {
                 "device_code": CODE,
                 "user_code": "BCDF-GHJK",
@@ -134,6 +143,9 @@ class Host:
             }
         if token not in {f"Bearer {value}" for value in self.tokens}:
             return 401, {}
+        if path == "/updates" and self.updates is not None:
+            assert token == f"Bearer {self.issued_token}"
+            return 200, {"updates": self.updates if self.asked_updates else None}
         if path == "/what" and self.asks_computer:
             self.computer = data
             return 204, {}
@@ -170,6 +182,7 @@ class Host:
                 "account": {"id": self.account, "email": "user@example.test"},
                 "state_url": self.url + self.state_path,
                 "default_profile": "personal",
+                "repositories": self.repositories,
                 "profiles": {
                     name: {**assigned, "name": self.label} for name in self.names
                 },
@@ -689,3 +702,44 @@ def test_session_start_refresh_cannot_enable_an_unseen_notice(binary: Binary) ->
             )["disposition"]
             == "spooled"
         )
+
+
+def test_the_page_decides_whether_neosian_keeps_itself_up_to_date(
+    binary: Binary,
+) -> None:
+    receipt = {
+        "install_prefix": str(binary.executable.resolve().parent),
+        "binaries": [binary.executable.name],
+        "version": package_version(),
+        "provider": {"source": "cargo-dist"},
+        "source": {
+            "release_type": "github",
+            "owner": "mausa-ai",
+            "name": "neosian",
+            "app_name": "neosian",
+        },
+    }
+    receipts = binary.directory / "receipt"
+    receipts.mkdir()
+    config = binary.home / "config.toml"
+    env = {**TRUST, "AXOUPDATER_CONFIG_PATH": str(receipts)}
+
+    def login(host: Host) -> dict[str, Any]:
+        result = run(binary, "login", "--host", host.url + "/host", "--json", env=env)
+        assert result.returncode == 0, result.stderr
+        report: dict[str, Any] = json.loads(result.stdout.splitlines()[-1])
+        return report
+
+    with host_server(Host(updates=True)) as host:
+        # A package manager's installation: neosian cannot replace it.
+        assert "updates" not in login(host) and not host.asked_updates
+        assert not config.exists() or "[update]" not in config.read_text()
+        (receipts / "neosian-receipt.json").write_text(json.dumps(receipt))
+        for chosen, mode in ((True, "auto"), (False, "notify")):
+            host.updates = chosen
+            assert login(host)["updates"] is chosen and host.asked_updates
+            assert f'mode = "{mode}"' in config.read_text()
+        # A refresh is no sign-in: what was changed here since then stays.
+        assert run(binary, "update", "--mode", "off").returncode == 0
+        assert run(binary, "login", "--refresh", env=env).returncode == 0
+        assert 'mode = "off"' in config.read_text()

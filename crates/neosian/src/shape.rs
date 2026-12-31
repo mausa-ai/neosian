@@ -15,7 +15,7 @@ pub fn upgrade(kind: &str, version: &str) -> String {
     if kind == "container" {
         format!("docker pull ghcr.io/mausa-ai/neosian:{version}")
     } else {
-        "neosian-update".into()
+        "neosian update".into()
     }
 }
 

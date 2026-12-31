@@ -46,6 +46,9 @@ pub struct Setup {
     at: Vec<String>,
     #[arg(long)]
     yes: bool,
+    /// Set by login: every agent here except those a person left unticked, without the list.
+    #[arg(skip)]
+    known: bool,
     #[arg(long)]
     pub root: Option<String>,
     #[arg(long)]
@@ -312,14 +315,19 @@ pub fn run(args: &Setup, out: &mut impl Write, err: &mut impl Write) -> io::Resu
 }
 
 impl Setup {
-    /// What `neosian setup --write` parses to: login connects agents with it.
+    /// What `neosian setup --write` parses to, without its list: login connects agents with
+    /// it, and whoever wants to choose runs setup.
     pub fn login() -> Self {
         use clap::{Args, Command, FromArgMatches};
         let command = Self::augment_args(Command::new("setup"));
-        command
+        let parsed = command
             .try_get_matches_from(["setup", "--write"])
             .and_then(|matches| Self::from_arg_matches(&matches))
-            .expect("setup --write parses")
+            .expect("setup --write parses");
+        Self {
+            known: true,
+            ..parsed
+        }
     }
 }
 
@@ -351,7 +359,8 @@ pub fn apply(args: &Setup, out: &mut impl Write, err: &mut impl Write) -> io::Re
         writeln!(err, "This credential expires soon; run neosian login.")?;
     }
     let tty = io::stdin().is_terminal() && io::stdout().is_terminal();
-    if args.write && args.client.is_empty() && !args.yes && (args.json || !tty) {
+    let whole = args.yes || args.known;
+    if args.write && args.client.is_empty() && !whole && (args.json || !tty) {
         return crate::cli::usage(
             args.json,
             "unattended --write requires --yes or --client",
@@ -360,7 +369,7 @@ pub fn apply(args: &Setup, out: &mut impl Write, err: &mut impl Write) -> io::Re
         )
         .map(Ran::Exit);
     }
-    let ask = args.write && args.client.is_empty() && !args.yes;
+    let ask = args.write && args.client.is_empty() && !whole;
     if ask && agent::asks() {
         let message = "an agent runs this: name what to connect with --client, or --yes for \
                        every agent on this machine; a person can run it in a terminal of their own";
@@ -403,6 +412,10 @@ pub fn apply(args: &Setup, out: &mut impl Write, err: &mut impl Write) -> io::Re
     }
     if args.write {
         let offered = if ask { clients.clone() } else { vec![] };
+        if args.known {
+            let left = selection::unticked(&login_home);
+            clients.retain(|client| !left.contains(client));
+        }
         if ask {
             let offered = super::setup_page::offered(&login_home, &clients, &context);
             let picked = selection::choose(&login_home, &clients, &offered, out)?;

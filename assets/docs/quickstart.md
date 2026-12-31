@@ -66,11 +66,9 @@ these same versioned pages. `list_skills` and `load_skill` expose reusable
 instructions, including `handoff` and `upkeep`.
 
 `neosian update` installs a newer release and refreshes the registrations that
-already exist; restart your agent afterward. It does not install a new major:
-to move from 2.20.0 to 3.0.0, install 3.0.0 with the command it prints or
-through the installer or package manager that owns the installation, then run
-`neosian setup --refresh` (see "Installation and updates" in `neosian docs
-cli`). Codex setup also installs a native
+already exist; restart your agent afterward. A new major version waits for
+`neosian update --major`. With `neosian update --mode auto` neosian keeps itself up to
+date (see "Installation and updates" in `neosian docs cli`). Codex setup also installs a native
 `$neosian-upkeep` entry. Run `neosian setup --client codex --write` once if your
 installation predates it, then `neosian setup --client codex --check`. In Codex, type
 `$neosian-upkeep Review /project and show proposed changes before applying anything.`

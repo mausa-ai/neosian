@@ -78,11 +78,10 @@ Package-manager alternatives are `npm install -g neosian` and
 `cargo install neosian --locked`. Cargo builds from source with the exact
 Rust version in `rust-toolchain.toml`. Native installs update in place with
 `neosian update`, which then refreshes the existing client registrations;
-`neosian update --check` previews. For package-manager installations, use the
+`neosian update --check` previews. It installs only what is signed with neosian's own
+release key, and with `--mode auto` it keeps itself up to date. For package-manager installations, use the
 original package manager, then `neosian setup --refresh`. `neosian update`
-never installs a new major: to move from 2.20.0 to 3.0.0, install 3.0.0 with
-the command it prints, the installer or the package manager, then run
-`neosian setup --refresh` (see `neosian docs cli`). Signing and notarization remain deferred.
+installs a new major only with `--major` (see `neosian docs cli`). Notarization by Apple and a signature for Windows remain deferred.
 
 ## Read, write and carry state
 

@@ -523,7 +523,7 @@ def shape_of_output(
             # validate each installation's command before comparing findings.
             # test_configuration also pins which shape each door reports.
             upgrades = {
-                "binary": "neosian-update",
+                "binary": "neosian update",
                 "project": "uv add 'neosian==<version>'",
             }
             for report in parsed:

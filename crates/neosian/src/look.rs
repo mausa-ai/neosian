@@ -223,13 +223,6 @@ impl<W: Write> View<W> {
         Ok(())
     }
 
-    /// A question on the current line; the answer is read by the caller.
-    pub fn prompt(&mut self, question: &str) -> io::Result<()> {
-        write!(self.out, "  {question} ")?;
-        self.written = true;
-        self.out.flush()
-    }
-
     /// A writer that indents every line into the current step and cleans it.
     pub fn nested(&mut self) -> Nested<'_, W> {
         self.written = true;
