@@ -8,6 +8,8 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.14.0] - 2026-12-31
+
 - **Remote control comes with `neosian login`.** The page that approves the sign-in says that
   it is on, and you can switch it off there first. After that one switch does it: on the
   computer's card in the web app, or `neosian remote on` and `off` here. What you did last
@@ -25,9 +27,6 @@ phase close names the version.
 - **A computer says what it is.** `neosian login` tells the host whether this is a laptop, a
   desktop or a server, its system and its model, so that you know it by its picture. It never
   tells a serial number.
-
-## [3.13.1] - 2026-12-30
-
 - **A machine takes no older message keys.** When you remove a machine, your messages get
   new keys. A host that was broken into could have handed another machine the keys from
   before, and the removed machine could then have read what was written there. A machine
