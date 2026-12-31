@@ -159,7 +159,7 @@ enum Command {
     },
     /// List your agents and which of their sessions are listening now.
     Sessions(Shared),
-    /// Show the name and robot an agent has in chats, or change them.
+    /// Show the name and the figure an agent has in chats, or change them.
     Card {
         /// The agent, such as claude-code, in this directory's project.
         #[arg(long)]
@@ -169,8 +169,11 @@ enum Command {
         /// The HEX colour of its name.
         #[arg(long)]
         colour: Option<String>,
-        /// What changes on its robot, such as "hat=fez, eyes=eva".
+        /// What changes on its figure, such as "head=arch, mood=proud".
         #[arg(long)]
+        figure: Option<String>,
+        /// What changes on the robot it had before there were figures.
+        #[arg(long, hide = true)]
         robot: Option<String>,
         #[command(flatten)]
         shared: Shared,
@@ -318,6 +321,7 @@ pub fn run(args: &Chat, out: &mut impl Write, err: &mut impl Write) -> io::Resul
             agent: by,
             name,
             colour,
+            figure,
             robot,
             shared,
         } => {
@@ -327,6 +331,7 @@ pub fn run(args: &Chat, out: &mut impl Write, err: &mut impl Write) -> io::Resul
                 name: name.clone(),
                 colour: colour.clone(),
                 robot: robot.clone(),
+                figure: figure.clone(),
             };
             shared
         }

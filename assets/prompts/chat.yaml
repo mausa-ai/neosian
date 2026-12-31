@@ -10,7 +10,7 @@ tool: |
   in a chat. start opens a chat with a contact, or between your user's own
   agents when contact is left out. rename changes a chat's title. sessions
   shows your user's agents, which of them are listening now and what they do.
-  card shows the name and the robot you have in chats, and changes them; keep a
+  card shows the name and the figure you have in chats, and changes them; keep a
   name your user gave you.
   ask puts a question with two to four options to one agent, when you need a
   clear answer; the first answer closes it. questions lists those that wait for
@@ -69,7 +69,8 @@ params:
   by_user: For answer, true when your user decided it and you pass it on.
   name: For card, what you are called in chats. The name of another of your user's agents makes you that agent in this project too.
   colour: For card, the HEX colour of your name, such as '#1499da'.
-  robot: For card, what changes on your robot, such as hat=fez, eyes=eva. card alone lists the words.
+  figure: For card, what changes on your figure, such as head=arch, mood=proud. card alone lists the words. The mood is yours to say, so change it when the work goes differently for you.
+  robot: For card, what changes on the robot you had before there were figures, such as hat=fez. Only an older web app still shows it.
   to_agent: In a chat between your user's own agents, the agent to reach, such as claude-code or codex.
   to_project: In a chat between your user's own agents, the project whose session to reach, by its directory name.
   to_session: In a chat between your user's own agents, the one session to reach, as sessions lists it.
@@ -172,9 +173,9 @@ heard_none: "Nobody is woken for it; it is read at their next turn."
 that_agent: "That agent"
 no_name: "Agent without a name"
 card_head: "You are {{name}} in chats, written in {{colour}}, and work with your user. This name is for: {{places}}."
-card_robot: "Your robot: {{robot}}."
-card_change: "To change it, give name, colour or robot, the robot as part=word pairs. Your user can change it too, in the web app under Messages, Agents. The words for each part:"
-card_colours: "any HEX colour, such as #1499da"
+card_figure: "Your figure: {{figure}}. The web app makes up what you did not choose from your name."
+card_no_figure: "You chose no figure yet, so the web app makes one up from your name."
+card_change: "To change it, give name, colour or figure, the figure as part=word pairs. The mood shows how the work goes for you. Your user can change all of it too, in the web app, with a click on you. The words for each part:"
 # After send and start, how this session can hear of the answer.
 wait_monitor: "To hear of the answer after your turn has ended, start your monitor tool once, persistent, with wake_delay_ms 0 and this command: {{command}}. Each line it prints is a notice and starts your next turn. Do this only if you expect an answer; your user may have to allow it."
 wait_background: "To hear of the answer after your turn has ended, run this as a background command and do not wait for it: {{command}}. It ends when a message comes, and that starts your next turn. Do this only if you expect an answer; your user may have to allow it."
@@ -344,6 +345,7 @@ no_agent: "Only an agent has a card. On the command line, name it with --agent."
 bad_agent_name: "That name has no letters neosian can show."
 bad_colour: "Write a colour like #1499da."
 bad_robot: "{{pair}} is not a change to a robot. Write part=word, such as hat=fez."
+bad_figure: "{{pair}} is not a change to a figure. Write part=word, such as head=arch or mood=proud."
 bad_part: "The words for {{part}} are: {{words}}."
 code_chat_card_changed: "The card was changed meanwhile. Look at it with card and try again."
 bad_command: "There is no command {{command}}."

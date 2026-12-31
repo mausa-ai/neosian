@@ -3,7 +3,7 @@
 //! around it. Of the other side only a name stands in a sentence of ours,
 //! and `people::label` leaves no sentence in it.
 
-use super::card::{COLOURS, PARTS};
+use super::card::{COLOURS, FIGURE};
 use super::cards::Own;
 use super::envelope::{Tag, Tags};
 use super::people::{Person, plain};
@@ -318,13 +318,17 @@ pub fn card(own: &Own, choices: bool) -> String {
             ("places", &places(own)),
         ],
     )];
-    let robot = card.robot.iter();
-    let robot: Vec<String> = robot.map(|(part, word)| format!("{part}={word}")).collect();
-    lines.push(fill("card_robot", &[("robot", &robot.join(", "))]));
+    let figure = card.figure.iter();
+    let figure: Vec<String> = figure
+        .map(|(part, word)| format!("{part}={word}"))
+        .collect();
+    lines.push(match figure.as_slice() {
+        [] => say("card_no_figure"),
+        figure => fill("card_figure", &[("figure", &figure.join(", "))]),
+    });
     if choices {
         lines.push(say("card_change"));
-        lines.extend(PARTS.map(|(part, words)| format!("  {part}: {}", words.join(", "))));
-        lines.push(format!("  {}: {}", COLOURS.join(", "), say("card_colours")));
+        lines.extend(FIGURE.map(|(part, words)| format!("  {part}: {}", words.join(", "))));
     }
     lines.join("\n")
 }

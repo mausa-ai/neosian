@@ -76,6 +76,7 @@ def test_the_first_message_makes_a_card_and_the_next_ones_carry_it(
     assert not host.cards and host.chats[place]["card"] is None
     assert not says(binary, place, answer_needed=True)[1]
     ((name, own),) = kept(host).items()
+    assert "figure" not in own
     project = own["places"][0]["project"]
     assert own["places"] == [{"program": "claude-code", "project": project}]
     assert len(own["robot"]) == 13 and own["colour"] == own["robot"]["colour"]
@@ -118,16 +119,22 @@ def test_an_agent_changes_its_card_and_a_name_can_work_in_two_places(
 ) -> None:
     signed_in(binary, host)
     shown = tool(binary, {"command": "card"})[1][0][0]
-    assert "You are " in shown and "hat: turban, fez" in shown
+    assert "You are " in shown and "crown: none, ears" in shown
+    assert "You chose no figure yet" in shown and "fez" not in shown
     change = {"name": "Zanos", "colour": "#1477B8", "robot": "hat=fez, eyes=eva"}
+    change |= {"figure": "head=arch, mood=proud"}
     changed = tool(binary, {"command": "card", **change})[1][0]
     assert changed[0].startswith("You are Zanos in chats") and not changed[1]
+    assert "Your figure: head=arch, mood=proud." in changed[0]
     own = kept(host)["Zanos"]
     assert (own["colour"], own["robot"]["hat"]) == ("#1477b8", "fez")
+    assert own["figure"] == {"head": "arch", "mood": "proud"}
     project = own["places"][0]["project"]
     for wrong, why in (
         ({"robot": "hat=sombrero"}, "fez"),
         ({"robot": "wings=2"}, "hat=fez"),
+        ({"figure": "mood=furious"}, "calm, focused"),
+        ({"figure": "hat=fez"}, "head=arch"),
         ({"colour": "red"}, "#1499da"),
         ({"name": "?!"}, "no letters"),
     ):
@@ -162,6 +169,12 @@ def test_what_a_later_version_keeps_on_a_card_stays(
     assert changed["card"]["id"] == at and changed["card"]["robot"] == {"hat": "crown"}
     del host.cards["x"]
     assert kept(host)["Vizir"]["later"] == "kept" and host.cards[at]["version"] == 2
+    # A mood is one word of the figure; the others stay, also one from a later version.
+    own = kept(host)["Vizir"] | {"figure": {"eyes": "wide", "wings": "two"}}
+    host.cards[at]["card"] = host.ada.seal_own("agent card", at, own)
+    felt = answered(binary, "card", *BY_CODEX, "--figure", "mood=relieved")["card"]
+    assert felt["figure"] == {"eyes": "wide", "mood": "relieved"}
+    assert kept(host)["Vizir"]["figure"] == felt["figure"] | {"wings": "two"}
 
 
 def test_an_agent_whose_name_cannot_be_shown_is_not_made_twice(

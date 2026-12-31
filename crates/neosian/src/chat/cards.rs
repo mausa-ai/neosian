@@ -53,11 +53,13 @@ pub struct Change {
     pub name: Option<String>,
     pub colour: Option<String>,
     pub robot: Option<String>,
+    pub figure: Option<String>,
 }
 
 impl Change {
     pub fn is_empty(&self) -> bool {
-        self.name.is_none() && self.colour.is_none() && self.robot.is_none()
+        let given = [&self.name, &self.colour, &self.robot, &self.figure];
+        given.iter().all(|one| one.is_none())
     }
 }
 
@@ -100,6 +102,19 @@ impl Own {
             "places": self.places});
         self.kept
             .extend(now.as_object().cloned().expect("an object"));
+        if !card.figure.is_empty() {
+            // A word that only a later version knows stays where nothing replaces it.
+            let mut figure = match self.kept.remove("figure") {
+                Some(Value::Object(figure)) => figure,
+                _ => Map::new(),
+            };
+            figure.extend(
+                card.figure
+                    .iter()
+                    .map(|(part, word)| (part.clone(), json!(word))),
+            );
+            self.kept.insert("figure".into(), json!(figure));
+        }
         let sealed = own.seal_own(LABEL, &[&card.id], &json!(self.kept));
         let body = json!({"card": sealed, "replaces": self.version});
         let stored: Stored = host.put(&format!("cards/{}", card.id), &body)?;
@@ -254,6 +269,9 @@ impl Chats {
         }
         if let Some(wanted) = &change.robot {
             mine.card.dress(wanted)?;
+        }
+        if let Some(wanted) = &change.figure {
+            mine.card.shape(wanted)?;
         }
         let mine = mine.save(&self.host, &self.own)?;
         if let Some(left) = &mut left {
