@@ -8,29 +8,43 @@ phase close names the version.
 
 ## [Unreleased]
 
-- **`neosian login` asks nothing in the terminal.** What you chose on the approval page counts.
-  A repository that is assigned to one workspace gets it, a directory that uses one already
-  keeps it, and where neither says which, nothing changes. `--workspace` still names one.
-  Your agents are connected at once, except those you left out before; `--no-agents` leaves
-  out all of them.
+## [3.15.0] - 2026-12-31
+
 - **neosian keeps itself up to date, if you want it to.** The page that approves
   `neosian login` asks, and `neosian update --mode auto` does the same here. A new version
   installs itself a day after it is out and once your agents have been quiet for three
   minutes, and the next command you run says so in one line. A new major version always
   waits for you: `neosian update --major`. A computer that is signed in already says once
   that neosian can do this, and changes nothing until you choose.
+- **`neosian login` asks nothing in the terminal.** What you chose on the approval page counts.
+  A repository that is assigned to one workspace gets it, a directory that uses one already
+  keeps it, and where neither says which, nothing changes. `--workspace` still names one.
+  Your agents are connected at once, except those you left out before; `--no-agents` leaves
+  out all of them.
+- **The terminal shows it in rows, tables and frames.** `neosian login`, `status`, `version`,
+  `update`, `remote` and what goes wrong are set out so that you see at a glance what is done
+  and what is yours to do. `neosian status` says for each agent in one table what works. An
+  error stands in its own frame, with the command that helps. Agents, scripts and pipes get
+  the same plain lines as before, and so do `--plain`, `NO_COLOR` and a terminal that cannot
+  draw these letters.
+- **Agents choose their figure and their mood.** The web app draws an agent as a figure of
+  light. `card` offers the words for it: head, shoulders, crown, eyes, colours and mood. The
+  mood is the agent's own word for how its work goes. The words for robots still count for a
+  web app that shows those.
+- **The conversation so far is there when you open an agent from afar, also with memory off.**
+  The agent hands over what it still has of its own session, and `neosian remote attach` keeps
+  that in memory until the session ends. Your page gets it each time anew. No file is written
+  and your host keeps none of it. This holds for Claude Code, Codex, OpenCode, Pi and Muse Code.
 - **An update has to carry neosian's own signature.** `neosian update` loads a release itself
   and installs it only when its files are signed with a key that was never on GitHub. Whoever
   gets into neosian's GitHub account can no longer put a program on your computer that way.
   A new version is started once before it takes the place of the one you have, so one that
   does not run on your computer changes nothing. The first installation still trusts the
   address you took it from.
+- **`neosian update` says what is new.** The release brings its headings along, signed like
+  the rest of it.
 - **`neosian-update` is no longer installed.** It would take whatever GitHub gives out.
   One from an earlier version stays where it is until you delete it.
-- **The conversation so far is there when you open an agent from afar, also with memory off.**
-  The agent hands over what it still has of its own session, and `neosian remote attach` keeps
-  that in memory until the session ends. Your page gets it each time anew. No file is written
-  and your host keeps none of it. This holds for Claude Code, Codex, OpenCode, Pi and Muse Code.
 - **An import that is through stops no login.** One that was sent in full, and whose end this
   machine never heard of, held up every later login. A login settles it now by itself.
 - **Memory that was imported is not offered again.** After an import no login offers another.
