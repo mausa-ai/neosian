@@ -107,12 +107,20 @@ def slot_files(home: Path) -> list[Path]:
 @contextmanager
 def slots_held(home: Path) -> Iterator[None]:
     """Both of `home`'s landing slots held with `flock`: a hook run inside
-    starts no lander, and a `record-land` run inside exits at once."""
+    starts no lander, and a `record-land` run inside exits at once. A lander
+    that landed its last turn may hold one a moment longer, so this waits."""
     import fcntl
 
+    deadline = time.monotonic() + 30
     with ExitStack() as stack:
         for slot in slot_files(home):
             slot.parent.mkdir(parents=True, exist_ok=True)
             handle = stack.enter_context(slot.open("a+b"))
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            while True:
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    assert time.monotonic() < deadline, f"{slot.name} stays held"
+                    time.sleep(0.02)
         yield

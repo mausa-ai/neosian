@@ -420,13 +420,17 @@ def test_a_small_local_turn_lands_inline_and_a_larger_or_later_one_waits(
     until(lambda: stored(binary, session) == ["small", "large"], "the large turn")
     pending_dir = binary.home / "spool" / "pending" / session
     local_hook(binary, session, "UserPromptSubmit", prompt="older")
-    with slots_held(binary.home), hold_lock(pending_dir):
-        older = local_hook(binary, session, "Stop", last_assistant_message="ok")
-    assert older["disposition"] == "pending"
-    local_hook(binary, session, "UserPromptSubmit", prompt="later")
-    later = local_hook(binary, session, "Stop", last_assistant_message="ok")
+    # No lander runs until both are queued, or it could land the older turn first
+    # and the later one would rightly be recorded inline.
+    with slots_held(binary.home):
+        with hold_lock(pending_dir):
+            older = local_hook(binary, session, "Stop", last_assistant_message="ok")
+        assert older["disposition"] == "pending"
+        local_hook(binary, session, "UserPromptSubmit", prompt="later")
+        later = local_hook(binary, session, "Stop", last_assistant_message="ok")
     # Behind an older queued turn: the lander lands both, in order (D6).
     assert (later["disposition"], later["turn"]) == ("pending", None)
+    local_hook(binary, session, "UserPromptSubmit", prompt="next")
     until(lambda: len(stored(binary, session)) == 4, "both turns")
     assert stored(binary, session) == ["small", "large", "older", "later"]
 
