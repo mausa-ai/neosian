@@ -67,8 +67,12 @@ def spare(directory: Path) -> str:
     password = secrets.token_urlsafe(32)
     locked = ("pkcs8", "-topk8", "-v2", "aes-256-cbc", "-passout", "env:PASSWORD")
     path.touch(mode=0o600)
-    run("openssl", *locked, "-out", str(path), given=secret, password=password)
-    run("pbcopy", given=password.encode())
+    try:
+        run("openssl", *locked, "-out", str(path), given=secret, password=password)
+        run("pbcopy", given=password.encode())
+    except BaseException:
+        path.unlink()  # half a key would stand in the way of the next try
+        raise
     shown = run("openssl", "pkey", "-pubout", "-outform", "DER", given=secret)
     return base64.b64encode(shown[-65:]).decode()
 
@@ -181,13 +185,18 @@ def check(said: bytes, signature: bytes, work: Path) -> None:
     sys.exit("this key is not one of the two in update/signed.rs; nothing was uploaded")
 
 
+def place(given: str) -> Path:
+    """What was meant where the person stands, since the programs start in the repository."""
+    return Path(given).expanduser().resolve()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("keys").add_argument("directory", type=Path)
+    commands.add_parser("keys").add_argument("directory", type=place)
     signing = commands.add_parser("sign")
     signing.add_argument("version")
-    signing.add_argument("--spare", type=Path)
+    signing.add_argument("--spare", type=place)
     args = parser.parse_args()
     for program in ("gh", "git", "openssl", "swiftc"):
         if not shutil.which(program):
