@@ -508,9 +508,14 @@ def to_later(start: str, work: Path, build: Release, later: Release, key: Key) -
     """This build is the one that runs, updates itself and is replaced. It takes only
     what is signed, so it is given the key of this check in the place of its own."""
     place = install(start, work)
+    place.signed = number(start) > UNSIGNED
     with github(build.version, build.files) as url:
         place.extra["NEOSIAN_INSTALLER_GHE_BASE_URL"] = url
-        by_hand(place, build.version)
+        if place.signed:
+            key.trusted_by(place.program)
+            update(place, build.version)
+        else:
+            by_hand(place, build.version)
     place.signed = True
     key.trusted_by(place.program)
     assert place.version() == build.version
