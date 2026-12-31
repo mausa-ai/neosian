@@ -16,6 +16,31 @@ const textOf = (content: unknown): string =>
   typeof content === "string" ? content
     : Array.isArray(content) ? content.map((one) => (typeof one?.text === "string" ? one.text : "")).join("") : "";
 
+/** What was said before, on the branch that the terminal shows. */
+function before(ctx: ExtensionContext) {
+  const all: Record<string, unknown>[] = [];
+  const steps = new Map<string, Record<string, unknown>>();
+  for (const entry of ctx.sessionManager.getBranch()) {
+    if (entry.type !== "message") continue;
+    const at = entry.timestamp;
+    const read = entry.message as { role: string; content?: unknown; toolCallId?: string; isError?: boolean };
+    const text = textOf(read.content);
+    if (read.role === "toolResult") {
+      Object.assign(steps.get(read.toolCallId ?? "") ?? {}, { output: text, ok: !read.isError });
+      continue;
+    }
+    if (read.role !== "user" && read.role !== "assistant") continue;
+    if (text) all.push({ at, from: read.role === "user" ? "terminal" : "agent", text });
+    for (const one of Array.isArray(read.content) ? read.content : []) {
+      if (one?.type !== "toolCall") continue;
+      const step = { at, tool: one.name, detail: detail(one.arguments, ctx.cwd), output: "", ok: true };
+      steps.set(one.id, step);
+      all.push(step);
+    }
+  }
+  return all;
+}
+
 export default function neosianRemote(pi: ExtensionAPI) {
   let one: ReturnType<typeof attach> | undefined;
   let commands: string[] = []; // The page's, whose words reach the session as another text.
@@ -51,6 +76,7 @@ export default function neosianRemote(pi: ExtensionAPI) {
       session: ctx.sessionManager.getSessionId(),
       folder: ctx.cwd,
       working: !ctx.isIdle(),
+      before: () => before(ctx),
       prompt: (text: string, waits: boolean, id: string) => prompt(ctx, text, waits, id),
       stop: () => ctx.abort(),
       status: (text?: string) => ctx.ui.setStatus("neosian-remote", text ? `neosian: ${text}` : undefined),

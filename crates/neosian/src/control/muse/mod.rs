@@ -3,6 +3,7 @@
 //! that this terminal shows is found by when and where it began.
 
 mod asks;
+mod items;
 mod open;
 mod talk;
 #[cfg(test)]

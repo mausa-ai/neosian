@@ -69,6 +69,7 @@ export default {
       at.one = attach({
         neosian: NEOSIAN, agent: "opencode", session, folder,
         working: data.session.status(session) === "running",
+        before: () => before(at),
         prompt: async (text, _waits, id) => {
           const [, name, args = ""] = COMMAND.exec(text) ?? [];
           if (name) return command(at, id, name, args);
@@ -79,6 +80,24 @@ export default {
         status: (text) => { at.status = text ? `neosian: ${text}` : ""; say(); },
       });
       void waiting(at);
+    };
+
+    /** What was said before, as OpenCode keeps it: the newest come first. */
+    const before = async ({ session, folder }) => {
+      const { data: read } = await client.message.list({ sessionID: session, limit: 200, order: "desc" });
+      return read.toReversed().flatMap(({ type, time, text, content = [] }) => {
+        const at = time?.created ? new Date(time.created).toISOString() : undefined;
+        if (type === "user") return text ? [{ at, from: "terminal", text }] : [];
+        if (type === "synthetic") return text ? [{ at, from: "other", text }] : [];
+        if (type !== "assistant") return [];
+        return content.flatMap((part) => {
+          if (part.type === "text") return part.text ? [{ at, from: "agent", text: part.text }] : [];
+          if (part.type !== "tool") return [];
+          const { status, input, content: gave, error } = part.state ?? {};
+          const about = detail(typeof input === "object" && input ? input : {}, folder);
+          return [{ at, tool: part.name, detail: about, output: error?.message ?? written(gave), ok: status !== "error" }];
+        });
+      });
     };
 
     /** What was asked before the page could be told of it. */

@@ -10,6 +10,7 @@ const AGAIN = 60000; // and after this when it does not last.
 const TRIES = 5;
 const LONGEST = 1 << 20;
 const SHOWN = 8000; // The process shortens what the page shows; this only spares the pipe.
+const PATIENCE = 3000; // How long the agent may take to find what was said before.
 const PIECE = 250; // How often what the agent says is passed on, in milliseconds.
 
 const MAIN = ["command", "filePath", "file_path", "path", "url"];
@@ -30,6 +31,19 @@ export function detail(input = {}, folder = "") {
   const found = [...MAIN, "pattern", "query", "description"].find((key) => isText(input[key]));
   const first = input.questions?.[0]?.question;
   return shorter(found ? named(input[found], folder) : isText(first) ? first : "");
+}
+
+const MOST = 1 << 20; // Of what was before, as much as a page wants to read.
+/** Of what was said before, the newest parts that fit, each no longer than the page shows. */
+export function newest(all) {
+  let left = MOST;
+  const from = all.findLastIndex((one) => {
+    if (one.text) one.text = shorter(one.text);
+    if (one.output) one.output = one.output.slice(0, SHOWN / 4);
+    left -= JSON.stringify(one).length;
+    return left < 0;
+  });
+  return all.slice(from + 1);
 }
 
 /** Everything the person has to see before they say yes: nothing of it is left out. */
@@ -54,16 +68,30 @@ export function call(input = {}, folder = "") {
 }
 
 /**
- * `prompt(text, waits)` gives the agent the person's words, `stop()` ends its turn and
+ * `before()` gives what was said before this began, the oldest first, and `prompt(text, waits)` gives the agent the person's words, `stop()` ends its turn and
  * `status(text)` is what the terminal says of remote control, or nothing when it is off.
  */
-export function attach({ neosian, agent, session, folder, working = false, prompt, stop, status = () => {} }) {
+export function attach({ neosian, agent, session, folder, working = false, before, prompt, stop, status = () => {} }) {
   const asks = new Map(); // What the agent asks now, and how to answer it.
   let later = []; // The page's prompts that the agent has not begun.
   let child, timer, pace, tries = 0, over = false;
   let model = "", step = "", words = "";
 
-  const tell = (event) => { child?.stdin.write(JSON.stringify(event) + "\n"); };
+  let held; // What is told while the agent still looks for what was before, which comes first.
+
+  const tell = (event) => {
+    if (held) held.push(event);
+    else child?.stdin.write(JSON.stringify(event) + "\n");
+  };
+  const begin = async (mine) => {
+    const late = new Promise((resolve) => { setTimeout(resolve, PATIENCE).unref?.(); });
+    const all = await Promise.race([Promise.resolve().then(before), late]).catch(() => undefined);
+    if (child !== mine) return;
+    const rest = held;
+    held = undefined;
+    if (all?.length) tell({ kind: "before", all: newest(all) });
+    rest.forEach(tell);
+  };
   const flush = () => {
     clearTimeout(pace);
     pace = undefined;
@@ -121,6 +149,8 @@ export function attach({ neosian, agent, session, folder, working = false, promp
       { cwd: folder, stdio: ["pipe", "pipe", "ignore"] });
     child = mine;
     mine.stdin.on("error", () => {});
+    held = before && [];
+    if (before) void begin(mine);
     // What the page has to know of the session as it stands.
     if (model) tell({ kind: "model", model });
     if (working) tell({ kind: "start", begun: null });
@@ -136,6 +166,7 @@ export function attach({ neosian, agent, session, folder, working = false, promp
     mine.on("close", () => {
       if (over || child !== mine) return;
       child = undefined;
+      held = undefined;
       later = [];
       status(undefined);
       if (Date.now() - began > AGAIN) tries = 0;

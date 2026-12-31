@@ -1,12 +1,13 @@
 //! One session in Codex's terminal, as the page follows it.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
 use super::{asks, word};
 use crate::control::session::{Ask, Session};
+use crate::store::time::Stamp;
 
 /// What Codex's terminal says for the person when they begin a plan.
 const BEGIN: &str = "Implement the plan.";
@@ -24,6 +25,61 @@ pub enum Aside {
 /// do. The IDs it gives begin with the time, those of a window are random.
 fn is_queued(id: Option<&str>) -> bool {
     id.and_then(|id| id.as_bytes().get(14)) == Some(&b'7')
+}
+
+/// What a step of the agent is: its name, what it is about, and what came of it.
+fn step<'a>(one: &'a Value, folder: &Path) -> Option<(&'a str, String, String)> {
+    match word(one, "type") {
+        "commandExecution" => {
+            let command = asks::bare(word(one, "command"));
+            Some(("Shell", command, word(one, "aggregatedOutput").to_owned()))
+        }
+        "fileChange" => {
+            let paths = asks::paths(&one["changes"], folder);
+            Some(("Edit", paths, String::new()))
+        }
+        "mcpToolCall" => {
+            let about = format!("{} {}", word(one, "server"), one["arguments"]);
+            let parts = one["result"]["content"].as_array().into_iter().flatten();
+            let output: Vec<&str> = parts.map(|part| word(part, "text")).collect();
+            Some((word(one, "tool"), about, output.join("\n")))
+        }
+        "webSearch" => Some(("Search", word(one, "query").to_owned(), String::new())),
+        _ => None,
+    }
+}
+
+/// What a person wrote, or what came from elsewhere.
+fn prompt(one: &Value) -> (String, &'static str) {
+    let parts = one["content"].as_array().into_iter().flatten();
+    let from = if is_queued(one["clientId"].as_str()) {
+        "other"
+    } else {
+        "terminal"
+    };
+    (parts.map(|part| word(part, "text")).collect(), from)
+}
+
+/// The turns that were over when this joined, as the page tells of what was before.
+fn earlier(turns: &[Value], folder: &Path) -> Vec<Value> {
+    let parts = turns.iter().flat_map(|turn| {
+        let at = turn["startedAt"].as_i64();
+        let at = at.and_then(|at| at.checked_mul(1_000_000));
+        let at = at.map(|at| Stamp::from_micros(at).z());
+        let items = turn["items"].as_array().into_iter().flatten();
+        items.filter_map(move |one| match word(one, "type") {
+            "userMessage" => {
+                let (text, from) = prompt(one);
+                Some(json!({"at": at, "from": from, "text": text}))
+            }
+            "agentMessage" => Some(json!({"at": at, "from": "agent", "text": word(one, "text")})),
+            _ => step(one, folder).map(|(tool, detail, output)| {
+                let ok = one["status"].as_str().is_none_or(|one| one == "completed");
+                json!({"at": at, "tool": tool, "detail": detail, "output": output, "ok": ok})
+            }),
+        })
+    });
+    parts.collect()
 }
 
 pub struct Thread {
@@ -77,18 +133,25 @@ impl Thread {
     /// if it was since `since`.
     pub fn join(&mut self, found: &Value, since: i64) {
         self.joined = true;
+        let turns = found["thread"]["turns"].as_array();
+        let turns = turns.map_or(&[][..], Vec::as_slice);
+        // Its first turn is told as it goes, unless it was over before.
+        let told = |turn: &Value| {
+            word(turn, "status") == "inProgress"
+                || turn["startedAt"].as_i64().is_some_and(|at| at >= since)
+        };
+        let news = turns.last().filter(|turn| told(turn));
+        let old = &turns[..turns.len() - usize::from(news.is_some())];
+        self.session.before(&earlier(old, &self.folder));
         word(found, "model").clone_into(&mut self.model);
         self.session.model(&self.model);
-        let turns = found["thread"]["turns"].as_array();
-        let Some(last) = turns.and_then(|turns| turns.last()) else {
+        let Some(last) = news.filter(|last| self.last != word(last, "id")) else {
+            if !turns.is_empty() {
+                self.turn = None;
+            }
             return;
         };
         let runs = word(last, "status") == "inProgress";
-        let news = last["startedAt"].as_i64().is_some_and(|at| at >= since);
-        if self.last == word(last, "id") || !(runs || news) {
-            self.turn = None;
-            return;
-        }
         self.begin(word(last, "id"));
         for one in last["items"].as_array().into_iter().flatten() {
             self.item(one, false);
@@ -139,26 +202,7 @@ impl Thread {
     pub fn item(&mut self, one: &Value, ended: bool) {
         let id = word(one, "id");
         let kind = word(one, "type");
-        // Its name, what it is about, and what came of it.
-        let step = match kind {
-            "commandExecution" => {
-                let command = asks::bare(word(one, "command"));
-                Some(("Shell", command, word(one, "aggregatedOutput").to_owned()))
-            }
-            "fileChange" => {
-                let paths = asks::paths(&one["changes"], &self.folder);
-                Some(("Edit", paths, String::new()))
-            }
-            "mcpToolCall" => {
-                let about = format!("{} {}", word(one, "server"), one["arguments"]);
-                let parts = one["result"]["content"].as_array().into_iter().flatten();
-                let output: Vec<&str> = parts.map(|part| word(part, "text")).collect();
-                Some((word(one, "tool"), about, output.join("\n")))
-            }
-            "webSearch" => Some(("Search", word(one, "query").to_owned(), String::new())),
-            _ => None,
-        };
-        if let Some((tool, about, output)) = step {
+        if let Some((tool, about, output)) = step(one, &self.folder) {
             if ended {
                 let status = one["status"].as_str();
                 self.session
@@ -169,14 +213,11 @@ impl Thread {
         }
         match kind {
             "userMessage" if !ended => {
-                let parts = one["content"].as_array().into_iter().flatten();
-                let text: String = parts.map(|part| word(part, "text")).collect();
+                let (text, from) = prompt(one);
                 if self.sent.as_ref() == Some(&text) {
                     self.sent = None;
                 } else {
-                    let id = one["clientId"].as_str();
-                    let from = if is_queued(id) { "other" } else { "terminal" };
-                    self.session.said(id, &text, from);
+                    self.session.said(one["clientId"].as_str(), &text, from);
                     self.settle();
                 }
             }

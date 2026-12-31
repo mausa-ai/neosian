@@ -16,6 +16,8 @@ const PIECE = 250; // How often what Claude says is passed on, in milliseconds.
 const SOON = 2000; // A process that ended by accident is started again after this,
 const AGAIN = 60000; // and after this when it does not last.
 const TRIES = 5;
+const BEFORE = 400; // How many messages from before the page can read, where nothing is recorded,
+const MOST = 1 << 20; // and how much of them.
 
 let interactive = false;
 let folder = '';
@@ -98,6 +100,23 @@ function question(tool, input) {
   asked.change = change ? take(change) : null;
   asked.more = others(rest);
   return asked;
+}
+
+/** What was said before this began. The process has it in memory alone. */
+async function earlier($) {
+  const all = [];
+  let read;
+  try { read = await $.session.messages({ last: BEFORE }); } catch { return all; }
+  if (!Array.isArray(read)) return all;
+  for (const { role, text, toolUses = [] } of read) {
+    if (text) all.push({ from: role === 'user' ? 'terminal' : 'agent', text: shorter(text) });
+    for (const { tool, input, text: gave, isError } of toolUses) {
+      all.push({ tool, detail: detail(input ?? {}), output: (gave ?? '').slice(0, SHOWN / 4), ok: !isError });
+    }
+  }
+  let left = MOST;
+  const from = all.findLastIndex(one => { left -= JSON.stringify(one).length; return left < 0; });
+  return all.slice(from + 1);
 }
 
 const same = (one, other) => JSON.stringify(one) === JSON.stringify(other);
@@ -241,6 +260,9 @@ async function attach($, id, open = false) {
   try {
     ({ neosian } = JSON.parse(await $.fs.read($.plugin.root + '/bridge.json')));
     if (typeof neosian !== 'string' || !neosian) throw new Error('no neosian');
+    const all = await earlier($);
+    if (mine !== life) return;
+    if (all.length) early.unshift({ kind: 'before', all });
     const { token } = await $.process.open({
       argv: [neosian, 'remote', 'attach', '--agent', AGENT, '--session', id, '--folder', folder] });
     if (mine !== life) { await $.process.close({ token }); return; }

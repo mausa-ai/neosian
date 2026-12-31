@@ -145,6 +145,13 @@ impl Session {
         }
     }
 
+    /// What was said and done before, the oldest first. Nothing else is told before it.
+    pub fn before(&self, all: &[Value]) {
+        if !all.is_empty() {
+            self.tell(&json!({"kind": "before", "all": all}));
+        }
+    }
+
     /// What the person sent since the last look. A prompt is on the page from
     /// here on, and waits until the agent begins it or it is refused.
     pub fn orders(&mut self) -> Vec<Order> {

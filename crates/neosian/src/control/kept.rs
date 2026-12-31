@@ -170,6 +170,11 @@ impl Kept {
         let Ok(Value::Object(mut event)) = serde_json::from_str(line) else {
             return;
         };
+        if let (Some("before"), Some(Value::Array(all))) =
+            (event.get("kind").and_then(Value::as_str), event.get("all"))
+        {
+            return self.begins_with(all);
+        }
         let word = |key: &str| event.get(key).and_then(Value::as_str);
         let Some(kind) = word("kind").filter(|kind| KINDS.contains(kind)) else {
             return;
@@ -297,5 +302,6 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+mod before;
 #[cfg(test)]
 mod tests;

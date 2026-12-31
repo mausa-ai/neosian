@@ -291,3 +291,64 @@ fn nothing_is_too_heavy_to_be_given_out() {
     }
     assert_eq!(answer(&mut kept, "7", true), None);
 }
+
+#[test]
+fn what_was_before_comes_first_and_only_once() {
+    let mut kept = Kept::new("shop");
+    let long = "x".repeat(20_001);
+    take(
+        &mut kept,
+        &json!({"kind": "before", "all": [
+            {"at": "2026-12-31T09:00:00Z", "from": "terminal", "text": long},
+            {"from": "agent", "text": long},
+            {"tool": "Bash", "detail": "make", "output": long, "ok": false},
+            {"from": "remote", "text": "Never from here"},
+            {"from": "agent", "text": " "},
+            7,
+        ]}),
+    );
+    take(&mut kept, &json!({"kind": "start", "begun": null}));
+    // Once a page counts the events, nothing can come before them.
+    take(
+        &mut kept,
+        &json!({"kind": "before", "all": [{"from": "agent", "text": "Late"}]}),
+    );
+    let all = all(&kept);
+    let kinds: Vec<_> = all
+        .iter()
+        .map(|one| one["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["before", "before", "before", "start"]);
+    let long = |one: &Value, key: &str| one[key].as_str().unwrap().chars().count();
+    assert_eq!(all[0]["at"], "2026-12-31T09:00:00Z");
+    assert_eq!(
+        (&all[1]["at"], &all[2]["ok"]),
+        (&Value::Null, &json!(false))
+    );
+    assert_eq!(long(&all[0], "text"), 20_002);
+    assert_eq!(
+        (long(&all[1], "text"), long(&all[2], "output")),
+        (6_002, 1_502)
+    );
+    // It says nothing of what the session does now.
+    let mut quiet = Kept::new("shop");
+    let asked = quiet.shown();
+    take(
+        &mut quiet,
+        &json!({"kind": "before", "all": [{"from": "terminal", "text": "Hi"}]}),
+    );
+    assert_eq!(quiet.shown(), asked);
+}
+
+#[test]
+fn the_newest_of_what_was_before_is_kept() {
+    let mut kept = Kept::new("shop");
+    let text = "x".repeat(5_990);
+    let part = |n: u64| json!({"from": "agent", "text": format!("{n} {text}")});
+    let parts: Vec<_> = (0..1_000).map(part).collect();
+    take(&mut kept, &json!({"kind": "before", "all": parts}));
+    let last: Value = serde_json::from_str(kept.events.back().unwrap()).unwrap();
+    assert!(last["text"].as_str().unwrap().starts_with("999 "));
+    assert!(kept.bytes <= 1024 * 1024 && kept.events.len() > 150);
+    assert_eq!(kept.first, 1);
+}

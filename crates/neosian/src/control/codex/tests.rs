@@ -193,10 +193,20 @@ fn what_a_session_did_before_is_not_told_as_news() {
     let mut stage = Stage::new();
     let page = stage.session(&["one"], json!({"cwd": "/work/shop", "source": "cli"}));
     stage.look(&["one"]);
-    let old = json!({"id": "t0", "status": "completed", "startedAt": 5, "items": [typed("Old")]});
+    let ran = json!({"type": "commandExecution", "id": "c", "command": "make",
+        "status": "failed", "aggregatedOutput": "no rule"});
+    let said = json!({"type": "agentMessage", "id": "m", "text": "Done."});
+    let items = [typed("Old"), ran, said];
+    let old = json!({"id": "t0", "status": "completed", "startedAt": 5, "items": items});
     let found = json!({"model": "", "thread": {"turns": [old]}});
     stage.answers("thread/resume", "result", found);
-    assert_eq!(kinds(&page), [""; 0]);
+    let at = "1970-01-01T00:00:05Z";
+    let before = json!({"kind": "before", "all": [
+        {"at": at, "from": "terminal", "text": "Old"},
+        {"at": at, "tool": "Shell", "detail": "make", "output": "no rule", "ok": false},
+        {"at": at, "from": "agent", "text": "Done."},
+    ]});
+    assert_eq!(heard(&page), [before]);
     stage.sends(&page, &prompt("p", "Go"));
     assert!(stage.called("turn/start").is_some());
 }

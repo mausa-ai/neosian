@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::asks;
+use super::items::{brought, earlier, output, step};
 use super::open::Open;
 use crate::control::rpc::{Message, Rpc, Wire};
 use crate::control::session::{Order, Session};
@@ -68,16 +69,8 @@ pub struct Talk<Line> {
     calls: BTreeSet<String>,
 }
 
-fn word<'a>(value: &'a Value, key: &str) -> &'a str {
+pub fn word<'a>(value: &'a Value, key: &str) -> &'a str {
     value[key].as_str().unwrap_or("")
-}
-
-/// What a call gave back. Muse's shell wraps it in facts about the run.
-fn output(item: &Value) -> String {
-    let text = word(item, "visibleOutput");
-    let inner = serde_json::from_str::<Value>(text).ok();
-    let inner = inner.and_then(|inner| inner["output"].as_str().map(str::to_owned));
-    inner.unwrap_or_else(|| text.to_owned())
 }
 
 impl<Line: Wire> Talk<Line> {
@@ -216,13 +209,19 @@ impl<Line: Wire> Talk<Line> {
         let about = &found["session"];
         self.folder = PathBuf::from(word(about, "workspaceRoot"));
         let mut session = open(&self.id, &self.folder);
+        let runs = about["activeTurnId"].as_str();
+        let items = found["history"]["items"].as_array();
+        let items = items.map_or(&[][..], Vec::as_slice);
+        let over = |one: &&Value| runs.is_none_or(|turn| one["turnId"] != turn);
+        let before = items.iter().filter(over);
+        let before = before.filter_map(|one| earlier(one, &self.folder));
+        session.before(&before.collect::<Vec<_>>());
         session.model(word(about, "modelId"));
         self.session = Some(session);
         // What the running turn did before is told now.
-        if let Some(turn) = about["activeTurnId"].as_str() {
+        if let Some(turn) = runs {
             self.begin(turn);
-            let items = found["history"]["items"].as_array();
-            for one in items.into_iter().flatten() {
+            for one in items {
                 if one["turnId"] == turn {
                     self.item(one, one["status"] != "inProgress");
                 }
@@ -295,13 +294,8 @@ impl<Line: Wire> Talk<Line> {
                 return session.said(page.as_deref(), text, "terminal");
             }
             "peerMessage" | "scheduledFire" => {
-                let text = if text.is_empty() {
-                    word(one, "fallbackText")
-                } else {
-                    text
-                };
                 return if ended {
-                    session.said(None, text, "other")
+                    session.said(None, brought(one), "other")
                 };
             }
             "agentMessage" => {
@@ -312,10 +306,11 @@ impl<Line: Wire> Talk<Line> {
             }
             // The question itself is on the page.
             "toolCall" if word(one, "tool") == "request_user_input" => return,
-            "toolCall" => (word(one, "tool"), asks::about(&one["args"], &self.folder)),
             "compaction" => return self.compacts(one, ended),
-            "userShell" => ("Shell", word(one, "commandText").to_owned()),
-            _ => return,
+            _ => match step(one, &self.folder) {
+                Some(step) => step,
+                None => return,
+            },
         };
         if self.calls.insert(id.into()) {
             session.tool(id, tool, &about);

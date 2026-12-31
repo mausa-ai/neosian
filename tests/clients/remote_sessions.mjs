@@ -93,7 +93,7 @@ test('OpenCode finds the window part beside an empty server part', async () => {
   assert.equal(await server.setup(), undefined);
 });
 
-async function opencode({ tabs = [], shown, asked = [] }) {
+async function opencode({ tabs = [], shown, asked = [], messages = async () => ({ data: [] }) }) {
   const state = { shown, tabs, did: [], line: null, fails: null, status: 'idle' };
   let hear, place = 0;
   const did = (what, answer) => async input => {
@@ -112,6 +112,7 @@ async function opencode({ tabs = [], shown, asked = [] }) {
       },
       permission: { list: async () => ({ data: asked }), reply: did('permission') },
       command: { list: async () => ({ data: [{ name: 'greet' }] }) },
+      message: { list: messages },
     },
     data: {
       listen: handler => { hear = handler; return () => { hear = undefined; }; },
@@ -304,11 +305,11 @@ test('a process that ends by accident is started again, and hears what is open',
   stop();
 });
 
-async function pi(session, { mode = 'tui' } = {}) {
+async function pi(session, { mode = 'tui', branch = [] } = {}) {
   const handlers = {};
   const state = { did: [], status: undefined, idle: true, pending: false };
   const at = {
-    mode, cwd: root, model: { id: 'm-1' }, sessionManager: { getSessionId: () => session },
+    mode, cwd: root, model: { id: 'm-1' }, sessionManager: { getSessionId: () => session, getBranch: () => branch },
     isIdle: () => state.idle, hasPendingMessages: () => state.pending,
     abort: () => state.did.push(['abort']), compact: options => state.did.push(['compact', options]),
     ui: { setStatus: (_key, text) => { state.status = text; } },
@@ -324,6 +325,49 @@ async function pi(session, { mode = 'tui' } = {}) {
   const message = (role, content, more = {}) => event('message_start', { message: { role, content, ...more } });
   return { state, event, message, at };
 }
+
+const PAST = '2026-12-31T09:00:00.000Z';
+const BEFORE = { kind: 'before', all: [
+  { at: PAST, from: 'terminal', text: 'Fix it' },
+  { at: PAST, from: 'agent', text: 'I look.' },
+  { at: PAST, tool: 'shell', detail: 'make', output: 'no rule', ok: false },
+] };
+
+test('what was said in OpenCode before comes before what happens now', async () => {
+  let give;
+  const asked = [];
+  const { event } = await opencode({ shown: 'oc-9', messages: input => { asked.push(input); return new Promise(resolve => { give = resolve; }); } });
+  await told('oc-9', 'argv');
+  event('execution.started', 'oc-9');
+  assert.deepEqual(await nothing('oc-9'), []);
+  assert.deepEqual(asked, [{ sessionID: 'oc-9', limit: 200, order: 'desc' }]);
+  const time = { created: Date.parse(PAST) };
+  give({ data: [
+    { type: 'idle', time },
+    { type: 'assistant', time, content: [{ type: 'reasoning', text: 'Hm' }, { type: 'text', text: 'I look.' },
+      { type: 'tool', id: 't', name: 'shell', state: { status: 'error', input: { command: 'make' }, error: { message: 'no rule' } } }] },
+    { type: 'user', time, text: 'Fix it' },
+  ] });
+  assert.deepEqual(await told('oc-9', 'start'), [BEFORE, { kind: 'start', begun: null }]);
+  // One that cannot say is directed all the same.
+  const other = await opencode({ shown: 'oc-10', messages: async () => { throw new Error('unknown'); } });
+  await told('oc-10', 'argv');
+  other.event('execution.started', 'oc-10');
+  assert.deepEqual(await told('oc-10', 'start'), [{ kind: 'start', begun: null }]);
+});
+
+test('what was said in Pi before comes first', async () => {
+  const entry = message => ({ type: 'message', timestamp: PAST, message });
+  await pi('pi-9', { branch: [
+    { type: 'model_change', timestamp: PAST },
+    entry({ role: 'user', content: 'Fix it' }),
+    entry({ role: 'assistant', content: [{ type: 'thinking', thinking: 'Hm' }, { type: 'text', text: 'I look.' },
+      { type: 'toolCall', id: 't', name: 'shell', arguments: { command: 'make' } }] }),
+    entry({ role: 'toolResult', toolCallId: 't', isError: true, content: [{ type: 'text', text: 'no rule' }] }),
+  ] });
+  const [, before, model] = await told('pi-9', 'model');
+  assert.deepEqual([before, model.kind], [BEFORE, 'model']);
+});
 
 test('an open Pi session is directed until Pi leaves it', async () => {
   const { state, event, message } = await pi('pi-1');

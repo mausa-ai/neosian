@@ -309,9 +309,13 @@ fn a_turn_that_runs_when_it_is_joined_is_told_from_its_start() {
     let about = json!({"activeTurnId": "t1"});
     let stage = Stage::joined(about, json!([old, new, words]), open);
     let all = stage.heard();
-    assert_eq!(kinds(&all), ["model", "start", "said", "text", "ask"]);
     assert_eq!(
-        (&all[2]["text"], &all[3]["add"]),
+        kinds(&all),
+        ["before", "model", "start", "said", "text", "ask"]
+    );
+    assert_eq!(all[0]["all"], json!([{"from": "terminal", "text": "Old"}]));
+    assert_eq!(
+        (&all[3]["text"], &all[4]["add"]),
         (&json!("New"), &json!("Half"))
     );
 }
@@ -430,4 +434,27 @@ fn it_goes_along_with_its_terminal_and_with_no_other() {
     // What another session does is not this one's.
     stage.says("turn/started", json!({"sessionId": "three", "turnId": "t"}));
     assert!(stage.heard().is_empty());
+}
+
+#[test]
+fn what_was_before_the_running_turn_is_told_first() {
+    let items = json!([
+        {"kind": "userMessage", "turnId": "t0", "itemId": "a", "text": "Fix it"},
+        {"kind": "toolCall", "turnId": "t0", "itemId": "b", "tool": "shell", "status": "completed",
+            "args": r#"{"command": "make"}"#, "visibleOutput": "ok"},
+        {"kind": "agentMessage", "turnId": "t0", "itemId": "c", "text": "Done."},
+        {"kind": "userMessage", "turnId": "t1", "itemId": "d", "text": "More"},
+    ]);
+    let stage = Stage::joined(json!({"activeTurnId": "t1"}), items, json!({}));
+    let heard = stage.heard();
+    assert_eq!(
+        heard[0],
+        json!({"kind": "before", "all": [
+            {"from": "terminal", "text": "Fix it"},
+            {"tool": "shell", "detail": "make", "output": "ok", "ok": true},
+            {"from": "agent", "text": "Done."},
+        ]})
+    );
+    let rest: Vec<_> = heard[1..].iter().map(|one| &one["kind"]).collect();
+    assert_eq!(rest, ["model", "start", "said"]);
 }

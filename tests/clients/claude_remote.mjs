@@ -20,7 +20,7 @@ async function harness(extra = {}) {
   const $ = {
     plugin: { root: '/plugin' },
     clock: { after: (ms, fn) => { timers.push({ ms, fn }); return { cancel: () => {} }; } },
-    session: { id: async () => 'native-1' },
+    session: { id: async () => 'native-1', ...(extra.messages && { messages: extra.messages }) },
     turn: { abort: async ({ turnId }) => { aborted.push(turnId); } },
     command: {
       list: async () => [{ name: 'compact', source: 'builtin' }, { name: 'model', source: 'builtin' },
@@ -114,6 +114,41 @@ test('only an interactive session is attached', async () => {
     const quiet = await harness(extra);
     await quiet.run('session.start', { isInteractive: true, cwd: '/x', surface: 'terminal' });
     assert.equal(quiet.children.length + quiet.timers.length, 0);
+  }
+});
+
+test('what was said before comes first, and an older Claude Code goes on without it', async () => {
+  const long = 'x'.repeat(9000);
+  const asked = [];
+  const host = await harness({ messages: async args => { asked.push(args); return [
+    { role: 'user', text: 'Fix it', toolUses: [] },
+    { role: 'assistant', text: 'I look.', toolUses: [
+      { tool_use_id: 'c', tool: 'Bash', input: { command: 'make' }, text: long },
+      { tool_use_id: 'd', tool: 'Read', input: { file_path: '/work/shop/a.py' }, text: 'no', isError: true }] },
+    { role: 'user', text: '', toolUses: [], toolResults: [] },
+  ]; } });
+  await host.run('session.start', { isInteractive: true, cwd: '/work/shop', surface: 'terminal' });
+  await host.run('turn.start', { turnId: 't1', text: 'More' });
+  assert.deepEqual(asked, [{ last: 400 }]);
+  assert.deepEqual(host.sent(), [
+    { kind: 'before', all: [
+      { from: 'terminal', text: 'Fix it' },
+      { from: 'agent', text: 'I look.' },
+      { tool: 'Bash', detail: 'make', output: 'x'.repeat(2000), ok: true },
+      { tool: 'Read', detail: 'a.py', output: 'no', ok: false },
+    ] },
+    { kind: 'start', begun: null },
+  ]);
+  // The oldest is left out where all of it is more than a page reads.
+  const much = await harness({ messages: async () => Array.from({ length: 400 }, (_, n) => ({ role: 'user', text: `${n} ${long}`, toolUses: [] })) });
+  await much.run('session.start', { isInteractive: true, cwd: '/work/shop', surface: 'terminal' });
+  const [{ all }] = much.sent();
+  assert.ok(all.length > 100 && all.length < 140);
+  assert.match(all.at(-1).text, /^399 /);
+  for (const messages of [async () => ({ deny: 'no' }), async () => { throw new Error('unknown'); }]) {
+    const quiet = await harness({ messages });
+    await quiet.run('session.start', { isInteractive: true, cwd: '/work/shop', surface: 'terminal' });
+    assert.deepEqual([quiet.children.length, quiet.sent()], [1, []]);
   }
 });
 
