@@ -19,6 +19,7 @@ mod pipe;
 pub mod prepare;
 #[cfg(unix)]
 mod rpc;
+mod sealed;
 #[cfg(unix)]
 mod session;
 mod signed;

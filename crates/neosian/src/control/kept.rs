@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value, json};
 
 use super::given::{MOST, Saved};
+use super::sealed::length;
 use crate::chat::crypto::{b64, random, sha256};
 use crate::chat::people::one_line;
 use crate::store::time::Stamp;
@@ -17,10 +18,10 @@ const SHOWN: usize = 6_000;
 pub const PROMPT: usize = 20_000;
 const EVENTS: usize = 5_000;
 const BYTES: usize = 4 * 1024 * 1024;
-/// One event, and all of one answer, as they are inside a frame. The host takes
-/// frames of 256 KiB.
-const ONE: usize = 100_000;
-const ANSWER: usize = 180_000;
+/// One event, and all of one answer, as they are inside a frame, sealed. The host takes
+/// 131,072 characters of the one and frames of 256 KiB.
+const ONE: usize = 131_072;
+const ANSWER: usize = 200_000;
 const MANY: usize = 1_000;
 const KINDS: [&str; 12] = [
     "model", "said", "now", "refused", "start", "text", "tool", "done", "ask", "answered", "end",
@@ -103,9 +104,9 @@ fn shorten(event: &mut Map<String, Value>, longest: usize) {
     }
 }
 
-/// Its length as a string inside a frame.
+/// Its length inside a frame, once it is sealed, with its quotes and a comma.
 fn weight(event: &str) -> usize {
-    json!(event).to_string().len()
+    length(event.len()) + 3
 }
 
 /// Whether a question says what it is about.

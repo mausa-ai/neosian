@@ -424,6 +424,19 @@ fn the_agent_is_busy_from_the_moment_it_is_given_a_prompt() {
 }
 
 #[test]
+fn a_step_in_any_language_fits_the_list_once_it_is_sealed() {
+    let mut kept = Kept::new("shop");
+    take(&mut kept, &json!({"kind": "start"}));
+    let (tool, detail) = ("\u{1f980}".repeat(200), "\u{1f980}\u{4e2d}".repeat(200));
+    let step = json!({"kind": "tool", "id": "1", "tool": tool, "detail": detail});
+    take(&mut kept, &step);
+    let line = kept.doing().unwrap();
+    assert!(crate::control::sealed::length(line.len()) <= 1_024);
+    let said: Value = serde_json::from_str(line).unwrap();
+    assert!(said["detail"].as_str().unwrap().chars().count() > 40);
+}
+
+#[test]
 fn the_list_hears_the_newest_step_of_the_turn_that_runs() {
     let mut kept = Kept::new("shop");
     let heard = |kept: &Kept| {

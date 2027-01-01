@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import random
 import re
 import struct
@@ -14,8 +15,9 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from cryptography.exceptions import InvalidTag
 
-from tests.contract.chat_crypto import b64, unb64
+from tests.contract.chat_crypto import b64
 from tests.contract.profile_support import run
 from tests.contract.remote_support import (
     Keys,
@@ -177,17 +179,17 @@ def test_a_page_sees_what_the_agent_looked_at(binary: Binary, host: RemoteHost) 
         assert set(named) == {"id", "width", "height"}
         assert "data" not in event and len(found["events"]) == 3
 
-        small = unb64(session.sees(named["id"]))
+        small = session.sees(named["id"])
         assert small[:3] == b"\xff\xd8\xff" or small[:4] == b"\x89PNG"
         large = session.sees(named["id"], "large")
-        assert len(small) <= 48 * 1024 < len(unb64(large)) <= 1536 * 1024
-        assert len(large) > 131_072, "in more than one part"
+        assert len(small) <= 48 * 1024 < len(large) <= 1520 * 1024
+        assert session.passed[-1]["parts"] > 1
         # The file itself never goes out, with all that a camera or a tool wrote in it.
         assert b"private note" in file
-        assert b"private note" not in unb64(large) + small
+        assert b"private note" not in large + small
 
-        assert session.sees("0" * 32) == ""
-        assert session.sees(named["id"], run="0" * 32) == ""
+        assert session.sees("0" * 32) == b""
+        assert session.sees(named["id"], run="0" * 32) == b""
         # Whom the person did not let in gets no answer, nor one with another's words.
         stranger = Keys(host.account)
         for other in ({"keys": stranger}, {"of": "another"}, {"at": 1}):
@@ -205,7 +207,7 @@ def test_a_page_sees_what_the_agent_looked_at(binary: Binary, host: RemoteHost) 
         assert session.stands()["on"] is False
         turn(binary, True)
         session.ready()
-        assert session.sees(named["id"]) == ""
+        assert session.sees(named["id"]) == b""
 
 
 def test_the_page_is_told_that_the_session_closed(
@@ -266,7 +268,7 @@ def test_only_what_the_person_signed_for_this_session_reaches_it(
         def prompt(**other: Any) -> dict[str, Any]:
             return session.command("prompt", json.dumps(ours), **other)
 
-        changed = {**prompt(), "body": body("theirs")}
+        changed = {**prompt(), "body": prompt()["body"]}
         for forged in (
             changed,
             {**prompt(), "id": "another"},
@@ -301,6 +303,61 @@ def test_only_what_the_person_signed_for_this_session_reaches_it(
         assert session.line()["event"] == "watched"
         session.page(**session.visit(run_, 0, "x", at=now - 1000))
         assert "the clock" in session.line()["status"]
+
+
+def test_the_host_cannot_read_what_it_passes_on(
+    binary: Binary, host: RemoteHost
+) -> None:
+    folder = str(binary.directory / "secret-shop")
+    with attached(binary, host, "--folder", folder) as session:
+        run_ = session.ready()["run"]
+        session.does({"kind": "model", "model": "secret-model"}, START)
+        assert "secret-model" in session.stood("working")["about"]
+        session.page(**session.look())
+        step = {"kind": "tool", "id": "1", "tool": "Bash", "detail": "cat secret"}
+        session.does({**SAID, "text": "a secret plan"}, step)
+        while "cat secret" not in (shown := session.stood("working")).get("doing", ""):
+            pass
+        assert set(shown) == {"type", "state", "asked_at", "about", "doing"}
+        assert "a secret plan" in "".join(session.read(run_, 0)["events"])
+        given = session.command("prompt", body("another secret"))
+        session.page(**given)
+        session.does({"kind": "end"})
+        while session.line().get("text") != "another secret":
+            pass
+        # All of it went over the host, and none of it in words that it can read.
+        assert "secret" not in json.dumps([*session.passed, given])
+
+
+def test_newer_keys_of_the_person_are_taken_and_plain_words_are_not(
+    binary: Binary, host: RemoteHost
+) -> None:
+    with attached(binary, host) as session:
+        run_ = session.ready()["run"]
+        session.page(**session.command("prompt", body("plain"), plain=True, name="a"))
+        for what in ("answer", "now"):
+            session.page(**session.command(what, "{}", plain=True, name=what))
+        given = session.read(run_, 0)["events"]
+        while len(given) < 3:
+            given = session.read(run_, 0)["events"]
+        why = [(one["id"], one["why"]) for one in map(json.loads, given)]
+        assert why == [("a", "keys"), ("answer", "keys"), ("now", "keys")]
+        # They removed another computer: their browser made new keys and sealed them to
+        # this one. What it sends next uses them.
+        links = host.proofs
+        host.ada.seeds.append(os.urandom(32))
+        for public, proof in links.items():
+            host.sealed[public] = host.ada.keyring(public, proof)
+        assert session.line()["event"] == "watched"
+        time.sleep(10)
+        session.page(**session.command("prompt", body("sealed anew"), name="b"))
+        assert session.line() == {"do": "prompt", "id": "b", "text": "sealed anew"}
+        session.does({**SAID, "text": "after"})
+        found = session.read(run_, 3)["events"]
+        assert "after" in "".join(found)
+        with pytest.raises(InvalidTag):
+            last = session.passed[-1]
+            session.opens(run_, last["events"][-1], "event", 4, generation=1)
 
 
 def test_an_answer_counts_once_for_a_question_that_is_open(

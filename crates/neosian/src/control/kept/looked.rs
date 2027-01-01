@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::hex;
-use crate::chat::crypto::{b64, random};
+use crate::chat::crypto::random;
 use crate::chat::picture::{FILE_BYTES, measured, within};
 
 /// One day of one agent has twice as many; hardly any is looked at twice.
@@ -18,8 +18,9 @@ const MANY: usize = 80;
 const BYTES: usize = 48 * 1024 * 1024;
 /// Of one step, as many as its event can name.
 const STEP: usize = 20;
-/// The host passes on as much in one frame, and sixteen of them for a picture.
-const PART: usize = 128 * 1024;
+/// The host passes on 131,072 characters in one frame, which this is when it is sealed,
+/// and sixteen of them for a picture.
+const PART: usize = 95 * 1024;
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -103,30 +104,25 @@ impl Looked {
         };
     }
 
-    /// A picture as text in parts, or none when it is gone or none.
-    pub fn parts(&self, id: &str, size: Size) -> Vec<String> {
+    /// A picture in parts, or none when it is gone or none.
+    pub fn parts(&self, id: &str, size: Size) -> Vec<Vec<u8>> {
         let Some(one) = self.all.iter().find(|one| one.id == id) else {
             return vec![];
         };
         let (side, bytes) = match size {
             Size::Small => (480, 48 * 1024),
-            Size::Large => (2048, 1536 * 1024),
+            Size::Large => (2048, 16 * PART),
         };
         let Ok(made) = within(&one.file, side, bytes) else {
             return vec![];
         };
-        let text = b64(&made.data);
-        let parts = text.as_bytes().chunks(PART);
-        parts
-            .map(|part| String::from_utf8_lossy(part).into_owned())
-            .collect()
+        made.data.chunks(PART).map(<[u8]>::to_vec).collect()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{BYTES, Looked, MANY, STEP, Size};
-    use crate::chat::crypto::unb64;
     use crate::control::kept::Kept;
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD;
@@ -160,7 +156,7 @@ mod tests {
     }
 
     fn sent(looked: &Looked, id: &Value, size: Size) -> Vec<u8> {
-        unb64(&looked.parts(id.as_str().unwrap(), size).concat()).unwrap()
+        looked.parts(id.as_str().unwrap(), size).concat()
     }
 
     #[test]

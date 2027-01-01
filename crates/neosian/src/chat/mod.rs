@@ -29,7 +29,7 @@ mod envelope;
 mod film;
 pub mod hearing;
 pub(crate) mod host;
-mod keys;
+pub mod keys;
 pub mod looked;
 pub mod machine;
 pub mod open;

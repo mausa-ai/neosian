@@ -123,7 +123,9 @@ impl Attached<'_> {
                 if self.is_theirs(place, "answer", &sent) != Verdict::Holds {
                     return Ok(());
                 }
-                let Ok(given) = serde_json::from_str::<Answer>(&sent.body) else {
+                let body = self.opened(place, "answer", &sent);
+                let given = body.and_then(|body| serde_json::from_str::<Answer>(&body).ok());
+                let Some(given) = given else {
                     return Ok(());
                 };
                 let answered = self.kept.answer(&given.ask, &given.of, given.allow);
@@ -142,7 +144,7 @@ impl Attached<'_> {
 
     /// Send one part of a picture that a page waits for. What the session does goes
     /// first each time, however large the picture is.
-    pub(super) fn show(&mut self, socket: &mut Socket) {
+    pub(super) fn show(&mut self, place: &Place, socket: &mut Socket) {
         if self.parts.is_empty() {
             let Some(see) = self.wanted.pop_front() else {
                 return;
@@ -159,9 +161,14 @@ impl Attached<'_> {
                 "data": ""});
             // One that is gone is told with no part.
             self.parts = (0..parts.len().max(1)).map(|_| whole.clone()).collect();
+            let Some(seal) = self.seal(place) else {
+                return;
+            };
+            let all = parts.len().to_string();
             for (at, data) in parts.into_iter().enumerate() {
+                let names = [&*see.picture, size, &at.to_string(), &all];
                 self.parts[at]["part"] = json!(at);
-                self.parts[at]["data"] = json!(data);
+                self.parts[at]["data"] = json!(seal.close("picture", &names, &data));
             }
         }
         if let Some(part) = self.parts.pop_front() {
@@ -171,7 +178,13 @@ impl Attached<'_> {
     }
 
     /// Give every page that waits what is new for it, or tell it that nothing is.
-    pub(super) fn give(&mut self, socket: &mut Socket) {
+    pub(super) fn give(&mut self, place: &Place, socket: &mut Socket) {
+        if self.pages.values().all(|one| one.answered) {
+            return;
+        }
+        let Some(seal) = self.seal(place) else {
+            return;
+        };
         for (watch, asked) in &mut self.pages {
             if asked.answered {
                 continue;
@@ -188,6 +201,10 @@ impl Attached<'_> {
             };
             asked.answered = true;
             asked.at = Instant::now();
+            let sealed = |(number, event): (u64, String)| {
+                seal.close("event", &[&number.to_string()], event.as_bytes())
+            };
+            let events: Vec<_> = (after + 1..).zip(events).map(sealed).collect();
             // A connection that cannot take it is found dead at the next look.
             let _ = socket.say(
                 &json!({"type": "events", "watch": watch, "run": self.kept.run,

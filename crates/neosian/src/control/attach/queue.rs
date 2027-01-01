@@ -86,7 +86,7 @@ impl Waiting {
 }
 
 impl Attached<'_> {
-    fn refuse(&mut self, id: &str, why: &str) {
+    pub(super) fn refuse(&mut self, id: &str, why: &str) {
         let refused = json!({"kind": "refused", "id": id, "why": why});
         self.kept.take(&refused.to_string());
     }
@@ -186,11 +186,16 @@ impl Attached<'_> {
         out: &mut impl Write,
     ) -> io::Result<()> {
         let verdict = self.is_theirs(place, "prompt", sent);
-        let Ok(Prompt { text, files }) = serde_json::from_str(&sent.body) else {
+        if verdict == Verdict::Refused {
+            return Ok(());
+        }
+        let Some(body) = self.opened(place, "prompt", sent) else {
             return Ok(());
         };
-        let empty = text.trim().is_empty() && files.is_empty();
-        if verdict == Verdict::Refused || empty {
+        let Ok(Prompt { text, files }) = serde_json::from_str(&body) else {
+            return Ok(());
+        };
+        if text.trim().is_empty() && files.is_empty() {
             return Ok(());
         }
         let why = match verdict {
@@ -227,11 +232,11 @@ impl Attached<'_> {
 
     /// Where the prompt stands that the person means. One that the agent has is not here.
     fn place_of(&mut self, place: &Place, what: &str, sent: &Command) -> Option<usize> {
-        let which = serde_json::from_str::<Which>(&sent.body);
         if self.is_theirs(place, what, sent) != Verdict::Holds {
             return None;
         }
-        let Which { prompt } = which.ok()?;
+        let body = self.opened(place, what, sent)?;
+        let Which { prompt } = serde_json::from_str(&body).ok()?;
         self.waiting.iter().position(|one| one.id == prompt)
     }
 

@@ -25,8 +25,10 @@ use crate::chat::crypto::{random, sha256};
 use crate::chat::session::{by_now, is_name};
 use crate::chat::socket::{Heard, Refusal, Socket};
 
+mod keys;
 mod page;
 mod queue;
+use keys::Keys;
 use page::{Command, See};
 use queue::Waiting;
 
@@ -118,6 +120,7 @@ struct Attached<'a> {
     name: String,
     lines: Receiver<String>,
     kept: Kept,
+    keys: Option<Keys>,
     pages: BTreeMap<String, Asked>,
     /// The pictures that pages wait for, and what is still to be sent of the first.
     wanted: VecDeque<See>,
@@ -192,6 +195,7 @@ pub fn beside(
         name: hex(&name[..16]),
         lines,
         kept,
+        keys: None,
         pages: BTreeMap::new(),
         wanted: VecDeque::new(),
         parts: VecDeque::new(),
@@ -325,7 +329,12 @@ impl Attached<'_> {
     }
 
     /// Tell the host how the switch stands, and while it is on what the list shows.
-    fn say_how_it_stands(&mut self, socket: &mut Socket, out: &mut impl Write) -> io::Result<()> {
+    fn say_how_it_stands(
+        &mut self,
+        place: &Place,
+        socket: &mut Socket,
+        out: &mut impl Write,
+    ) -> io::Result<()> {
         self.said = Some(self.switch.number.clone());
         let mut here = self.switch.said();
         here["type"] = json!("here");
@@ -335,9 +344,10 @@ impl Attached<'_> {
             self.watched = 0;
             return put(out, &json!({"event": "off", "status": null}));
         }
-        self.shown = self.kept.shown();
-        let mut hello = self.shown.clone();
-        hello["type"] = json!("hello");
+        (self.shown, self.doing) = (self.kept.shown(), None);
+        let Some(mut hello) = self.sealed(place, "hello") else {
+            return Ok(());
+        };
         hello["run"] = json!(self.kept.run);
         hello["agent"] = json!(self.agent);
         // A connection that cannot take it is found dead at the next look.
@@ -347,7 +357,7 @@ impl Attached<'_> {
 
     /// The list hears at once how the agent stands. What it does leaves this computer only while
     /// a page shows the list, and as that changes many times a second, only every now and then.
-    fn say_what_changed(&mut self, socket: &mut Socket) {
+    fn say_what_changed(&mut self, place: &Place, socket: &mut Socket) {
         if !self.ready {
             return;
         }
@@ -360,12 +370,9 @@ impl Attached<'_> {
         }
         (self.doing, self.told) = (doing.map(str::to_owned), Instant::now());
         self.shown = shown;
-        let mut frame = self.shown.clone();
-        frame["type"] = json!("state");
-        if let Some(doing) = &self.doing {
-            frame["doing"] = json!(doing);
+        if let Some(frame) = self.sealed(place, "state") {
+            let _ = socket.say(&frame);
         }
-        let _ = socket.say(&frame);
     }
 
     /// Say when the number of pages that follow has changed.
@@ -392,6 +399,9 @@ impl Attached<'_> {
             Ok(signed) => signed,
             Err(fail) => return Ok(End::Stopped(why(&fail))),
         };
+        if let Some(end) = self.needs_keys() {
+            return Ok(end);
+        }
         let address = format!("{}/attach", signed.host.endpoint);
         let mut socket = match Socket::connect(&address, &signed.host.token, FRAME) {
             Ok(socket) => socket,
@@ -410,12 +420,13 @@ impl Attached<'_> {
                 self.kept.take(r#"{"kind":"closed"}"#);
             }
             if self.said.as_ref() != Some(&self.switch.number) {
-                self.say_how_it_stands(&mut socket, out)?;
+                self.say_how_it_stands(&place, &mut socket, out)?;
             }
-            self.say_what_changed(&mut socket);
+            self.look_at_keys();
+            self.say_what_changed(&place, &mut socket);
             self.hand_on(out)?;
-            self.give(&mut socket);
-            self.show(&mut socket);
+            self.give(&place, &mut socket);
+            self.show(&place, &mut socket);
             if self.ready {
                 self.watching(out)?;
             }

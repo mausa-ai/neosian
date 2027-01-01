@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from tests.contract.chat_crypto import b64, unb64
+from tests.contract.chat_crypto import b64
 from tests.contract.harness_support import eventually
 from tests.contract.profile_support import run
 from tests.contract.remote_support import (
@@ -105,7 +105,7 @@ def test_the_agent_gets_the_files_and_the_host_has_them_no_more(
         assert (shown["name"], shown["bytes"]) == ("sign-in page.png", len(picture))
         assert (shown["picture"]["width"], shown["picture"]["height"]) == (300, 200)
         assert other == {"name": "t.csv", "bytes": len(table)}
-        assert unb64(session.sees(shown["picture"]["id"]))[:4] == b"\x89PNG"
+        assert session.sees(shown["picture"]["id"])[:4] == b"\x89PNG"
         assert str(binary.home) not in json.dumps(event)
 
 

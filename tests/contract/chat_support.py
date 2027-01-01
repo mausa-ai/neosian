@@ -36,6 +36,8 @@ class ChatHost(Host):
     set_up: bool = True
     plan: str | None = None
     sealed: dict[str, str] = field(default_factory=dict)
+    # What stood in each machine's link, which the host does not see.
+    proofs: dict[str, str] = field(default_factory=dict)
     chats: dict[str, dict[str, Any]] = field(default_factory=dict)
     reads: list[tuple[str, int, str | None]] = field(default_factory=list)
     # Answers to give instead, once each: (path prefix, status, code).
@@ -82,6 +84,7 @@ class ChatHost(Host):
         page, fragment = link.split("#k=")
         assert page.startswith(self.url)
         public, proof, *once = fragment.split(".")
+        self.proofs[public] = proof
         remote = self.hands_over(*once)
         self.sealed[public] = self.ada.keyring(public, proof, remote)
         return public

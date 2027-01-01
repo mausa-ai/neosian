@@ -17,8 +17,10 @@ from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.hashes import SHA256
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
-from tests.contract.chat_crypto import Part, b64, joined, labelled
+from tests.contract.chat_crypto import Part, b64, joined, labelled, unb64
 from tests.contract.chat_support import ChatHost, login
 from tests.contract.support import Binary
 from tests.contract.test_machine_login import TRUST, host_server
@@ -164,6 +166,8 @@ class Session:
         self.host = host
         self.here: dict[str, Any] = {}
         self.run = ""
+        # What went over the host, as the host had it.
+        self.passed: list[dict[str, Any]] = []
 
     def line(self) -> dict[str, Any]:
         assert self.process.stdout is not None
@@ -180,9 +184,39 @@ class Session:
         self.process.stdin.flush()
 
     def told(self) -> dict[str, Any]:
-        """What the host heard next."""
+        """What the host heard next, opened as the page opens it."""
         found: dict[str, Any] = self.host.said.get(timeout=10)
+        self.passed.append(found)
+        found = dict(found)
+        if found["type"] == "here":
+            # The terminal may have another session open by now.
+            self.here = found
+        run = found.get("run", self.run)
+        for what in ("about", "doing"):
+            if what in found:
+                found[what] = self.opens(run, found[what], what).decode()
+        if events := found.get("events"):
+            found["events"] = [
+                self.opens(run, event, "event", number).decode()
+                for number, event in enumerate(events, found["after"] + 1)
+            ]
         return found
+
+    def key(self, run: str, generation: int = 0) -> AESGCM:
+        """What the computer and the page seal with: of the person's newest keys."""
+        ada, session = self.host.ada, self.here["session"]
+        names = (ada.account, DEVICE, session, run)
+        info = joined("neosian remote 1 seal", *names)
+        seed = ada.seeds[generation - 1]
+        return AESGCM(HKDF(SHA256(), 32, None, info).derive(seed))
+
+    def opens(self, run: str, text: str, what: str, *of: Part, **keys: int) -> bytes:
+        sealed, place = unb64(text), joined(f"neosian remote 1 {what}", *of)
+        return self.key(run, **keys).decrypt(sealed[:12], sealed[12:], place)
+
+    def seals(self, run: str, text: str, what: str, *of: Part, **keys: int) -> str:
+        nonce, place = os.urandom(12), joined(f"neosian remote 1 {what}", *of)
+        return b64(nonce + self.key(run, **keys).encrypt(nonce, text.encode(), place))
 
     def stands(self) -> dict[str, Any]:
         """The computer says how its switch stands."""
@@ -242,13 +276,13 @@ class Session:
         self.page(**self.visit(run, after, watch))
         return self.events()
 
-    def sees(self, picture: str, size: str = "small", **other: Any) -> str:
-        """What a page gets of a picture that an event named: the text of all parts."""
+    def sees(self, picture: str, size: str = "small", **other: Any) -> bytes:
+        """What a page gets of a picture that an event named: all parts of it."""
         run = other.pop("run", self.run)
         visit = self.visit(None, 0, **other)
         signs = {key: visit[key] for key in ("watch", "at", "sign", "by")}
         self.page(type="see", run=run, picture=picture, size=size, **signs)
-        parts: list[str] = []
+        parts: list[bytes] = []
         while True:
             found = self.told()
             if found["type"] != "seen":
@@ -256,19 +290,26 @@ class Session:
             asked = (found["watch"], found["run"], found["picture"], found["size"])
             assert asked == (visit["watch"], run, picture, size)
             if found["parts"] == 0:
-                return ""
+                return b""
             assert found["part"] == len(parts)
             assert 0 < len(found["data"]) <= 131_072
-            parts.append(found["data"])
+            names = (picture, size, len(parts), found["parts"])
+            parts.append(self.opens(run, found["data"], "picture", *names))
             if len(parts) == found["parts"]:
-                return "".join(parts)
+                return b"".join(parts)
 
     def command(self, what: str, body: str = "", **other: Any) -> dict[str, Any]:
-        """Something the person sends, signed by their browser."""
+        """Something the person sends, sealed and signed by their browser. ``plain`` is
+        what a page would send that seals nothing."""
         keys, at = other.get("keys", self.host.keys), other.get("at", int(time.time()))
         name = other.get("name", str(uuid.uuid4()))
-        session, run = other.get("session", self.here["session"]), self.run
-        parts = (keys.account, DEVICE, session, other.get("run", run), name, body, at)
+        session, run = other.get("session", self.here["session"]), other.get(
+            "run", self.run
+        )
+        if what != "stop" and not other.get("plain"):
+            generation = other.get("generation", 0)
+            body = self.seals(run, body, what, name, generation=generation)
+        parts = (keys.account, DEVICE, session, run, name, body, at)
         frame = {"type": what, "id": name, "at": at, "by": other.get("by", keys.by())}
         if what != "stop":
             frame["body"] = body

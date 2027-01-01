@@ -180,12 +180,21 @@ To take the right to write from a phone you lost, sign it out among your signed-
 ## What the host sees
 
 The host passes on what you write and what the agent shows, only while the page is open, and
-keeps none of it. A file you give lies there encrypted until the computer has fetched it, for
-an hour at most. Its key goes with your prompt and is not kept there either. The host keeps how the switch of each computer stands and the public half of your
-key. For the list it holds the agent, its state, the name of its folder and its model while a
-session is open, and while you look at the list also one line of what the agent does now. All of
-this is readable to it: chats and boards are encrypted between your devices, remote control is
-not.
+keeps none of it. It cannot read it either: your computer and your browser encrypt it for each
+other, with keys that the host never had. They are the keys of your messages, so there is
+nothing to set up. A file you give lies there encrypted until the computer has fetched it, for
+an hour at most.
+
+What the host can see is which agents are open on which computer, and whether each one works,
+waits for you or is done. The name of the folder, the model and the line of what the agent does now
+are encrypted like the rest. It keeps how the switch of each computer stands and the public half
+of your key.
+
+A browser where your messages are not open shows only what the host sees too. Your passkey
+opens the rest, for 30 days. When you remove a computer, the others use new keys from then on, and
+what they say is closed to the one you removed.
+
+This needs neosian 3.20 on the computer. An older one still sends all of it readable to the host.
 
 It cannot write a prompt, because a computer takes only what a browser of yours signed. It
 could hold something back, or deliver it up to five minutes late. The page itself also comes

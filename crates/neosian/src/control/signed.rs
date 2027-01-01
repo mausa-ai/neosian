@@ -6,11 +6,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 
+use super::sealed::Seal;
 use super::switch::Switch;
 use crate::chat::crypto::{joined, verify};
+use crate::chat::keys::Keyring;
 use crate::login::local::State;
 
-const LABEL: &str = "neosian remote 1 ";
+pub const LABEL: &str = "neosian remote 1 ";
 /// How far the clocks of a browser and this computer may be apart, in seconds. What was
 /// signed longer ago is not taken.
 const CLOCK: i64 = 300;
@@ -86,6 +88,11 @@ impl Place {
             account: state.account.id.clone(),
             device: state.device.as_ref()?.id.clone(),
         })
+    }
+
+    /// What an open session and a page seal for each other, in this start of it.
+    pub fn seal(&self, own: &Keyring, session: &str, run: &str) -> Seal {
+        Seal::of(own, &self.device, session, run)
     }
 
     /// Whether the person turned it on after the switch was last used here.

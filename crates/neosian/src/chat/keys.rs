@@ -90,7 +90,7 @@ impl Keyring {
         Ok(opened)
     }
 
-    pub(super) fn of(account: &str, first: u64, seeds: &[String]) -> Result<Self> {
+    pub fn of(account: &str, first: u64, seeds: &[String]) -> Result<Self> {
         Ok(Self {
             account: account.into(),
             remote: None,
@@ -101,6 +101,10 @@ impl Keyring {
 
     pub fn generation(&self) -> u64 {
         self.first + self.seeds.len() as u64 - 1
+    }
+
+    pub fn newest_first(&self) -> impl Iterator<Item = &Key> {
+        self.seeds.iter().rev()
     }
 
     fn seed(&self, generation: u64) -> Result<&Key> {

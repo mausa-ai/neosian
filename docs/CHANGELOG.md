@@ -8,6 +8,12 @@ phase close names the version.
 
 ## [Unreleased]
 
+- **Remote control is encrypted from end to end.** What your agents say and show, what you write to
+  them, and the folder and model of each session leave your computer encrypted, and only your own
+  browsers can open them. neosian cloud passes on what it cannot read. You need to set up nothing:
+  the keys are the ones of your messages. A browser where they are not open shows which agents
+  are there, and your passkey opens the rest.
+
 ## [3.19.0] - 2027-01-01
 
 - **Choices for you, without waiting.** An agent can put a choice to you as a card in the web app,

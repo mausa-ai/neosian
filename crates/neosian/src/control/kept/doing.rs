@@ -3,11 +3,14 @@
 
 use serde_json::{Map, Value, json};
 
+use super::super::sealed::length;
 use crate::chat::people::one_line;
 
 /// As much as fits beside the figure, also on a wide page.
 const TOOL: usize = 80;
 const DETAIL: usize = 160;
+/// What the host takes of it, once it is sealed.
+const SEALED: usize = 1_024;
 
 #[derive(Default)]
 pub(super) struct Doing {
@@ -21,7 +24,16 @@ fn line(event: &Map<String, Value>) -> String {
         .get("questions")
         .and_then(|all| all[0]["question"].as_str());
     let detail = asked.unwrap_or_else(|| word("detail"));
-    json!({"tool": one_line(word("tool"), TOOL), "detail": one_line(detail, DETAIL)}).to_string()
+    let mut room = DETAIL;
+    loop {
+        // Most letters are one byte, and some are four.
+        let detail = one_line(detail, room);
+        let line = json!({"tool": one_line(word("tool"), TOOL), "detail": detail}).to_string();
+        if length(line.len()) <= SEALED || room < 2 {
+            return line;
+        }
+        room = room * 3 / 4;
+    }
 }
 
 impl Doing {
