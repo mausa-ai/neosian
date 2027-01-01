@@ -175,7 +175,7 @@ function answer($, told) {
   settle($, told.id, 'remote', allow, given, decision);
 }
 
-function prompt($, { id, text, files }) {
+function prompt($, { id, text, files, now }) {
   for (const path of Array.isArray(files) ? files : []) given.add(path);
   const waits = turn !== null || later.length > 0;
   later.push({ id, text });
@@ -186,8 +186,9 @@ function prompt($, { id, text, files }) {
   };
   const [found, name, args] = COMMAND.exec(text) ?? [];
   if (found) { command($, id, name, args ?? '', waits).catch(refused); return; }
-  // The person wrote it, so the agent reads it as the person's words.
-  Promise.resolve($.prompt.submit({ text, asUser: true }))
+  // The person wrote it, so the agent reads it as the person's words. One that is to go in
+  // `now` comes into the turn that runs, after its step; any other waits until that is over.
+  Promise.resolve($.prompt.submit({ text, asUser: true, ...(now === true && { wait: false }) }))
     .then(result => { if (result?.drop !== undefined) refused(result.drop); }, refused);
 }
 

@@ -216,6 +216,23 @@ fn a_command_is_shown_with_what_it_gave_back() {
 }
 
 #[test]
+fn a_prompt_goes_into_the_turn_that_runs_when_the_person_wants_it() {
+    let mut stage = Stage::ready();
+    stage.turn("t1");
+    let mut now = prompt("p", "Skip the docs");
+    now["now"] = json!(true);
+    stage.sends(now);
+    let sent = stage.answers("turn/start", "result", json!({"status": "accepted"}));
+    assert_eq!(sent["ifBusy"], "steer");
+    stage.heard();
+    stage.item(
+        "completed",
+        json!({"itemId": "u", "kind": "userMessage", "text": "Skip the docs", "commandId": sent["commandId"]}),
+    );
+    assert_eq!(stage.heard(), [json!({"kind": "start", "begun": "p"})]);
+}
+
+#[test]
 fn a_question_takes_the_words_of_the_page() {
     let mut stage = Stage::ready();
     stage.turn("t1");

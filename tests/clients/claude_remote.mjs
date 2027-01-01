@@ -192,6 +192,20 @@ test('prompts sent together stand in their order, the later ones as waiting', as
   assert.deepEqual(begun(host), ['a', 'b', 'c']);
 });
 
+test('one that is to go in now comes into the turn that runs', async () => {
+  const host = await started();
+  await host.run('turn.start', { turnId: 't1', text: 'Fix the tests' });
+  await host.say({ do: 'prompt', id: 'p1', text: 'Skip the docs', now: true });
+  assert.deepEqual(host.prompts, [{ text: 'Skip the docs', asUser: true, wait: false }]);
+  host.sent();
+  // It is read between two steps, and the turn goes on.
+  await host.run('session.append', { door: 'delivery', origin: OWN,
+    message: { type: 'attachment', name: 'queued_command', content: [{ type: 'text', text: '<note>\nSkip the docs\n</note>' }] } });
+  assert.deepEqual(host.sent(), [{ kind: 'start', begun: 'p1' }]);
+  await host.say({ do: 'prompt', id: 'p2', text: 'Then that', now: false });
+  assert.deepEqual(host.prompts.at(-1), { text: 'Then that', asUser: true });
+});
+
 test('after a stop, all that waited is read in one turn', async () => {
   const host = await started();
   await host.run('turn.start', { turnId: 't1', text: 'Long' });

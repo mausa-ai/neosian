@@ -26,6 +26,9 @@ pub struct Prompt {
     /// Where the pictures are that came with it. The text names every file.
     #[serde(default)]
     pub pictures: Vec<String>,
+    /// It goes into the work that runs.
+    #[serde(default)]
+    pub now: bool,
 }
 
 /// What the person sent from their page.

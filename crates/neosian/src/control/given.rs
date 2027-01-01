@@ -11,11 +11,13 @@ use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
+use serde_json::{Value, json};
 
 use super::signed_in;
 use super::words::say;
 use crate::chat::crypto::{Key, decrypt, key, labelled, sha256, unb64};
 use crate::chat::host::{Fail, Host};
+use crate::chat::people::one_line;
 use crate::chat::picture::{FILE_BYTES, measured};
 use crate::store::fileio::{private_mkdir, remove_tree, write_private};
 
@@ -48,6 +50,13 @@ pub struct File {
     /// Of the whole file: the host passes on the key, so the key alone proves nothing.
     sha256: String,
     pieces: Vec<String>,
+}
+
+impl File {
+    /// What a page shows of it until it is here.
+    pub fn named(&self) -> Value {
+        json!({"name": one_line(&self.name, NAME), "bytes": self.bytes})
+    }
 }
 
 /// One that is on this computer now.

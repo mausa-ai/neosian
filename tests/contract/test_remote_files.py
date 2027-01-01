@@ -121,10 +121,11 @@ def test_prompts_stay_in_their_order_and_need_no_words(
         session.does({"kind": "text", "step": "1", "add": "Working"})
         assert said(session, "text")["add"] == "Working"
         host.hands_out.set()
-        told = orders(session), orders(session)
-        assert [one["id"] for one in told] == [first, second]
-        assert told[0]["text"].startswith(LINE)
-        assert told[1] == {"do": "prompt", "id": second, "text": "After it"}
+        told = orders(session)
+        assert told["id"] == first and told["text"].startswith(LINE)
+        session.does({"kind": "start", "begun": first}, {"kind": "end"})
+        after = {"do": "prompt", "id": second, "text": "After it"}
+        assert orders(session) == after
 
 
 def test_what_is_not_what_the_person_gave_is_written_nowhere(

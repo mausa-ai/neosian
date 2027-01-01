@@ -105,7 +105,8 @@ def test_the_host_learns_that_a_session_is_open_and_nothing_it_holds(
         about = json.loads(states[-1]["about"])
         # The name under which the person's chats have the session.
         assert about.pop("session").startswith("w-")
-        assert about == {"folder": "shop", "model": "opus", "files": True}
+        known = {"folder": "shop", "model": "opus"}
+        assert about == {**known, "files": True, "now": True}
 
 
 def test_a_page_reads_on_from_what_it_has(binary: Binary, host: RemoteHost) -> None:
@@ -339,7 +340,7 @@ def test_turned_off_here_nothing_comes_through_until_it_is_on_again(
         session.page(**session.command("prompt", body("still there?")))
         session.page(**session.visit(run_, 0))
         # The session goes on, and so does what is known of it here.
-        session.does(START)
+        session.does(START, {"kind": "end"})
         turn(binary, on=True)
         assert session.ready()["run"] != run_
         # What was signed before counts for nothing now.
@@ -348,7 +349,7 @@ def test_turned_off_here_nothing_comes_through_until_it_is_on_again(
         session.page(**session.command("prompt", body("again"), name="b"))
         assert session.line() == {"do": "prompt", "id": "b", "text": "again"}
         kinds = [json.loads(one)["kind"] for one in session.read(run_, 9)["events"]]
-        assert kinds == ["said", "start"]
+        assert kinds == ["said", "start", "end"]
 
 
 def test_the_person_turns_it_on_and_off_in_the_web_app(

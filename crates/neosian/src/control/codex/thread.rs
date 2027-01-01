@@ -75,6 +75,23 @@ fn file(path: &Path) -> Option<String> {
     Some(STANDARD.encode(file))
 }
 
+/// What a question of Codex is called on the page.
+pub fn key(id: &Value) -> String {
+    format!(
+        "codex-{}",
+        id.as_str().map_or_else(|| id.to_string(), str::to_owned)
+    )
+}
+
+/// What a person gives Codex: words, and the files of pictures.
+pub fn input(text: &str, pictures: &[String]) -> Value {
+    let text = json!({"type": "text", "text": text});
+    let shown = pictures
+        .iter()
+        .map(|path| json!({"type": "localImage", "path": path}));
+    [text].into_iter().chain(shown).collect()
+}
+
 /// What a person wrote, or what came from elsewhere.
 fn prompt(one: &Value) -> (String, &'static str) {
     let parts = one["content"].as_array().into_iter().flatten();
@@ -148,6 +165,17 @@ impl Thread {
 
     pub const fn is_busy(&self) -> bool {
         self.starting || self.turn.is_some()
+    }
+
+    /// How thread `id` is given `prompt` in the middle of its turn, if the person wants that
+    /// and one runs.
+    pub fn takes(&self, id: &str, prompt: &Prompt) -> Option<Value> {
+        let turn = self.turn.as_ref().filter(|_| prompt.now)?;
+        let input = input(&prompt.text, &prompt.pictures);
+        Some(
+            json!({"threadId": id, "input": input, "expectedTurnId": turn,
+            "clientUserMessageId": prompt.id}),
+        )
     }
 
     /// Whether this is the last turn that Codex told of.

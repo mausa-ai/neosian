@@ -48,9 +48,9 @@ export default function neosianRemote(pi: ExtensionAPI) {
   let message = 0;
   let last: { stopReason?: string; errorMessage?: string } = {};
 
-  const prompt = (ctx: ExtensionContext, text: string, waits: boolean, id: string) => {
+  const prompt = (ctx: ExtensionContext, text: string, waits: boolean, id: string, now: boolean) => {
     const [, name] = COMMAND.exec(text) ?? [];
-    const how = waits ? { deliverAs: "followUp" as const } : {};
+    const how = waits ? { deliverAs: now ? "steer" as const : "followUp" as const } : {};
     if (!name) { pi.sendUserMessage(text, how); return; }
     if (name === "compact") {
       ctx.compact({ customInstructions: text.slice(8).trim() || undefined });
@@ -77,7 +77,7 @@ export default function neosianRemote(pi: ExtensionAPI) {
       folder: ctx.cwd,
       working: !ctx.isIdle(),
       before: () => before(ctx),
-      prompt: (text: string, waits: boolean, id: string) => prompt(ctx, text, waits, id),
+      prompt: (text: string, waits: boolean, id: string, now: boolean) => prompt(ctx, text, waits, id, now),
       stop: () => ctx.abort(),
       status: (text?: string) => ctx.ui.setStatus("neosian-remote", text ? `neosian: ${text}` : undefined),
     });

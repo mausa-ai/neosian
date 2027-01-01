@@ -2,6 +2,7 @@
 //! only in memory. A page asks for what came after the last it has.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value, json};
 
@@ -21,9 +22,13 @@ const BYTES: usize = 4 * 1024 * 1024;
 const ONE: usize = 100_000;
 const ANSWER: usize = 180_000;
 const MANY: usize = 1_000;
-const KINDS: [&str; 11] = [
-    "model", "said", "refused", "start", "text", "tool", "done", "ask", "answered", "end", "closed",
+const KINDS: [&str; 12] = [
+    "model", "said", "now", "refused", "start", "text", "tool", "done", "ask", "answered", "end",
+    "closed",
 ];
+/// How long an agent may take to begin what it was given. Then it gets the next one too, and
+/// keeps both in an order of its own.
+const BEGINS: Duration = Duration::from_secs(10);
 
 pub struct Kept {
     /// New with each start and each time it is turned on, so a page never mixes two of
@@ -39,6 +44,8 @@ pub struct Kept {
     bytes: usize,
     model: Option<String>,
     working: bool,
+    /// The prompt that the agent was given and has not begun.
+    handed: Option<(String, Instant)>,
     asked_at: String,
     asks: Vec<Open>,
     /// What the person sent and this has taken.
@@ -166,6 +173,7 @@ impl Kept {
             bytes: 0,
             model: None,
             working: false,
+            handed: None,
             asked_at: now(),
             asks: vec![],
             sent: HashSet::new(),
@@ -209,9 +217,17 @@ impl Kept {
                 };
                 event.extend(files.map(|all| ("files".into(), all)));
             }
-            "start" => self.working = true,
+            "start" => {
+                self.working = true;
+                self.handed = None;
+            }
+            "refused" => {
+                let id = word("id");
+                self.handed.take_if(|(one, _)| id == Some(&**one));
+            }
             "end" | "closed" => {
                 self.working = false;
+                self.handed = None;
                 self.asks.clear();
                 self.looked.end();
             }
@@ -264,6 +280,28 @@ impl Kept {
     /// Pages read it anew from the beginning.
     pub fn begin_again(&mut self) {
         self.run = hex(&random::<16>());
+    }
+
+    /// Whether the agent has something to do, or to wait for.
+    pub fn is_busy(&self) -> bool {
+        let begins = |(_, since): &(_, Instant)| since.elapsed() < BEGINS;
+        self.working || !self.asks.is_empty() || self.handed.as_ref().is_some_and(begins)
+    }
+
+    /// The agent gets prompt `id` and begins with it.
+    pub fn handed(&mut self, id: &str) {
+        self.handed = Some((id.into(), Instant::now()));
+    }
+
+    /// Prompt `id` waits until the agent is free. The page shows it as not sent.
+    pub fn waits(&mut self, id: &str, text: &str, files: &Value) {
+        self.asked_at = now();
+        let said = json!({"kind": "said", "id": id, "text": text, "from": "remote", "later": true,
+            "files": files});
+        if let Value::Object(mut event) = said {
+            let text = written(&mut event);
+            self.keep(text);
+        }
     }
 
     /// Whether this was not sent before: sent twice, it counts once.
@@ -319,8 +357,10 @@ impl Kept {
             (true, true) => "working",
             (true, false) => "ready",
         };
-        // `files` says that prompts can come with them.
-        let mut about = json!({"folder": self.folder, "model": self.model, "files": true});
+        // `files` says that prompts can come with them, and `now` that one which waits can go
+        // into the work or be taken back.
+        let mut about =
+            json!({"folder": self.folder, "model": self.model, "files": true, "now": true});
         if let Some(session) = &self.session {
             about["session"] = json!(session);
         }

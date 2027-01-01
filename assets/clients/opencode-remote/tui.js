@@ -70,10 +70,10 @@ export default {
         neosian: NEOSIAN, agent: "opencode", session, folder,
         working: data.session.status(session) === "running",
         before: () => before(at),
-        prompt: async (text, _waits, id) => {
+        prompt: async (text, _waits, id, now) => {
           const [, name, args = ""] = COMMAND.exec(text) ?? [];
           if (name) return command(at, id, name, args);
-          const { id: place } = await client.session.prompt({ sessionID: session, text, delivery: "queue" });
+          const { id: place } = await client.session.prompt({ sessionID: session, text, delivery: now ? "steer" : "queue" });
           at.sent.set(place, id);
         },
         stop: () => client.session.interrupt({ sessionID: session }),

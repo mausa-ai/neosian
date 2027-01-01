@@ -80,8 +80,10 @@ export function call(input = {}, folder = "") {
 }
 
 /**
- * `before()` gives what was said before this began, the oldest first, and `prompt(text, waits)` gives the agent the person's words, `stop()` ends its turn and
- * `status(text)` is what the terminal says of remote control, or nothing when it is off.
+ * `before()` gives what was said before this began, the oldest first. `prompt(text, waits, id, now)`
+ * gives the agent the person's words: after its turn when it `waits`, or `now`, into that turn.
+ * `stop()` ends the turn, and `status(text)` is what the terminal says of remote control, or nothing
+ * when it is off.
  */
 export function attach({ neosian, agent, session, folder, working = false, before, prompt, stop, status = () => {} }) {
   const asks = new Map(); // What the agent asks now, and how to answer it.
@@ -130,12 +132,12 @@ export function attach({ neosian, agent, session, folder, working = false, befor
     }
   };
 
-  const direct = async ({ id, text }) => {
+  const direct = async ({ id, text, now }) => {
     const waits = working || later.length > 0;
     later.push({ id, text });
     tell({ kind: "said", id, text, from: "remote", later: waits });
     try {
-      await prompt(text, waits, id);
+      await prompt(text, waits, id, now === true);
     } catch (why) {
       later = later.filter((one) => one.id !== id);
       tell({ kind: "refused", id, why: String(why?.message ?? why) });

@@ -34,7 +34,12 @@ does, where you are signed in.
 
 The same as your keyboard, and not more.
 
-- **A prompt** starts a turn, or waits until the running one is over.
+- **A prompt** starts a turn, or waits until the running one is over. While it waits, the page
+  shows it above the field as not sent, and the agent knows nothing of it. *Send now* gives it to
+  the agent in the middle of its work: it reads it after the step it is on, and nothing is
+  stopped. *Take back* puts the words into the field again, so that you can change them. Each
+  that waits gets a turn of its own, in the order in which you sent them. A command such as
+  `/compact` runs by itself, so it always waits.
 - **A question of the agent**, and whether it may run a command or change a file, is
   asked at the terminal and on the page. The first answer counts. The page shows the
   whole command and the whole change. Something too long to be shown whole can be
@@ -135,8 +140,7 @@ An agent has no part in this. It cannot confirm a browser, and no message or too
 `neosian remote off`, the switch in *Machines* and *Remove this machine* each end it at once,
 for every open session. The computer holds the switch itself, and an open session looks at it
 every second, so `neosian remote off` also works without a network. What you sent and the
-agent has not begun does not begin in Codex any more; the other agents hold it in a queue of
-their own, which the terminal shows.
+agent has not got yet goes nowhere any more, and the page says so once it is on again.
 
 While it is off, an open session keeps its connection and says nothing but that it is off, so
 that you can turn it on from your phone. When the connection is lost, nothing is allowed: the

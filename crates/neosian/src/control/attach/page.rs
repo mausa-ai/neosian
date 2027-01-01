@@ -3,15 +3,12 @@
 
 use std::collections::BTreeMap;
 use std::io::{self, Write};
-use std::path::Path;
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Instant;
 
 use serde::Deserialize;
 use serde_json::json;
 
-use super::super::given;
-use super::super::kept::{Given, PROMPT, Size};
+use super::super::kept::{Given, Size};
 use super::super::signed::{Place, Signed, Verdict};
 use super::super::words::say;
 use super::{Asked, Attached, Frame, PATIENCE, put};
@@ -19,9 +16,9 @@ use crate::chat::socket::Socket;
 
 #[derive(Deserialize)]
 pub(super) struct Command {
-    id: String,
+    pub(super) id: String,
     #[serde(default)]
-    body: String,
+    pub(super) body: String,
     #[serde(flatten)]
     signed: Signed,
 }
@@ -40,30 +37,6 @@ pub(super) struct See {
 }
 
 #[derive(Deserialize)]
-struct Prompt {
-    text: String,
-    #[serde(default)]
-    files: Vec<given::File>,
-}
-
-/// A prompt that the agent gets once its files are here, and after those before it.
-pub(super) struct Waiting {
-    id: String,
-    text: String,
-    files: Option<Receiver<Option<Vec<given::Saved>>>>,
-}
-
-impl Waiting {
-    /// It goes nowhere. What is fetched for it goes as well, by whom still fetches it.
-    fn let_go(self, home: &Path) -> String {
-        if self.files.is_some_and(|files| files.try_recv().is_ok()) {
-            given::drop_of(home, &self.id);
-        }
-        self.id
-    }
-}
-
-#[derive(Deserialize)]
 struct Answer {
     ask: String,
     /// Which question the page showed: the hash of all it was given of it.
@@ -76,7 +49,7 @@ struct Answer {
 impl Attached<'_> {
     /// Whether the person sent this, from a browser they let in, for this session as it is
     /// now, and for the first time.
-    fn is_theirs(&mut self, place: &Place, what: &str, sent: &Command) -> Verdict {
+    pub(super) fn is_theirs(&mut self, place: &Place, what: &str, sent: &Command) -> Verdict {
         // It may have been turned off here since the last look.
         self.look();
         if !self.ready {
@@ -88,68 +61,6 @@ impl Attached<'_> {
             return Verdict::Refused;
         }
         verdict
-    }
-
-    fn refuse(&mut self, id: &str, why: &str) {
-        let refused = json!({"kind": "refused", "id": id, "why": why});
-        self.kept.take(&refused.to_string());
-    }
-
-    /// What waited for its files does not count any more. The page hears that as soon as
-    /// this computer is on again: what is said before does not reach it.
-    pub(super) fn let_go_of_waiting(&mut self) {
-        let home = self.home;
-        let waiting = std::mem::take(&mut self.waiting).into_iter();
-        self.gone.extend(waiting.map(|one| one.let_go(home)));
-        if self.switch.on {
-            for id in std::mem::take(&mut self.gone) {
-                self.refuse(&id, "over");
-            }
-        }
-    }
-
-    /// The agent gets the prompts in the order in which they were sent, each with its
-    /// files.
-    pub(super) fn hand_on(&mut self, out: &mut impl Write) -> io::Result<()> {
-        while let Some(first) = self.waiting.front() {
-            let came = first.files.as_ref().map(Receiver::try_recv);
-            if came.is_some() && !matches!(came, Some(Err(TryRecvError::Empty))) {
-                // It may have been turned off here while they came.
-                let id = first.id.clone();
-                self.look();
-                if self.waiting.is_empty() {
-                    given::drop_of(self.home, &id);
-                    break;
-                }
-            }
-            let saved = match came {
-                None => vec![],
-                Some(Ok(Some(saved))) => saved,
-                Some(Err(TryRecvError::Empty)) => break,
-                Some(Ok(None) | Err(TryRecvError::Disconnected)) => {
-                    if let Some(first) = self.waiting.pop_front() {
-                        self.refuse(&first.id, "files");
-                    }
-                    continue;
-                }
-            };
-            let Some(Waiting { id, text, .. }) = self.waiting.pop_front() else {
-                break;
-            };
-            let mut told = json!({"do": "prompt", "id": id, "text": text});
-            if !saved.is_empty() {
-                told["text"] = json!(given::prompt(&text, &saved));
-                let paths = |which: &dyn Fn(&given::Saved) -> bool| {
-                    let all = saved.iter().filter(|one| which(one));
-                    json!(all.map(|one| &one.path).collect::<Vec<_>>())
-                };
-                told["files"] = paths(&|_| true);
-                told["pictures"] = paths(&given::Saved::is_picture);
-                self.kept.gives(id, text, saved);
-            }
-            put(out, &told)?;
-        }
-        Ok(())
     }
 
     /// What a page sent: it goes to the session's plugin, or nowhere.
@@ -195,39 +106,9 @@ impl Attached<'_> {
                 }
                 Ok(())
             }
-            Frame::Prompt(sent) => {
-                let verdict = self.is_theirs(place, "prompt", &sent);
-                let Ok(Prompt { text, files }) = serde_json::from_str(&sent.body) else {
-                    return Ok(());
-                };
-                let empty = text.trim().is_empty() && files.is_empty();
-                if verdict == Verdict::Refused || empty {
-                    return Ok(());
-                }
-                let why = match verdict {
-                    Verdict::Clock => Some("clock"),
-                    _ if text.chars().count() > PROMPT => Some("long"),
-                    _ if !given::fits(&files) => Some("files"),
-                    _ => None,
-                };
-                if let Some(why) = why {
-                    self.refuse(&sent.id, why);
-                    return Ok(());
-                }
-                let files = (!files.is_empty()).then(|| {
-                    let (tell, told) = channel();
-                    let (home, id) = (self.home.to_path_buf(), sent.id.clone());
-                    // The page and the session go on meanwhile.
-                    std::thread::spawn(move || given::bring(&home, &id, &files, &tell));
-                    told
-                });
-                self.waiting.push_back(Waiting {
-                    id: sent.id,
-                    text,
-                    files,
-                });
-                self.hand_on(out)
-            }
+            Frame::Prompt(sent) => self.hear_prompt(place, &sent, out),
+            Frame::Now(sent) => self.hear_of_waiting(place, true, &sent, out),
+            Frame::Back(sent) => self.hear_of_waiting(place, false, &sent, out),
             Frame::Stop(sent) => match self.is_theirs(place, "stop", &sent) {
                 Verdict::Holds => put(out, &json!({"do": "stop"})),
                 _ => Ok(()),

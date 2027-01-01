@@ -12,7 +12,7 @@ use super::asks;
 use super::items::{brought, earlier, output, step};
 use super::open::Open;
 use crate::control::rpc::{Message, Rpc, Wire};
-use crate::control::session::{Order, Session};
+use crate::control::session::{Order, Prompt, Session};
 use crate::control::words::say;
 
 /// The most steps of one command that an answer is given for.
@@ -406,7 +406,7 @@ impl<Line: Wire> Talk<Line> {
 
     fn carry_out(&mut self, order: Order) -> io::Result<()> {
         match order {
-            Order::Prompt(prompt) => self.prompt(&prompt.id, &prompt.text),
+            Order::Prompt(prompt) => self.prompt(&prompt),
             Order::Stop => {
                 let Some(turn) = &self.turn else {
                     return Ok(());
@@ -443,9 +443,10 @@ impl<Line: Wire> Talk<Line> {
         }
     }
 
-    /// A prompt of the page goes into Muse's own queue, which its terminal shows too.
-    fn prompt(&mut self, id: &str, text: &str) -> io::Result<()> {
-        let mut about = json!({"ifBusy": "queue"});
+    /// A prompt of the page goes into the turn that runs when the person wants that, else
+    /// into Muse's own queue, which its terminal shows too.
+    fn prompt(&mut self, Prompt { id, text, now, .. }: &Prompt) -> io::Result<()> {
+        let mut about = json!({"ifBusy": if *now { "steer" } else { "queue" }});
         if let Some((name, rest)) = crate::control::session::command(text) {
             if let Some(selector) = self.skills.get(name) {
                 about["input"] = json!([{"type": "skill", "selector": selector}]);

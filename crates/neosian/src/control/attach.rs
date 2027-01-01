@@ -25,7 +25,9 @@ use crate::chat::crypto::{random, sha256};
 use crate::chat::socket::{Heard, Refusal, Socket};
 
 mod page;
-use page::{Command, See, Waiting};
+mod queue;
+use page::{Command, See};
+use queue::Waiting;
 
 /// The host's frames, with room for a prompt written as JSON.
 const FRAME: usize = 256 * 1024;
@@ -77,6 +79,9 @@ enum Frame {
     /// A page wants to see a picture that an event named.
     See(See),
     Prompt(Command),
+    /// One of the prompts that wait goes into the work that runs, or is taken back.
+    Now(Command),
+    Back(Command),
     Answer(Command),
     Stop(Command),
 }
@@ -109,7 +114,7 @@ struct Attached<'a> {
     /// The pictures that pages wait for, and what is still to be sent of the first.
     wanted: VecDeque<See>,
     parts: VecDeque<Value>,
-    /// Prompts whose files are on their way, and those after them.
+    /// Prompts that the agent has not got.
     waiting: VecDeque<Waiting>,
     /// Prompts that go nowhere, until a page can hear it.
     gone: Vec<String>,
@@ -367,7 +372,7 @@ impl Attached<'_> {
                 socket.close();
                 return Ok(end);
             }
-            let waits = self.pages.values().any(|one| !one.answered) || !self.waiting.is_empty();
+            let waits = self.pages.values().any(|one| !one.answered) || self.has_waiting();
             let busy = !self.wanted.is_empty() || !self.parts.is_empty();
             socket.look(match (busy, waits) {
                 (true, _) => BUSY,

@@ -1,4 +1,6 @@
 use super::{ANSWER, Given, Kept, MANY, ONE, b64, sha256, weight};
+use std::time::Instant;
+
 use serde_json::{Value, json};
 
 fn state(kept: &Kept) -> String {
@@ -122,12 +124,15 @@ fn the_state_is_what_the_session_does() {
     assert_eq!(state(&kept), "ready");
     take(&mut kept, &json!({"kind": "model", "model": "opus"}));
     let about = kept.shown()["about"].as_str().unwrap().to_owned();
-    assert_eq!(about, r#"{"folder":"shop","model":"opus","files":true}"#);
+    assert_eq!(
+        about,
+        r#"{"folder":"shop","model":"opus","files":true,"now":true}"#
+    );
     kept.session = Some("w-1".into());
     let about = kept.shown()["about"].as_str().unwrap().to_owned();
     assert_eq!(
         about,
-        r#"{"folder":"shop","model":"opus","files":true,"session":"w-1"}"#
+        r#"{"folder":"shop","model":"opus","files":true,"now":true,"session":"w-1"}"#
     );
 }
 
@@ -387,4 +392,33 @@ fn what_was_attached_elsewhere_stands_with_its_prompt() {
         &json!({"kind": "said", "text": "Go", "files": [1], "with": []}),
     );
     assert_eq!(all(&kept).pop().unwrap().get("files"), None);
+}
+
+#[test]
+fn the_agent_is_busy_from_the_moment_it_is_given_a_prompt() {
+    let mut kept = Kept::new("shop");
+    assert!(!kept.is_busy());
+    kept.handed("a");
+    assert!(kept.is_busy());
+    take(
+        &mut kept,
+        &json!({"kind": "refused", "id": "b", "why": "unknown"}),
+    );
+    assert!(kept.is_busy());
+    take(
+        &mut kept,
+        &json!({"kind": "refused", "id": "a", "why": "unknown"}),
+    );
+    assert!(!kept.is_busy());
+    kept.handed("b");
+    take(&mut kept, &json!({"kind": "start", "begun": "b"}));
+    assert!(kept.is_busy());
+    take(&mut kept, &json!({"kind": "end"}));
+    assert!(!kept.is_busy());
+    // One that never begins holds up nothing for long.
+    kept.handed = Some((
+        "c".into(),
+        Instant::now().checked_sub(super::BEGINS).unwrap(),
+    ));
+    assert!(!kept.is_busy());
 }

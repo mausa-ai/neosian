@@ -7,6 +7,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use super::*;
 
+mod into;
+
 type Queue = Rc<RefCell<VecDeque<Value>>>;
 type Page = (String, Sender<String>, Receiver<String>);
 

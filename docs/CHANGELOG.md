@@ -8,6 +8,12 @@ phase close names the version.
 
 ## [Unreleased]
 
+- **Send now, or take it back.** A prompt that you send from the web app while the agent works
+  waits on your computer until the agent is free, and the page shows it as not sent. *Send now*
+  gives it to the agent in the middle of its work, after the step it is on and without stopping
+  it. *Take back* lets you change it. This works in Claude Code, Codex, Muse Code, OpenCode and Pi.
+  Each prompt that waits gets a turn of its own, also after a stop. When you turn remote control
+  off, what still waits goes nowhere; until now most agents carried it out.
 - **An agent that waits for you is open.** Antigravity, Cursor, Muse Code and Vibe do not let
   neosian listen, so an agent in one of them stood as "Not open now" in the web app as soon as it
   had waited for you for ten minutes. It now says every two minutes that it is there, for as long

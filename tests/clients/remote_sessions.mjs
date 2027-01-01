@@ -182,6 +182,28 @@ test('an open OpenCode session is directed, and one that is left is not', async 
   assert.equal(state.line.visible, false);
 });
 
+test('one that is to go in now comes into the turn that runs, in OpenCode and in Pi', async () => {
+  const { state, event, reads } = await opencode({ shown: 'oc-now', tabs: ['oc-now'] });
+  await told('oc-now', 'argv');
+  event('execution.started', 'oc-now');
+  say('oc-now', { do: 'prompt', id: 'a', text: 'Skip the docs', now: true });
+  await until(() => state.did.length, 'the prompt');
+  assert.deepEqual(state.did.pop(), ['prompt', { sessionID: 'oc-now', text: 'Skip the docs', delivery: 'steer' }]);
+  reads('oc-now', 'in-1', 'Skip the docs', { delivery: 'steer' });
+  event('execution.succeeded', 'oc-now');
+  const found = (await told('oc-now', 'end')).map(one => [one.kind, one.begun ?? one.id]);
+  assert.deepEqual(found, [['start', undefined], ['said', 'a'], ['start', 'a'], ['end', undefined]]);
+
+  const other = await pi('pi-now');
+  await told('pi-now', 'model');
+  other.event('agent_start');
+  say('pi-now', { do: 'prompt', id: 'a', text: 'Skip the docs', now: true });
+  say('pi-now', { do: 'prompt', id: 'b', text: 'Then that' });
+  await until(() => other.state.did.length === 2, 'the prompts');
+  assert.deepEqual(other.state.did.map(([, text, how]) => [text, how.deliverAs]), [['Skip the docs', 'steer'], ['Then that', 'followUp']]);
+  other.event('session_shutdown');
+});
+
 test('OpenCode’s own commands run there, and the rest is refused by its reason', async () => {
   const { state, stop, event, reads } = await opencode({ shown: 'oc-3' });
   await told('oc-3', 'argv');

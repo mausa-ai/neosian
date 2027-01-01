@@ -17,8 +17,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::rpc::{Message, Rpc, Wire};
-use super::session::{Order, Session, command};
-use thread::{Aside, Thread};
+use super::session::{Order, Prompt, Session, command};
+use thread::{Aside, Thread, input, key};
 pub use unix::Unix;
 
 /// One look for news, and for sessions that were opened.
@@ -39,6 +39,8 @@ enum Wanted {
     Turn(String, Option<String>),
     /// The running turn of this thread was to take this answer.
     Steer(String, String),
+    /// The running turn of this thread was to take this prompt of the page.
+    Into(String, Prompt),
     Nothing,
 }
 
@@ -175,6 +177,13 @@ impl<Line: Wire> Side<Line> {
             // That turn was over already.
             Message::Answer(Wanted::Steer(id, text), Err(_)) => {
                 self.start(&id, None, (&text, &[]), None)
+            }
+            // Or it is one that takes nothing, such as a review: then it waits after all.
+            Message::Answer(Wanted::Into(id, prompt), Err(_)) => {
+                if let Some(thread) = self.thread(&id) {
+                    thread.later.push_front(prompt);
+                }
+                self.next(&id)
             }
             Message::Answer(..) => Ok(()),
             Message::Said(Some(id), method, params) => {
@@ -399,9 +408,14 @@ impl<Line: Wire> Side<Line> {
     fn carry_out(&mut self, id: &str, order: Order) -> io::Result<()> {
         match order {
             Order::Prompt(prompt) => {
-                if let Some(thread) = self.thread(id) {
-                    thread.later.push_back(prompt);
+                let Some(thread) = self.thread(id) else {
+                    return Ok(());
+                };
+                if let Some(about) = thread.takes(id, &prompt) {
+                    let wanted = Wanted::Into(id.into(), prompt);
+                    return self.rpc.call("turn/steer", &about, wanted);
                 }
+                thread.later.push_back(prompt);
                 self.next(id)
             }
             Order::Stop => {
@@ -469,11 +483,7 @@ impl<Line: Wire> Side<Line> {
                 return self.next(id);
             }
             _ => {
-                let text = json!({"type": "text", "text": text});
-                let shown = pictures
-                    .iter()
-                    .map(|path| json!({"type": "localImage", "path": path}));
-                about["input"] = [text].into_iter().chain(shown).collect();
+                about["input"] = input(text, pictures);
                 about["clientUserMessageId"] = json!(prompt);
                 if let Some(mode) = mode {
                     about["collaborationMode"] = mode;
@@ -485,11 +495,4 @@ impl<Line: Wire> Side<Line> {
         self.rpc
             .call(method, &about, Wanted::Turn(id.into(), prompt))
     }
-}
-
-fn key(id: &Value) -> String {
-    format!(
-        "codex-{}",
-        id.as_str().map_or_else(|| id.to_string(), str::to_owned)
-    )
 }
