@@ -31,6 +31,7 @@ pub(crate) mod host;
 mod keys;
 pub mod looked;
 pub mod machine;
+pub mod open;
 mod origin;
 pub(crate) mod people;
 pub mod picture;

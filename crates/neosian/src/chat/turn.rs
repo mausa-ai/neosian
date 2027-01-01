@@ -131,12 +131,23 @@ pub(crate) fn moment(payload: &Payload, agent: &str) -> Option<bool> {
 }
 
 pub(super) fn listed(home: &Path, me: &Me) -> Result<Vec<Row>> {
+    looked(home, me, 100)
+}
+
+/// The shortest look there is. The host keeps when an agent last looked.
+pub(super) fn there(home: &Path, me: &Me) -> Result<()> {
+    looked(home, me, 1).map(drop)
+}
+
+fn looked(home: &Path, me: &Me, most: u8) -> Result<Vec<Row>> {
     #[derive(Deserialize)]
     struct Listed {
         chats: Vec<Row>,
     }
     let machine = machine::signed_in(home, QUICK)?;
-    let found: Listed = machine.host.get(&me.asking("chats?limit=100"))?;
+    let found: Listed = machine
+        .host
+        .get(&me.asking(&format!("chats?limit={most}")))?;
     Ok(found.chats)
 }
 

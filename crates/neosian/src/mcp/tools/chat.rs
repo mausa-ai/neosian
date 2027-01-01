@@ -84,6 +84,11 @@ impl Config {
     pub fn agent(&self) -> Option<&str> {
         self.agent.as_deref()
     }
+
+    /// Tells the person's page that this client is open, where nothing else does.
+    pub fn says_open(&self) {
+        crate::chat::open::says(&self.home, self.agent());
+    }
 }
 
 /// The tool as a client reads it: how its sessions hear of messages differs.

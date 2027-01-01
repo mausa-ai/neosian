@@ -151,6 +151,7 @@ fn chat_alone(args: &Mcp, out: &mut impl Write, err: &mut impl Write) -> io::Res
     };
     let instructions = crate::chat::words::passage("instructions", &[]);
     let chat = super::tools::chat::Config::new(home, &args.actor);
+    chat.says_open();
     let mut server = Server::new(memory, history, instructions)
         .with_chat(chat)
         .only_chat();
@@ -300,6 +301,7 @@ pub fn run(args: &Mcp, out: &mut impl Write, err: &mut impl Write) -> io::Result
         server = server.with_feedback(endpoint, cred, client);
     }
     if let Some(chat) = super::tools::chat::from_home(&args.actor, args.pinned) {
+        chat.says_open();
         server = server.with_chat(chat);
     }
     #[cfg(unix)]

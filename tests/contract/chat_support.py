@@ -63,6 +63,8 @@ class ChatHost(Host):
     pages: dict[str, str] = field(default_factory=dict)
     # What the answer to a message says of the person's own agents.
     heard: list[dict[str, Any]] = field(default_factory=list)
+    # How the chats were asked for, each time.
+    looks: queue.Queue[str] = field(default_factory=queue.Queue)
     # The listening connection: what it said, and what to tell it.
     said: queue.Queue[dict[str, Any]] = field(default_factory=queue.Queue)
     tell: queue.Queue[dict[str, Any] | tuple[int, str]] = field(
@@ -274,6 +276,7 @@ class ChatHost(Host):
             }
             return 201, self.row(data["id"])
         if parts == ["chats"]:
+            self.looks.put(path.query)
             only = query.get("contact_id")
             rows = [
                 self.row(chat, query.get("agent"))

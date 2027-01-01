@@ -8,6 +8,11 @@ phase close names the version.
 
 ## [Unreleased]
 
+- **An agent that waits for you is open.** Antigravity, Cursor, Muse Code and Vibe do not let
+  neosian listen, so an agent in one of them stood as "Not open now" in the web app as soon as it
+  had waited for you for ten minutes. It now says every two minutes that it is there, for as long
+  as its program runs.
+
 ## [3.17.0] - 2027-01-01
 
 - **One name.** The library and the service at cloud.neosian.com are both called neosian. Help
