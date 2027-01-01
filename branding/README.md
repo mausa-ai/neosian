@@ -1,79 +1,45 @@
-# branding/ — the two SVG masters, and the two colours
+# branding/: the logo
 
-Neosian is a Mausa AI library, so its identity is the kit's grammar with one
-move of its own. The kit's rules apply unchanged: masters are flat stroke and
-fill in `currentColor`, no `<text>`, no gradient, no `url(`, no raster — so
-they would pass the kit's icon sanitizer as they are.
+*neosian* is Old English for "to seek, to find, to visit". The mark shows the
+moment after: a tall one bends over and has found a little one. They are
+neighbours of the figures of light that stand for agents in neosian.
 
-| file | is | contract |
+| file | is | for |
 |---|---|---|
-| `mark.svg` | **Keep**, the square mark (favicon, avatars, app icons) | root `viewBox` square; `currentColor` throughout |
-| `logo.svg` | the horizontal lockup (og-image, README, docs header) | root `viewBox` required; drawn wordmark, never type |
-| `social-preview.png` | the 1280×640 GitHub social preview: the lockup in ink on paper (`#17191a` on `#faf7f1`), rendered from `logo.svg` with `rsvg-convert` (NI); re-render after any change to `logo.svg`; uploaded in the repository settings at NX |
-| `logo-light.svg`, `logo-dark.svg` | `logo.svg` with the stroke fixed to ink `#17191a` / off-white `#f0ece4` | derived by hand for README's `<picture>`: GitHub swaps the dark source by its own theme setting, PyPI keeps the light `<img>`; `logo-adaptive.svg`'s `prefers-color-scheme` block follows the OS, not GitHub, so an ink lockup vanished on a dark GitHub page over a light OS |
-| `avatar.svg`, `avatar.png` | the mark in maki sarısı on paper, padded square, 1024 px | derived from `mark.svg` for the GitHub organisation avatar (uploaded by hand — GitHub has no API for it); the support colour because an avatar is artwork |
+| `mark-colour.svg` | the mark in colour | every place that can show colours |
+| `mark-small.svg` | the same, with one larger pair of eyes | browser tabs, 16 to 32 px |
+| `mark.svg` | the mark, flat | places with one colour; the tall one is `currentColor`, the little one orange |
+| `logo-light.svg`, `logo-dark.svg` | the mark and the whole word, for light and for dark pages | README, pages, print |
+| `logo.svg` | the same, flat | as `mark.svg` |
+| `avatar.svg`, `avatar.png` | the mark on a light ground, padded square, 1024 px | GitHub's avatar, app icons |
+| `social-preview.png` | the logo at 1280 x 640 | GitHub's preview of a link |
 
-## The mark
+`python3 branding/draw.py` writes every SVG from one set of outlines; change
+them there and nowhere else. The two PNG files are taken from them in a browser
+and uploaded to GitHub by hand, since it has no API for either.
 
-Seam is the kit's `n` cut at its apex: two arcs of one circle, centre
-(32, 31), radius 17, stroke 6, a 5-unit gap at the top. That circle has a
-centre Seam never draws. **Keep draws it**: `M 32 31 h 0.01`, a zero-length
-stroke whose round cap is a 6-unit point — the same weight as every other
-stroke, the same `currentColor`. Agents come and go; the store is what they
-were drawn around.
+## What holds it together
 
-The seam gap stays, so the mark is a Mausa mark before it is anything else.
-It closes into a solid n by ~110 px by design; at 16 px the point alone tells
-neosian from the kit, which is the right thing to survive.
+- **Two figures, two sizes, one bow.** The tall one's head reaches over the
+  little one and both look the same way. Without the bow they are two blobs.
+- **The little one's warmth lies on the tall one**, on its chin and its side.
+  There is no border between light and shade.
+- **The eyes are holes in the flat mark**, so that it also works where a page
+  paints it through a mask in one colour.
+- **The word stands whole.** The mark is not its first letter. It is drawn, not
+  set, so no font enters a file.
+- The flat files have no gradient, no `url(`, no `<text>` and no raster, which
+  the icon generator of neosian cloud's kit asks for.
+- Leave room of a quarter of the mark's height around it. Don't turn or mirror
+  it, and don't change its colours.
 
-The lockup sets the mark as the first letter at its own 43-unit height against
-the 32-unit x-height (an emphasised n, not a capital). The wordmark reuses the
-kit's `e`, `o`, `s`, `a` verbatim and adds `i` (`M 164 45 V 19 M 164 9 h 0.01`
-— its dot is the mark's point) and `n` (`M 219 45 V 19 M 219 32 A 13 13 0 0 1
-245 32 V 45`). Letter-sized marks were tried and set aside: the seam closes at
-sidebar size and the mark vanishes into the word.
-
-## The colours
-
-Both come from the Kekova ten, the company's own field (the kit's
-`branding/kekova-stratum.html`). The kit took the sea; the library takes the
-rock's colour that survives August.
-
-| role | Kekova name | seed | what it is for |
-|---|---|---|---|
-| **accent** | maki (maquis) | `#88884d` | the one hue that generates UI tokens through the kit's clamp: buttons, links, the wordmark art in the CLI |
-| **support** | maki sarısı (maquis yellow) | `#987b1b` | artwork, highlights, the mark in the CLI header — loud where nothing owes a contrast ratio |
-
-A seed is hue plus clamped chroma; the kit pins lightness, so every derived
-pair clears its floor in both themes. Replayed through `brand.css` verbatim
-(L 0.52 / C ≤ 0.16 light, L 0.74 dark; text L 0.45 / 0.80):
-
-| token | maki, light | maki, dark | maki sarısı, light | maki sarısı, dark |
-|---|---|---|---|---|
-| accent | `#6d6d32` | `#afaf73` | `#806605` | `#c6a850` |
-| hover | `#59591d` | `#c5c688` | `#685203` | `#dcbe67` |
-| active | `#494807` | `#d5d698` | `#554302` | `#edce77` |
-| subtle | `#f4f4d6` | `#2c2b00` | `#fcf1d4` | `#332701` |
-| border | `#d5d698` | `#515013` | `#e5d094` | `#5e4b04` |
-| text | `#59591d` | `#c2c285` | `#685203` | `#d9bb63` |
-
-Measured against the kit's paper `#faf7f1`, ink `#17191a`, dark page
-`#14171a`: white on the light accent 5.41 (maki) / 5.50 (sarısı); accent-text
-on paper 6.84 / 7.02; ink on the dark accent 7.73 / 7.66; accent-text on the
-dark page 9.72 / 9.63. All floors are 4.5.
-
-Maki is the accent and not the gold because the gold sits 23° from the kit's
-warning amber, and an accent button beside a warning pill in nearly the same
-hue is the collision the Kekova board warns about. Maki sits 41° from warning
-and 48° from success. Paper, ink and rules stay the family's limestone
-neutrals: only the hue tells the siblings apart.
-
-## Where it shows
-
-The vector marks and light/dark lockups remain the site's source artwork.
-`docs/README.md` is the product entry point. The ASCII playground artwork
-retired with the Python product in v2; there is no terminal chat header.
-The site maintains its own palette and CSS in its repository.
+| colour | where |
+|---|---|
+| `#7c5be0` to `#b18cf0` to `#f0c3ea` | the tall one |
+| `#ee6f4e` to `#f7a255` to `#ffe09a` | the little one |
+| `#ffc9a8` | the warmth between them |
+| `#f5914e` | the little one in the flat mark |
+| `#17191a`, `#f0ece4` | the word on light and on dark |
 
 ## README media (`readme/`)
 
