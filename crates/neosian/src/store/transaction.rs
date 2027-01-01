@@ -116,6 +116,7 @@ impl WriteOp {
             ["redactions.jsonl"] => true,
             [".changes", "head.json"] => true,
             [".exchange", "receipt.json"] => true,
+            [".log", "read"] => true,
             [".native-memory", source, file] => {
                 let hash = |s: &str| {
                     s.len() == 64

@@ -31,7 +31,6 @@ use crate::conversation::search::line_text;
 use crate::conversation::{Error, Refused};
 use crate::store::FileStore;
 use crate::store::fileio::{append_turn_line, atomic_write, needs_separator, private_mkdir};
-use crate::store::time::Stamp;
 
 const SEALING: &str = "sealing";
 
@@ -73,7 +72,7 @@ impl FileStore {
     ) -> Result<RecordHeader, Error> {
         let header = RecordHeader {
             turn,
-            created_at: Stamp::now(),
+            created_at: self.now(),
             actor: state.actor.clone(),
             records: state.check.next_seq(),
             bytes: state.check.bytes(),

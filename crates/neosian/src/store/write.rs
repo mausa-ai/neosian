@@ -97,7 +97,7 @@ impl FileStore {
             return Err(conflict.into());
         }
         let (sidecar, rows) = self.rows(scope, path)?;
-        let now = Stamp::now();
+        let now = self.now();
         let (version, action, created_at, extra) = match existing {
             Some(document) => {
                 let version = after(&rows, &document);
@@ -113,17 +113,16 @@ impl FileStore {
                 Vec::new(),
             ),
         };
-        let sidecar_write = WriteOp::append(
-            &self.root,
-            &sidecar,
-            journal::render_row(&row(path, version, action, content, actor, now)),
-        )?;
+        let redacted = self.applied().is_some_and(|one| one.text.is_none());
+        let mut written = row(path, version, action, content, actor, now);
+        written.redacted = redacted;
+        let sidecar_write = WriteOp::append(&self.root, &sidecar, journal::render_row(&written))?;
         let envelope = Envelope {
             version,
             created_at,
             updated_at: now,
             actor: spelled(actor),
-            redacted: false,
+            redacted,
             extra,
         };
         let writes = vec![
@@ -160,7 +159,7 @@ impl FileStore {
             Action::Deleted,
             &existing.content,
             actor,
-            Stamp::now(),
+            self.now(),
         );
         gone.redacted = existing.envelope.redacted;
         self.commit_changes(
@@ -207,31 +206,44 @@ impl FileStore {
             return Err(MemoryError::conflict(scope, Some(dst), "destination_exists").into());
         }
         let existing = self.load(scope, src, &src_file)?;
-        let now = Stamp::now();
+        // The text at the one path may be erased, and the one at the other not.
+        let (content, redacted) = match self.applied() {
+            Some(one) => (one.text.clone().unwrap_or_default(), one.text.is_none()),
+            None => (existing.content.clone(), existing.envelope.redacted),
+        };
+        let now = self.now();
         let (src_sidecar, src_rows) = self.rows(scope, src)?;
         let (dst_sidecar, dst_rows) = self.rows(scope, dst)?;
         let version = journal::next_version(&dst_rows);
-        let moved = |path, version, action| {
-            let mut moved = row(path, version, action, &existing.content, actor, now);
-            moved.redacted = existing.envelope.redacted;
+        let moved = |path, version, action, content, redacted| {
+            let mut moved = row(path, version, action, content, actor, now);
+            moved.redacted = redacted;
             moved
         };
+        let (was, was_redacted) = (&existing.content, existing.envelope.redacted);
         let source_version = after(&src_rows, &existing);
         let source_write = WriteOp::append(
             &self.root,
             &src_sidecar,
-            journal::render_row(&moved(src, source_version, Action::Deleted)),
+            journal::render_row(&moved(
+                src,
+                source_version,
+                Action::Deleted,
+                was,
+                was_redacted,
+            )),
         )?;
         let dest_write = WriteOp::append(
             &self.root,
             &dst_sidecar,
-            journal::render_row(&moved(dst, version, Action::Created)),
+            journal::render_row(&moved(dst, version, Action::Created, &content, redacted)),
         )?;
         let envelope = Envelope {
             version,
             created_at: now,
             updated_at: now,
             actor: spelled(actor),
+            redacted,
             ..existing.envelope
         };
         let mut change = Change::new(Kind::Renamed, Some(dst), Some(version));
@@ -242,15 +254,12 @@ impl FileStore {
             vec![
                 source_write,
                 dest_write,
-                WriteOp::put(&self.root, &dst_file, render(&envelope, &existing.content))?,
+                WriteOp::put(&self.root, &dst_file, render(&envelope, &content))?,
                 WriteOp::remove(&self.root, &src_file)?,
             ],
             change,
         )?;
-        Ok(Document {
-            envelope,
-            content: existing.content,
-        })
+        Ok(Document { envelope, content })
     }
 
     /// Clear the content of one path, or of the whole scope, on the live
@@ -304,7 +313,7 @@ impl FileStore {
                 journal::render_act(&journal::Act {
                     path: path.map(str::to_string),
                     actor: Some(actor.as_str().into()),
-                    created_at: Stamp::now(),
+                    created_at: self.now(),
                     count: targets.len() as u64,
                 }),
             )?);

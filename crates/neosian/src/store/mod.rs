@@ -76,6 +76,27 @@ pub struct Entry {
 
 pub struct FileStore {
     root: PathBuf,
+    doing: Doing,
+}
+
+/// How a store does what it is told. Everything but `Now` is for a log (DESIGN §40.60).
+#[derive(Clone)]
+pub enum Doing {
+    Now,
+    /// Every check and the answer of a change to a document, and nothing of it is kept.
+    Rehearsed,
+    /// What another computer did before, as an entry says.
+    Again(Applied),
+}
+
+#[derive(Clone)]
+pub struct Applied {
+    /// When its writer did it. Every time that is written is this one.
+    pub at: Stamp,
+    /// For a document: how far the log is read then, kept in one piece with the change.
+    pub read: Option<String>,
+    /// The text that a write or a rename left there. None if it was erased since.
+    pub text: Option<String>,
 }
 
 impl FileStore {
@@ -85,7 +106,28 @@ impl FileStore {
         fileio::private_mkdir(&root)?;
         Ok(Self {
             root: root.canonicalize()?,
+            doing: Doing::Now,
         })
+    }
+
+    /// The same store, doing what follows in this way.
+    pub fn doing(&self, doing: Doing) -> Self {
+        Self {
+            root: self.root.clone(),
+            doing,
+        }
+    }
+
+    fn applied(&self) -> Option<&Applied> {
+        match &self.doing {
+            Doing::Again(applied) => Some(applied),
+            _ => None,
+        }
+    }
+
+    /// The time of what is written.
+    fn now(&self) -> Stamp {
+        self.applied().map_or_else(Stamp::now, |one| one.at)
     }
 
     /// None for a path never written or since deleted; a redacted

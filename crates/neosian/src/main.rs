@@ -40,6 +40,7 @@ mod remote;
 mod repr;
 mod schema;
 mod screen;
+mod sealed_log;
 mod serve;
 mod shape;
 mod skill;

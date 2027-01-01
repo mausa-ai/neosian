@@ -15,8 +15,9 @@ pub(crate) use self::trail::TrailAt;
 use super::FileStore;
 use super::time::Stamp;
 use crate::conversation::ids::parse_conversation_id;
-use crate::conversation::rows::{CONVERSATIONS, REDACTIONS, parse_redaction};
-use crate::conversation::search::held_ids;
+use crate::conversation::rows::{CONVERSATIONS, REDACTIONS, TURNS, parse_redaction};
+use crate::conversation::rows_header::{RecordHeader, Row, parse_row};
+use crate::conversation::search::{held_ids, line_text};
 use crate::conversation::{Error, Redaction};
 use std::path::Path;
 
@@ -87,6 +88,23 @@ impl FileStore {
         let (through, named) = selection(through, turns)?;
         self.settle(conversation_id)?;
         self.erase_selected(conversation_id, through, named.as_deref(), actor)
+    }
+
+    /// The turns whose text is kept as records.
+    pub fn standing_turns(&self, conversation_id: &str) -> Result<Vec<RecordHeader>, Error> {
+        let _held = self.lock()?;
+        self.settle(conversation_id)?;
+        let mut standing = Vec::new();
+        stage::each(
+            &self.conversation_file(conversation_id, TURNS)?,
+            |raw, n| {
+                if let Row::Records(header) = parse_row(line_text(raw), n, conversation_id, true)? {
+                    standing.push(header);
+                }
+                Ok(())
+            },
+        )?;
+        Ok(standing)
     }
 
     /// The erasure trail, newest first, at most `limit`; `ids` narrows

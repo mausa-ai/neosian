@@ -4,7 +4,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use super::{
-    FileStore,
+    Doing, FileStore,
     error::Error,
     layout,
     transaction::{self, WriteOp},
@@ -63,9 +63,33 @@ impl FileStore {
         mut writes: Vec<WriteOp>,
         change: Change,
     ) -> Result<(), Error> {
+        if matches!(self.doing, Doing::Rehearsed) {
+            return Ok(());
+        }
         writes.extend(self.change_writes(scope, change)?);
+        if let Some(read) = self.applied().and_then(|one| one.read.clone()) {
+            writes.push(WriteOp::put(&self.root, &self.log_read(scope)?, read)?);
+        }
         transaction::commit(&self.root, writes)?;
         Ok(())
+    }
+
+    fn log_read(&self, scope: &str) -> Result<PathBuf, Error> {
+        let file = layout::scope_dir(&self.root, scope)
+            .join(".log")
+            .join("read");
+        layout::contained(&self.root, file, scope)
+    }
+
+    /// How far the log of a scope is applied, in the words of whoever applied it.
+    pub fn read_of_log(&self, scope: &str) -> Result<Option<String>, Error> {
+        let _held = self.lock()?;
+        self.scope(scope)?;
+        match fs::read_to_string(self.log_read(scope)?) {
+            Ok(read) => Ok(Some(read)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
     }
 
     pub(super) fn commit_changes_stream(

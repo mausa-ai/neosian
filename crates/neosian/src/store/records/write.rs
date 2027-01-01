@@ -26,10 +26,9 @@ use crate::conversation::turn_records::{
     Header, Refusal, Sizes, State, Write, Written, conflict, size_refusal,
 };
 use crate::limits;
-use crate::store::FileStore;
 use crate::store::error::MemoryError;
 use crate::store::fileio::append_line;
-use crate::store::time::Stamp;
+use crate::store::{Doing, FileStore};
 
 /// The most drafts one conversation holds open.
 pub const OPEN_DRAFTS: usize = 16;
@@ -76,6 +75,7 @@ impl FileStore {
         limits: &limits::Records,
     ) -> Result<Written, Error> {
         write.check().map_err(Error::Value)?;
+        let rehearsed = matches!(self.doing, Doing::Rehearsed);
         let _held = self.lock()?;
         let directory = self.conversation_dir(conversation_id)?;
         if !self.records_enabled()? {
@@ -91,7 +91,7 @@ impl FileStore {
         let sizes = Sizes::new(conversation_id, &write.draft);
         let (mut state, mut stored, opening) = match drafts::load(&paths, conversation_id)? {
             None if write.discard => {
-                if paths.records.try_exists()? {
+                if !rehearsed && paths.records.try_exists()? {
                     drafts::remove(&paths)?;
                     sync_dirs(&[&drafts])?;
                 }
@@ -106,7 +106,7 @@ impl FileStore {
                 ));
             }
             None => {
-                let now = Stamp::now().instant();
+                let now = self.now().instant();
                 let old = stale::stale(
                     &self.root,
                     &drafts,
@@ -127,8 +127,12 @@ impl FileStore {
                         limits.max_record_turn_bytes,
                     )));
                 }
-                let state =
-                    DraftState::new(write.opening_actor(), write.turn_bytes, sizes.bookkeeping());
+                let state = DraftState::new(
+                    write.opening_actor(),
+                    write.turn_bytes,
+                    sizes.bookkeeping(),
+                    self.now(),
+                );
                 (state, sizes.bookkeeping(), Some(Opening { stale: old }))
             }
             Some(state) => {
@@ -149,8 +153,10 @@ impl FileStore {
                 }
                 // A discard is a later request like any other: checked first.
                 if write.discard {
-                    drafts::remove(&paths)?;
-                    sync_dirs(&[&drafts])?;
+                    if !rehearsed {
+                        drafts::remove(&paths)?;
+                        sync_dirs(&[&drafts])?;
+                    }
                     let mut answer =
                         written(&write.draft, State::Discarded, state.check.next_seq());
                     answer.freed_bytes = state.bytes;
@@ -216,6 +222,9 @@ impl FileStore {
         } else {
             None
         };
+        if rehearsed {
+            return Ok(written(&write.draft, State::Open, check.next_seq()));
+        }
         let mut freed = 0;
         let opened = opening.is_some();
         if let Some(opening) = opening {
@@ -238,7 +247,7 @@ impl FileStore {
             // A probe is not a touch: only a request carrying records
             // moves the draft's time, and nothing else of it changed.
             if !write.records.is_empty() {
-                state.touched_at = Stamp::now().z();
+                state.touched_at = self.now().z();
                 drafts::save(&paths, &state)?;
                 sync_dirs(&[&drafts])?;
                 if opened {

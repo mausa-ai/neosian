@@ -73,8 +73,8 @@ pub struct DraftState {
 }
 
 impl DraftState {
-    pub fn new(actor: Option<String>, turn_bytes: Option<u64>, bytes: u64) -> Self {
-        let now = Stamp::now().z();
+    pub fn new(actor: Option<String>, turn_bytes: Option<u64>, bytes: u64, now: Stamp) -> Self {
+        let now = now.z();
         Self {
             neosian_format: 1,
             actor,

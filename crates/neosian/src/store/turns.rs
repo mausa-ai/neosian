@@ -218,7 +218,7 @@ impl FileStore {
             conversation_id: conversation_id.to_string(),
             turn: self.next_number(&file, conversation_id)?,
             messages,
-            created_at: Stamp::now(),
+            created_at: self.now(),
             actor,
             redacted: false,
         };

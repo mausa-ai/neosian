@@ -10,7 +10,6 @@ use crate::conversation::rows::{
 use crate::conversation::rows_header::{Row, parse_row};
 use crate::conversation::search::line_text;
 use crate::conversation::{Error, Redaction, Turn};
-use crate::store::time::Stamp;
 use crate::store::{FileStore, fileio};
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
@@ -148,7 +147,7 @@ pub(super) fn prepare(
             conversation_id: id.into(),
             turns: Vec::new(),
             actor: actor.map(str::to_owned),
-            created_at: Stamp::now(),
+            created_at: store.now(),
         };
         let line = render_redaction(&act);
         let prefix = line
