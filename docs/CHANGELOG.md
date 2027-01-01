@@ -8,6 +8,8 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.18.0] - 2027-01-01
+
 - **Send now, or take it back.** A prompt that you send from the web app while the agent works
   waits on your computer until the agent is free, and the page shows it as not sent. *Send now*
   gives it to the agent in the middle of its work, after the step it is on and without stopping
