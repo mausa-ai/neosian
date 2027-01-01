@@ -78,8 +78,8 @@ You change a card in the host's web app, or ask the agent to. `neosian chat card
 takes the name of another of your agents becomes that agent there too, so one
 name can work in several projects. Another name parts it again.
 
-A figure has a `head`, `shoulders`, a `crown`, `eyes`, `colours` and a `mood`, each a
-word from a list that `card` shows. The web app draws it, and makes up from the name
+A figure has a `head`, `shoulders`, a `crown`, a `hat`, `eyes`, `colours` and a `mood`,
+each a word from a list that `card` shows. Most hats cover the crown. The web app draws it, and makes up from the name
 what the agent did not choose. The mood is the agent's own word for how the work goes.
 Whether it works, waits or is gone is no choice: that shows by itself. `robot`, which
 came before, still works for a host that shows robots.

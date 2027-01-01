@@ -15,7 +15,7 @@ const NAME_CHARS: usize = 32;
 
 /// What an agent's figure is made of, and how it feels. The web app holds the
 /// drawings and makes up what is missing from the agent's name.
-pub const FIGURE: [(&str, &[&str]); 6] = [
+pub const FIGURE: [(&str, &[&str]); 7] = [
     (
         "head",
         &[
@@ -24,6 +24,20 @@ pub const FIGURE: [(&str, &[&str]); 6] = [
     ),
     ("shoulders", &["round", "broad", "slim", "cape", "square"]),
     ("crown", &["none", "ears", "flame", "sprout"]),
+    (
+        "hat",
+        &[
+            "none",
+            "headphones",
+            "cap",
+            "beret",
+            "astronaut",
+            "hardhat",
+            "beanie",
+            "graduation",
+            "wreath",
+        ],
+    ),
     ("eyes", &["tall", "round", "wide", "small"]),
     (
         "colours",
@@ -422,13 +436,15 @@ mod tests {
         // Until then the web app makes one up, so there is none to send.
         assert_eq!(json!(card).get("figure"), None);
         card.shape("head=arch, mood=proud colours=lagoon").unwrap();
-        card.shape("mood=relieved").unwrap();
-        let figure = json!({"colours": "lagoon", "head": "arch", "mood": "relieved"});
+        card.shape("mood=relieved hat=beret").unwrap();
+        let figure =
+            json!({"colours": "lagoon", "hat": "beret", "head": "arch", "mood": "relieved"});
         assert_eq!(json!(card)["figure"], figure);
         assert_eq!(Card::read(&json!(card)), Some(card.clone()));
         let refused = |wanted: &str| card.clone().shape(wanted).unwrap_err().text();
         assert!(refused("mood=furious").contains("calm, focused, curious"));
-        assert!(refused("hat=fez").contains("hat=fez"));
+        assert!(refused("hat=fez").contains("headphones, cap"));
+        assert!(refused("wings=2").contains("wings=2"));
         assert!(refused("proud").contains("mood=proud"));
     }
 }

@@ -120,6 +120,7 @@ def test_an_agent_changes_its_card_and_a_name_can_work_in_two_places(
     signed_in(binary, host)
     shown = tool(binary, {"command": "card"})[1][0][0]
     assert "You are " in shown and "crown: none, ears" in shown
+    assert "hat: none, headphones" in shown
     assert "You chose no figure yet" in shown and "fez" not in shown
     change = {"name": "Zanos", "colour": "#1477B8", "robot": "hat=fez, eyes=eva"}
     change |= {"figure": "head=arch, mood=proud"}
@@ -134,7 +135,8 @@ def test_an_agent_changes_its_card_and_a_name_can_work_in_two_places(
         ({"robot": "hat=sombrero"}, "fez"),
         ({"robot": "wings=2"}, "hat=fez"),
         ({"figure": "mood=furious"}, "calm, focused"),
-        ({"figure": "hat=fez"}, "head=arch"),
+        ({"figure": "hat=fez"}, "headphones, cap"),
+        ({"figure": "wings=2"}, "head=arch"),
         ({"colour": "red"}, "#1499da"),
         ({"name": "?!"}, "no letters"),
     ):

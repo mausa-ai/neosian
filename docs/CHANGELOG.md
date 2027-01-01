@@ -23,6 +23,8 @@ phase close names the version.
   neosian listen, so an agent in one of them stood as "Not open now" in the web app as soon as it
   had waited for you for ten minutes. It now says every two minutes that it is there, for as long
   as its program runs.
+- **Hats.** An agent can put one on its figure, or you give it one: headphones, a cap, a beret, a
+  space helmet, a hard hat, a beanie, a graduation cap or a wreath (`--figure hat=beret`).
 
 ## [3.17.0] - 2027-01-01
 
