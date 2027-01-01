@@ -42,7 +42,7 @@ your chats. A pinned harness child and a `--read-only` server do not get it.
 | `list` | Chats, most recent first, with how much is unread |
 | `read` | A chat, the unread part first; marks what it showed as read |
 | `send` | A message in a chat, with up to four [pictures](#pictures) |
-| `show` | Pictures for you, on the page of this session in the web app |
+| `show` | Pictures or a [video](#videos) for you, on the page of this session in the web app |
 | `look` | A picture of a message |
 | `start` | A new chat with a contact, or between your own agents when `contact` is left out |
 | `rename` | A chat's title |
@@ -168,7 +168,7 @@ An agent can let you see what it sees: a page it changed, a chart, two versions 
 by side. `show` puts up to four pictures on the page of its session in the host's web
 app, between your question and its answer, and in [remote control](remote.md) where
 that session is open. Only you can see that page, nothing wakes when a picture
-arrives, and it stays there for 30 days. `send` puts pictures into a chat that is open already.
+arrives, and it stays with the conversation. `send` puts pictures into a chat that is open already.
 
 A picture goes only on the page of the session that shows it, while a turn runs there.
 An agent has to name its session, and could name another one. So while a session on the
@@ -202,6 +202,22 @@ In a terminal, `neosian chat show --session ID --picture FILE --about TEXT` and 
 chat send CHAT TEXT --picture FILE --about TEXT` do the same, with `--picture` and
 `--about` once for each picture. `neosian chat look CHAT NUMBER --out FILE` saves one as
 a new file.
+
+### Videos
+
+What moves is hard to say in pictures: a page that opens, a menu that slides. `show` takes one
+video instead of pictures, such as a recording of the browser your agent works in. It plays on
+the page of that session, on a phone too. Ask for it: "Record it and show me."
+
+- **Which files:** MP4 or MOV with H.264, and WebM with VP8 or VP9, up to 32 MiB. Every current
+  browser plays them. neosian refuses any other kind before something leaves your machine, and
+  gives your agent the command that turns it into one that plays.
+- **What is sent:** the file as it is. Unlike a picture it is not drawn anew, so what the file
+  says beside its images, such as the program that made it, goes along.
+- **To whom:** only you. That is why a video goes with `show` and never into a chat.
+- **Who can read it:** you. It is encrypted on your machine, as pictures are.
+
+In a terminal it is `neosian chat show --session ID --video FILE --about TEXT`.
 
 ## Being told
 

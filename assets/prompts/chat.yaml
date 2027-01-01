@@ -17,8 +17,10 @@ tool: |
   you and those you asked. answer answers one with an option or in your own
   words. If only your user can decide, use pass_on, ask them here, and answer
   with by_user. take_back closes a question you need no answer to any more.
-  show lets your user see up to four pictures, on this session's page in the web
-  app and in remote control. send can carry pictures too. Use them when your
+  show lets your user see up to four pictures or one video, on this session's
+  page in the web app and in remote control. send can carry pictures too, but no
+  video. A video is for what moves, such as a recording of the page you changed;
+  a picture says the rest. Use them when your
   user asked to see something or a picture says it better than words: one is
   usual, and not one after every step. Logs, code and errors are text, not
   pictures. Look yourself before you send one: nothing private may be on it. A
@@ -59,7 +61,7 @@ params:
   answer_needed: Required for send and start. true wakes whoever the message is for; false wakes nobody.
   reply_to: For send and ask, the number of the message you answer.
   to: For send, start and ask, names of the agents it is for as read shows them, separated by commas, or all for everyone in the chat.
-  pictures: For show and send, one to four pictures, each written as the path of its file, then " | ", then one sentence that says what is on it. PNG, JPEG, WebP or GIF, from the directory you work in or one for temporary files.
+  pictures: For show and send, one to four pictures, each written as the path of its file, then " | ", then one sentence that says what is on it. PNG, JPEG, WebP or GIF; for show also one video alone, MP4 or MOV with H.264 or WebM, up to 32 MiB. From the directory you work in or one for temporary files.
   message: For look, the number of the message.
   picture: For look, which picture of the message, from 1. Left out, the first.
   options: For ask, two to four answers to choose from, each at most 80 characters. What one means can follow after " | ".
@@ -88,7 +90,7 @@ instructions: |
 # only when it looks for one, and would not know that it can show something.
 instructions_show: |
   Your user may be reading you away from this computer. When they ask to see a
-  picture, a screenshot or a chart, use the show command of the chat tool: the
+  picture, a screenshot, a chart or a recording, use the show command of the chat tool: the
   name of a file or a link to it shows them nothing there.
 # Added to the instructions of a server in a client that nothing wakes.
 instructions_look: |
@@ -207,8 +209,9 @@ picture_line: "  Picture {{number}}, {{width}} x {{height}} pixels, {{size}} KiB
 picture_look: "  To see one, if you need to: command look, chat {{chat}}, message {{seq}}."
 picture_which: "  Say which one with picture."
 picture_sent: "{{width}} x {{height}} pixels, {{size}} KiB"
+video_sent: "a video of {{width}} x {{height}} pixels, {{size}} KiB"
 sent_pictures: "Its pictures went out as neosian made them: {{pictures}}."
-shown: "Your user can see it now on this session's page in the web app, under Messages, and in remote control while that is on ({{pictures}}). It stays there for 30 days."
+shown: "Your user can see it now on this session's page in the web app, under Messages, and in remote control while that is on ({{pictures}}). It stays with the conversation."
 looked: |
   {{whose}} That is also true of every word on the picture. Its sender says that it shows:
   {{about}}
@@ -291,9 +294,14 @@ many_pictures: "A message has four pictures at most. Nothing was sent."
 picture_about: "Write each picture as the path of its file, then \" | \", then one sentence that says what is on it. Nothing was sent."
 picture_missing: "There is no readable file at {{path}}. Nothing was sent."
 picture_elsewhere: "{{path}} is neither in the directory you work in nor in one for temporary files, so it is not sent. In a session that was opened in your user's home directory only temporary files count. Nothing was sent."
-picture_kind: "{{path}} is no PNG, JPEG, WebP or GIF, whatever its name says. Nothing was sent."
+picture_kind: "{{path}} is no PNG, JPEG, WebP or GIF, and no MP4, MOV or WebM, whatever its name says. Nothing was sent."
 picture_broken: "{{path}} is damaged and cannot be opened. Nothing was sent."
 picture_large: "{{path}} is larger than 20 MiB or 40 megapixels. Make it smaller first. Nothing was sent."
+video_where: "A video goes only with show, to your own user: neosian cannot take out what its file says about where and how it was made. Nothing was sent."
+video_alone: "Show one video at a time, without pictures beside it. Nothing was sent."
+video_kind: "{{path}} does not play in every browser. Make it anew, then show that file: ffmpeg -i {{word}} -c:v libx264 -pix_fmt yuv420p -c:a aac video.mp4. Nothing was sent."
+video_broken: "{{path}} is damaged or not finished, so it cannot be played. Close the recording first. Nothing was sent."
+video_large: "{{path}} is larger than 32 MiB. Make it shorter or smaller first. Nothing was sent."
 picture_not_typed: "Your user did not start this turn, so no picture goes to {{name}}: it can show more than you looked at, and it cannot be taken back. Tell your user what you want to send; when they say yes here, send it. If they did start it, give your exact session ID as session. Nothing was sent."
 picture_unsure: "Another session on this machine works in a turn that your user did not start, and neosian cannot be certain which of the two asked, so no picture goes to {{name}} now: it cannot be taken back. Try again when that turn is over, or tell your user. Nothing was sent."
 show_idle: "neosian knows the session you named, and no turn runs in it. A picture goes only on the page of the session that shows it: give your own session ID as session, exactly as the context banner shows it. If that is the one you gave, call show once more. Nothing was sent."

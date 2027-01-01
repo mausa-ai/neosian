@@ -13,6 +13,7 @@ use super::keys::{Bundle, Keyring};
 use super::looked::Looked;
 use super::pictures::Picture;
 use super::question::{Answered, Asked};
+use super::videos::Video;
 use crate::store::time::Stamp;
 
 /// The longest text a message holds, in bytes.
@@ -123,6 +124,8 @@ pub struct About {
     /// What it does on a board (`board.rs`).
     pub entry: Option<Map<String, Value>>,
     pub pictures: Vec<Picture>,
+    /// Only written: nobody but the web app reads a session's page.
+    pub video: Option<Video>,
     /// The agent looked at them in its work, and nobody chose them.
     pub looked: Option<Looked>,
 }
@@ -157,6 +160,7 @@ impl Content {
                 answer: found.get("answer").and_then(Answered::read),
                 entry: found.get("entry").and_then(Value::as_object).cloned(),
                 pictures: found.get("pictures").map(Picture::list).unwrap_or_default(),
+                video: None,
                 looked: found.get("looked").and_then(Looked::read),
             },
         })
@@ -282,6 +286,9 @@ impl Envelope {
         if !about.pictures.is_empty() {
             let pictures = about.pictures.iter().map(Picture::written);
             plain["pictures"] = pictures.collect();
+        }
+        if let Some(video) = &about.video {
+            plain["video"] = video.written();
         }
         if let Some(looked) = &about.looked {
             plain["looked"] = json!(looked);

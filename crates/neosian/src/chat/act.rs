@@ -180,7 +180,7 @@ impl Request {
                 };
                 let aim = if naming { Aim::default() } else { self.aim()? };
                 // They are read before anything is asked of the host.
-                let ready = self.ready()?;
+                let (ready, _) = self.ready()?;
                 let seconds = match ready.is_empty() {
                     true => SECONDS,
                     false => super::act_pictures::SECONDS,

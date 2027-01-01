@@ -11,11 +11,12 @@ use super::cli::Shared;
 use super::host::{Fail, Result};
 use super::words::fill;
 
-/// Up to four pictures, each with what is on it.
+/// Up to four pictures, each with what is on it, or for `show` one video.
 #[derive(Args)]
 pub(super) struct Pictures {
-    /// A picture to send, from this directory or one for temporary files.
-    #[arg(long = "picture", value_name = "FILE")]
+    /// A picture to send, from this directory or one for temporary files; with show
+    /// also a video.
+    #[arg(long = "picture", visible_alias = "video", value_name = "FILE")]
     files: Vec<String>,
     /// What is on it: once for each picture, in the same order.
     #[arg(long = "about", value_name = "TEXT")]
@@ -34,7 +35,7 @@ impl Pictures {
 
 #[derive(Subcommand)]
 pub(super) enum Command {
-    /// Show your person pictures, on the page of your session.
+    /// Show your person pictures or a video, on the page of your session.
     Show {
         /// What to say with them; without it, what is on them.
         #[arg(allow_hyphen_values = true)]

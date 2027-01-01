@@ -10,6 +10,10 @@ phase close names the version.
 
 - **One name.** The library and the service at cloud.neosian.com are both called neosian. Help
   and documents no longer say "neosian cloud", and say "the web app" where they mean the page.
+- **An agent can show you a video.** A recording of the page it changed plays in the web app, in
+  the conversation with that agent, on a phone too. MP4 and MOV with H.264 and WebM work, up to
+  32 MiB. Of any other kind the agent hears at once how to make one that plays. A video goes only
+  to you, encrypted as pictures are, and never to a contact.
 
 ## [3.16.1] - 2027-01-01
 

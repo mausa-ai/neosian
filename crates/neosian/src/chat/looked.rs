@@ -247,7 +247,7 @@ impl Next {
         match within(home, &me.noted(home), SECONDS, |chats| {
             let page = chats.page_of(id)?;
             let sent = chats.upload(&page.id, &self.ready)?;
-            chats.shows(&page, "", &sent, Some((name.clone(), looked.clone())))
+            chats.shows(&page, "", &sent, None, Some((name.clone(), looked.clone())))
         }) {
             // It has a message of this ID.
             Err(fail) if fail.code() == "conflict" => Ok(()),

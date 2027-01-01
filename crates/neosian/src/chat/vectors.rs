@@ -10,6 +10,7 @@ use super::envelope::{About, Envelope, Kind, TEXT_BYTES, Tag, Tags};
 use super::keys::{Bundle, Holder, Keyring, follow};
 use super::people::{Listed, Person, one_line};
 use super::pictures::Picture;
+use super::videos::seal;
 
 fn vectors() -> Value {
     serde_json::from_str(include_str!("vectors.json")).unwrap()
@@ -110,6 +111,25 @@ fn members_open_messages_and_every_change_is_refused() {
         for reader in [&ada, &bo] {
             assert!(envelope.read(reader, &sign).is_err(), "{}", case["why"]);
         }
+    }
+}
+
+#[test]
+fn a_piece_of_a_video_is_what_the_browser_opens() {
+    let video = &vectors()["video"];
+    let key = super::crypto::key(text(&video["key"])).unwrap();
+    let pieces = video["pieces"].as_array().unwrap();
+    assert_eq!(pieces.len(), 2);
+    for (number, piece) in pieces.iter().enumerate() {
+        let data = unb64(text(&piece["data"])).unwrap();
+        let sealed = seal(
+            &key,
+            text(&video["chat"]),
+            text(&piece["id"]),
+            number,
+            &data,
+        );
+        assert_eq!(b64(&sealed), text(&piece["sealed"]));
     }
 }
 

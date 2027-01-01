@@ -14,6 +14,7 @@ use super::pictures::{self, Picture, Ready};
 use super::service::{Chat, Chats, Message, StoredChat, within};
 use super::session::{Me, is_name};
 use super::show;
+use super::videos::{Ready as Film, Video};
 use super::words::{fill, say};
 use super::writing::Sent;
 use crate::messaging::standing::{Began, Standing};
@@ -43,12 +44,18 @@ impl Request {
     /// The pictures to send, made ready. To a contact one goes only in a turn
     /// that the person typed: it shows more than its sender looked at, and what
     /// a contact has cannot be taken back.
-    pub(super) fn ready(&self) -> Result<Vec<Ready>> {
+    pub(super) fn ready(&self) -> Result<(Vec<Ready>, Option<Film>)> {
         let takes = ["send", "show"].contains(&self.command.as_str());
         if !takes && !self.pictured.files.is_empty() {
             return Err(Fail::said("pictures_where"));
         }
-        pictures::ready(&self.pictured.files)
+        let ready = pictures::ready(&self.pictured.files)?;
+        // neosian cannot make a video anew, so what its file says goes along: only to
+        // the person whose agent it is.
+        match ready.1.is_some() && self.command != "show" {
+            true => Err(Fail::said("video_where")),
+            false => Ok(ready),
+        }
     }
 
     pub(super) fn may_picture(&self, home: &Path, chat: &Chat) -> Result<()> {
@@ -84,17 +91,24 @@ impl Request {
         if let Some(why) = Standing::unshown(home, session) {
             return Err(Fail::said(why));
         }
-        let ready = self.ready()?;
-        if ready.is_empty() {
+        let (ready, film) = self.ready()?;
+        if ready.is_empty() && film.is_none() {
             return Err(Fail::said("picture_about"));
         }
         let text = self.text.as_deref().map(str::trim).unwrap_or_default();
         within(home, me, SECONDS, |chats| {
             let page = chats.page_of(session)?;
             let sent = chats.upload(&page.id, &ready)?;
-            chats.shows(&page, text, &sent, None)?;
-            let text = fill("shown", &[("pictures", &pictures::sent(&sent))]);
-            Ok(Answer::new(text, json!({"shown": sent})))
+            let film = film.as_ref();
+            let video = film.map(|film| chats.upload_video(&page.id, film));
+            let video = video.transpose()?;
+            chats.shows(&page, text, &sent, video.as_ref(), None)?;
+            let (told, shown) = match &video {
+                Some(video) => (video.sent(), json!([video])),
+                None => (pictures::sent(&sent), json!(sent)),
+            };
+            let text = fill("shown", &[("pictures", &told)]);
+            Ok(Answer::new(text, json!({"shown": shown})))
         })
     }
 
@@ -218,22 +232,28 @@ impl Chats {
         page: &Chat,
         text: &str,
         sent: &[Picture],
+        video: Option<&Video>,
         looked: Option<(String, Looked)>,
     ) -> Result<Sent> {
         let (id, looked) = looked.unzip();
         let id = id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         // Every reader has words, also one that shows no pictures.
-        let about: Vec<&str> = sent.iter().map(|one| one.about.as_str()).collect();
+        let about = sent.iter().map(|one| one.about.as_str());
+        let about: Vec<&str> = about.chain(video.map(|one| one.about.as_str())).collect();
         let text = match text {
             "" => about.join("\n"),
             text => text.to_owned(),
         };
         let about = About {
             pictures: sent.to_vec(),
+            video: video.cloned(),
             looked: looked.clone(),
             ..self.about(None, self.signs()?)
         };
-        let ids: Vec<&str> = sent.iter().map(|one| one.id.as_str()).collect();
+        let ids = sent.iter().map(|one| &one.id);
+        let ids: Vec<&String> = ids
+            .chain(video.iter().flat_map(|one| &one.pieces))
+            .collect();
         let place = (&*page.id, Kind::Message);
         let envelope = self.envelope_as(id, &self.members(None)?, place, &text, &about)?;
         let mut body = json!({"envelope": envelope, "pictures": ids, "session": self.me.session,
@@ -247,7 +267,7 @@ impl Chats {
 }
 
 /// A host that knows no pictures has nothing at their addresses.
-fn offered(fail: Fail) -> Fail {
+pub(super) fn offered(fail: Fail) -> Fail {
     match fail {
         Fail::Refused { status, ref code }
             if [404, 405].contains(&status) && !code.starts_with("chat_") =>

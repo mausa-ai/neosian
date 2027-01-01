@@ -12,13 +12,18 @@ use super::envelope::whole;
 use super::host::{Fail, Result};
 use super::people::one_line;
 use super::picture::{self, BYTES, FILE_BYTES, Made, SIDE, Why};
+use super::videos;
 use super::words::{fill, say};
+use super::{film, videos::Ready as Video};
+use crate::clients::context::shell_join;
 
 /// The most pictures one message has.
 pub const MOST: usize = 4;
 const ABOUT_CHARS: usize = 500;
 /// A key encrypts one picture, so its nonce never repeats.
 const ZERO: [u8; 12] = [0; 12];
+/// A file says at its beginning what it is.
+const HEAD: u64 = 16;
 /// What the encryption adds to a picture.
 const TAG: usize = 16;
 
@@ -145,20 +150,36 @@ fn is_work(here: &Path, home: Option<&Path>) -> bool {
     home.is_none_or(|home| !home.starts_with(here))
 }
 
-/// `path | what is on it`, for each one that an agent gave.
-pub fn ready(given: &[String]) -> Result<Vec<Ready>> {
+/// `path | what is on it`, for each one that an agent gave: pictures, or one video.
+pub fn ready(given: &[String]) -> Result<(Vec<Ready>, Option<Video>)> {
     if given.len() > MOST {
         return Err(Fail::said("many_pictures"));
     }
     let places = places();
-    given.iter().map(|one| from(one, &places)).collect()
+    let mut pictures = Vec::new();
+    for one in given {
+        match from(one, &places)? {
+            Given::Picture(one) => pictures.push(one),
+            Given::Video(one) if given.len() == 1 => return Ok((vec![], Some(one))),
+            Given::Video(_) => return Err(Fail::said("video_alone")),
+        }
+    }
+    Ok((pictures, None))
 }
 
-fn from(given: &str, places: &[PathBuf]) -> Result<Ready> {
+#[derive(Debug)]
+enum Given {
+    Picture(Ready),
+    Video(Video),
+}
+
+fn from(given: &str, places: &[PathBuf]) -> Result<Given> {
     let (path, about) = given.split_once('|').unwrap_or((given, ""));
     let (path, about) = (path.trim(), one_line(about, ABOUT_CHARS));
     let shown = one_line(path, 300);
-    let fail = |key: &str| Fail::Said(fill(key, &[("path", &shown)]));
+    // A Mac names its recordings with spaces, and one answer is a command to run.
+    let word = shell_join(std::slice::from_ref(&shown));
+    let fail = |key: &str| Fail::Said(fill(key, &[("path", &shown), ("word", &word)]));
     if about.is_empty() || path.is_empty() {
         return Err(Fail::said("picture_about"));
     }
@@ -169,14 +190,22 @@ fn from(given: &str, places: &[PathBuf]) -> Result<Ready> {
     if !places.iter().any(|place| real.starts_with(place)) {
         return Err(fail("picture_elsewhere"));
     }
-    let file = std::fs::File::open(&real).map_err(|_| fail("picture_missing"))?;
+    let mut file = std::fs::File::open(&real).map_err(|_| fail("picture_missing"))?;
     if !file.metadata().is_ok_and(|found| found.is_file()) {
         return Err(fail("picture_missing"));
     }
-    let mut data = Vec::new();
-    let read = file.take(FILE_BYTES + 1).read_to_end(&mut data);
-    read.map_err(|_| fail("picture_missing"))?;
-    if data.len() as u64 > FILE_BYTES {
+    let data = contents(&mut file).map_err(|_| fail("picture_missing"))?;
+    let size = data.len() as u64;
+    if film::is(&data) {
+        let film = match film::read(&data) {
+            _ if size > videos::BYTES => Err(fail("video_large")),
+            Err(film::Why::Kind) => Err(fail("video_kind")),
+            Err(film::Why::Broken) => Err(fail("video_broken")),
+            Ok(film) => Ok(film),
+        }?;
+        return Ok(Given::Video(Video { film, data, about }));
+    }
+    if size > FILE_BYTES {
         return Err(fail("picture_large"));
     }
     let made = picture::make(&data).map_err(|why| {
@@ -186,7 +215,19 @@ fn from(given: &str, places: &[PathBuf]) -> Result<Ready> {
             Why::Large => "picture_large",
         })
     })?;
-    Ok(Ready { made, about })
+    Ok(Given::Picture(Ready { made, about }))
+}
+
+/// The file, and no more of it than shows that it is too large for what it is.
+fn contents(file: &mut std::fs::File) -> std::io::Result<Vec<u8>> {
+    let mut data = Vec::new();
+    file.by_ref().take(HEAD).read_to_end(&mut data)?;
+    let most = match film::is(&data) {
+        true => videos::BYTES,
+        false => FILE_BYTES,
+    };
+    file.take(most + 1 - HEAD).read_to_end(&mut data)?;
+    Ok(data)
 }
 
 fn sizes(one: &Picture) -> [(&'static str, String); 3] {
@@ -250,7 +291,14 @@ mod tests {
     }
 
     fn why(given: &str, places: &[PathBuf]) -> String {
-        from(given, places).unwrap_err().text()
+        super::from(given, places).unwrap_err().text()
+    }
+
+    fn from(given: &str, places: &[PathBuf]) -> Result<Ready> {
+        match super::from(given, places)? {
+            Given::Picture(one) => Ok(one),
+            Given::Video(_) => panic!("a video"),
+        }
     }
 
     #[test]
