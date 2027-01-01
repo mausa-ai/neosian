@@ -191,7 +191,9 @@ def test_a_name_is_no_way_out_of_its_folder(binary: Binary, host: RemoteHost) ->
     folder = binary.home / "given" / name
     assert [Path(one).parent for one in told["files"]] == [folder] * len(names)
     found = [Path(one).name for one in told["files"]]
-    assert found == ["config.toml", "hosts", "zshrc", "file", "a.txt", "A-2.txt"]
+    # Where capitals do not count, as on a Mac, the last two would be one file.
+    last = "A-2.txt" if (folder / "CONFIG.TOML").exists() else "A.txt"
+    assert found == ["config.toml", "hosts", "zshrc", "file", "a.txt", last]
     assert sorted(given(binary)) == sorted(folder / one for one in found)
 
 
