@@ -225,6 +225,19 @@ class Session:
         frame = {"type": "read", "watch": watch, "run": run, "after": after}
         return {**frame, "at": at, "sign": sign, "by": other.get("by", keys.by())}
 
+    def look(self, of: str = DEVICE, **other: Any) -> dict[str, Any]:
+        """A page that shows the list of the person's agents."""
+        keys, at = other.get("keys", self.host.keys), int(time.time())
+        sign = signed(keys.browser, "look", keys.account, of, at)
+        return {"type": "look", "at": at, "sign": sign, "by": keys.by()}
+
+    def stood(self, state: str) -> dict[str, Any]:
+        """What the list shows next, when the agent is at ``state``."""
+        while True:
+            found = self.told()
+            if found["type"] == "state" and found["state"] == state:
+                return found
+
     def read(self, run: str | None, after: int, watch: str = "w") -> dict[str, Any]:
         self.page(**self.visit(run, after, watch))
         return self.events()

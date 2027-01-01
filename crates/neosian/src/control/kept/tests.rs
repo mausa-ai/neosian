@@ -422,3 +422,46 @@ fn the_agent_is_busy_from_the_moment_it_is_given_a_prompt() {
     ));
     assert!(!kept.is_busy());
 }
+
+#[test]
+fn the_list_hears_the_newest_step_of_the_turn_that_runs() {
+    let mut kept = Kept::new("shop");
+    let heard = |kept: &Kept| {
+        kept.doing()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+    };
+    assert_eq!(heard(&kept), None);
+    take(&mut kept, &json!({"kind": "start"}));
+    take(
+        &mut kept,
+        &json!({"kind": "tool", "id": "1", "tool": "Bash", "detail": "npm test\nexit 0"}),
+    );
+    let step = json!({"tool": "Bash", "detail": "npm test exit 0"});
+    assert_eq!(heard(&kept), Some(step.clone()));
+    // It is over, and the agent thinks. Without the step the line would only flicker.
+    take(&mut kept, &json!({"kind": "done", "id": "1", "ok": true}));
+    assert_eq!(heard(&kept), Some(step.clone()));
+    let asks = json!({"kind": "ask", "id": "2", "tool": "Question", "detail": "",
+        "questions": [{"question": "Which page?", "options": []}]});
+    take(&mut kept, &asks);
+    assert_eq!(heard(&kept).unwrap()["detail"], "Which page?");
+    take(&mut kept, &json!({"kind": "answered", "id": "1"}));
+    assert_eq!(heard(&kept).unwrap()["detail"], "Which page?");
+    take(&mut kept, &json!({"kind": "answered", "id": "2"}));
+    assert_eq!(heard(&kept), Some(step));
+    let long = "x".repeat(500);
+    take(
+        &mut kept,
+        &json!({"kind": "tool", "id": "3", "tool": "Read", "detail": long}),
+    );
+    assert!(
+        heard(&kept).unwrap()["detail"]
+            .as_str()
+            .unwrap()
+            .chars()
+            .count()
+            <= 160
+    );
+    take(&mut kept, &json!({"kind": "end"}));
+    assert_eq!(heard(&kept), None);
+}

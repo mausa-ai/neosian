@@ -43,6 +43,10 @@ const CLOSE: Duration = Duration::from_millis(50);
 const QUIET: Duration = Duration::from_millis(500);
 /// While there is a picture to give.
 const BUSY: Duration = Duration::from_millis(1);
+/// A page that shows the list says so every 20 seconds. One that does not is closed.
+const LISTED: Duration = Duration::from_secs(45);
+/// The page asks for the list every three seconds.
+const STEPS: Duration = Duration::from_secs(2);
 /// How soon it is seen that remote control was turned on or off here.
 const SWITCH: Duration = Duration::from_secs(1);
 const SHORTEST: Duration = Duration::from_secs(1);
@@ -77,6 +81,8 @@ enum Frame {
         #[serde(flatten)]
         signed: Signed,
     },
+    /// A page shows the list of the person's agents.
+    Look(Signed),
     /// A page wants to see a picture that an event named.
     See(See),
     Prompt(Command),
@@ -128,6 +134,10 @@ struct Attached<'a> {
     said: Option<String>,
     ready: bool,
     shown: Value,
+    /// When a page last showed the list, what it was told that the agent does, and when.
+    listed: Option<Instant>,
+    doing: Option<String>,
+    told: Instant,
 }
 
 fn lines() -> Receiver<String> {
@@ -193,6 +203,9 @@ pub fn beside(
         said: None,
         ready: false,
         shown: Value::Null,
+        listed: None,
+        doing: None,
+        told: Instant::now(),
     }
     .run(out)
 }
@@ -332,6 +345,29 @@ impl Attached<'_> {
         Ok(())
     }
 
+    /// The list hears at once how the agent stands. What it does leaves this computer only while
+    /// a page shows the list, and as that changes many times a second, only every now and then.
+    fn say_what_changed(&mut self, socket: &mut Socket) {
+        if !self.ready {
+            return;
+        }
+        let listed = self.listed.is_some_and(|at| at.elapsed() < LISTED);
+        let doing = self.kept.doing().filter(|_| listed);
+        let shown = self.kept.shown();
+        let moved = doing != self.doing.as_deref() && self.told.elapsed() >= STEPS;
+        if shown == self.shown && !moved {
+            return;
+        }
+        (self.doing, self.told) = (doing.map(str::to_owned), Instant::now());
+        self.shown = shown;
+        let mut frame = self.shown.clone();
+        frame["type"] = json!("state");
+        if let Some(doing) = &self.doing {
+            frame["doing"] = json!(doing);
+        }
+        let _ = socket.say(&frame);
+    }
+
     /// Say when the number of pages that follow has changed.
     fn watching(&mut self, out: &mut impl Write) -> io::Result<()> {
         self.pages
@@ -366,7 +402,7 @@ impl Attached<'_> {
         let Some(place) = Place::of(&signed.state) else {
             return Ok(End::Stopped(say("needs_on")));
         };
-        (self.said, self.ready) = (None, false);
+        (self.said, self.ready, self.listed) = (None, false, None);
         let mut heard = Instant::now();
         loop {
             let over = self.hear_session(Duration::ZERO);
@@ -376,12 +412,7 @@ impl Attached<'_> {
             if self.said.as_ref() != Some(&self.switch.number) {
                 self.say_how_it_stands(&mut socket, out)?;
             }
-            if self.ready && self.kept.shown() != self.shown {
-                self.shown = self.kept.shown();
-                let mut frame = self.shown.clone();
-                frame["type"] = json!("state");
-                let _ = socket.say(&frame);
-            }
+            self.say_what_changed(&mut socket);
             self.hand_on(out)?;
             self.give(&mut socket);
             self.show(&mut socket);
@@ -408,7 +439,7 @@ impl Attached<'_> {
             heard = Instant::now();
             match serde_json::from_str::<Frame>(&text) {
                 Ok(Frame::Ready) if self.switch.on => {
-                    self.ready = true;
+                    (self.ready, self.doing) = (true, None);
                     put(out, &json!({"event": "ready", "status": say("status_on")}))?;
                 }
                 Ok(Frame::On(yes)) => {

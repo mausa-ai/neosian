@@ -183,8 +183,9 @@ The host passes on what you write and what the agent shows, only while the page 
 keeps none of it. A file you give lies there encrypted until the computer has fetched it, for
 an hour at most. Its key goes with your prompt and is not kept there either. The host keeps how the switch of each computer stands and the public half of your
 key. For the list it holds the agent, its state, the name of its folder and its model while a
-session is open. All of this is readable to it: chats and boards are encrypted between your
-devices, remote control is not.
+session is open, and while you look at the list also one line of what the agent does now. All of
+this is readable to it: chats and boards are encrypted between your devices, remote control is
+not.
 
 It cannot write a prompt, because a computer takes only what a browser of yours signed. It
 could hold something back, or deliver it up to five minutes late. The page itself also comes

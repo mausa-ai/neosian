@@ -127,6 +127,11 @@ impl Place {
         self.signed(signer, given, VISIT + CLOCK, "follow", &[session, watch])
     }
 
+    /// A page that shows what the agents of this computer do.
+    pub fn lists(&self, signer: &str, given: &Signed) -> Verdict {
+        self.signed(signer, given, CLOCK, "look", &[])
+    }
+
     /// A prompt, an answer or a stop for the open session.
     pub fn commands(&self, signer: &str, given: &Signed, what: &str, parts: &[&str]) -> Verdict {
         self.signed(signer, given, CLOCK, what, parts)

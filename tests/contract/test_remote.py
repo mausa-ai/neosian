@@ -109,6 +109,28 @@ def test_the_host_learns_that_a_session_is_open_and_nothing_it_holds(
         assert about == {**known, "files": True, "back": True, "now": True}
 
 
+def test_the_list_hears_what_the_agent_does_while_a_page_shows_it(
+    binary: Binary, host: RemoteHost
+) -> None:
+    with attached(binary, host) as session:
+        session.ready()
+        step = {"kind": "tool", "id": "1", "tool": "Bash", "detail": "npm test"}
+        session.does(START, step)
+        assert "doing" not in session.stood("working")
+        # Only for a browser that the person let in, and for this computer.
+        session.page(**session.look(keys=Keys(host.keys.account)))
+        session.page(**session.look(of="another"))
+        session.does({"kind": "end"})
+        assert "doing" not in session.stood("ready")
+        session.does(START, step)
+        assert "doing" not in session.stood("working")
+        session.page(**session.look())
+        said = json.loads(session.stood("working")["doing"])
+        assert said == {"tool": "Bash", "detail": "npm test"}
+        session.does({"kind": "end"})
+        assert "doing" not in session.stood("ready")
+
+
 def test_a_page_reads_on_from_what_it_has(binary: Binary, host: RemoteHost) -> None:
     with attached(binary, host) as session:
         run_ = session.ready()["run"]

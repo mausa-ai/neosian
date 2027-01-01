@@ -61,6 +61,7 @@ pub struct Kept {
     gave: HashMap<String, (String, Value)>,
     /// The pictures that some of the events name.
     pub looked: Looked,
+    doing: Doing,
 }
 
 /// A question that is open.
@@ -188,7 +189,13 @@ impl Kept {
             sent: HashSet::new(),
             gave: HashMap::new(),
             looked: Looked::default(),
+            doing: Doing::default(),
         }
+    }
+
+    /// What it does now, for a page that may see what the agent does.
+    pub fn doing(&self) -> Option<&str> {
+        self.doing.said()
     }
 
     /// One line of the session's plugin.
@@ -219,6 +226,7 @@ impl Kept {
         let Some(kind) = word("kind").filter(|kind| KINDS.contains(kind)) else {
             return;
         };
+        self.doing.hear(kind, &event);
         match kind {
             "model" => self.model = word("model").map(|name| name.chars().take(100).collect()),
             "said" => {
@@ -450,7 +458,9 @@ pub fn hex(bytes: &[u8]) -> String {
 }
 
 mod before;
+mod doing;
 mod looked;
+use doing::Doing;
 use looked::Looked;
 pub use looked::Size;
 #[cfg(test)]

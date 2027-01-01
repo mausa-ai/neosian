@@ -97,6 +97,12 @@ impl Attached<'_> {
                 self.pages.insert(watch, asked);
                 Ok(())
             }
+            Frame::Look(signed) => {
+                if place.lists(&self.switch.signer, &signed) == Verdict::Holds {
+                    self.listed = Some(Instant::now());
+                }
+                Ok(())
+            }
             // It reads, as following does, so that visit's signature is enough.
             Frame::See(see) => {
                 let signer = &self.switch.signer;

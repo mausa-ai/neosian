@@ -12,6 +12,12 @@ phase close names the version.
   with its own pick and a picture of each option if that helps, and goes on with its work. You
   choose when you have time, and can change it later; the agent hears of it in its session
   (`choice` in the `chat` tool, `neosian chat choice`).
+- **The list says what each agent does.** While you look at your agents in the web app, each one
+  says in a line what it is at, such as "Running npm test", or what it asks you. Your computer
+  tells this only while a browser of yours shows the list, and only after that browser signed
+  for it.
+- **A logo of its own.** *neosian* is an old word for "to seek", and the new mark shows a tall one
+  that has found a little one. Its files and how they are drawn are in `branding/`.
 
 ## [3.18.0] - 2027-01-01
 
