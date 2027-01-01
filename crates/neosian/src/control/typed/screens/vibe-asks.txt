@@ -1,0 +1,44 @@
+
+  ⡠⣒⠄  ⡔⢄⠔⡄   Mistral Vibe v3.2.10
+ ⢸⠸⣀⡔⢉⠱⣃⡢⣂⡣   Mistral 5 Flash (Preview)[max] · Pro
+  ⠉⠒⠣⠤⠵⠤⠬⠮⠆   Type /help for more information
+
+
+
+> Run exactly this shell command and nothing else, then say done: sleep 20 && echo one
+
+
+■ Running 1 command, thought
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+⠈⠃ Running command… (2s ↓194)                                                                        ⌕ search
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ Allow Vibe to run this command?                                                                            │
+│ sleep 20 && echo one                                                                                       │
+│ sleep *                                                                                                    │
+│                                                                                                            │
+│   1. Allow once                                                                                            │
+│   2. Allow for remainder of this session (commands starting with "sleep")                                  │
+│   3. Always allow (commands starting with "sleep")                                                         │
+│   4. Deny                                                                                                  │
+│                                                                                                            │
+│ ↑↓/jk navigate  Enter select  Esc reject                                                                   │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+/home/ada/demo           usage ▏      1% · ctx ▏      11.9k/400k

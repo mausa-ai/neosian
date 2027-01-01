@@ -25,7 +25,7 @@ mod output;
 mod pause;
 pub(crate) mod payload;
 pub(crate) mod profile;
-mod readers;
+pub mod readers;
 pub(crate) mod retry;
 mod settings;
 mod spool;

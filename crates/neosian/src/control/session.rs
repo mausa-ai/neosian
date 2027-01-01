@@ -48,7 +48,7 @@ pub enum Order {
 }
 
 /// A question of the agent, with everything that decides.
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Ask {
     pub tool: String,
     pub detail: String,
@@ -64,13 +64,6 @@ pub struct Ask {
     pub part: bool,
     /// What it wants to know, instead of what it wants to do.
     pub questions: Option<Value>,
-}
-
-/// The name of a command and what follows it, if the text is one. A path is none.
-pub fn command(text: &str) -> Option<(&str, &str)> {
-    let text = text.strip_prefix('/')?;
-    let (name, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
-    (!name.is_empty() && !name.contains('/')).then(|| (name, rest.trim()))
 }
 
 /// A file of the project by its name there; any other by its whole path.
@@ -97,6 +90,8 @@ pub struct Session {
     step: String,
     words: String,
     since: Instant,
+    /// Whether the agent can be given a prompt, where neosian types it.
+    free: Option<bool>,
     /// Remote control is off, or this has no way to the page: nothing comes for now.
     pub stopped: bool,
 }
@@ -121,14 +116,25 @@ impl Write for Lines {
 }
 
 impl Session {
+    /// The page's way to the session that the agent calls `id`.
     pub fn open(home: &Path, agent: &'static str, id: &str, folder: &Path) -> Self {
+        Self::start(home, (agent, id, true), folder)
+    }
+
+    /// The same before the agent told its own name for the session, which `is` does then.
+    pub fn unnamed(home: &Path, agent: &'static str, id: &str, folder: &Path) -> Self {
+        Self::start(home, (agent, id, false), folder)
+    }
+
+    fn start(home: &Path, id: (&'static str, &str, bool), folder: &Path) -> Self {
+        let (agent, id, native) = id;
         let (tell, lines) = channel();
         let (say, told) = channel();
         let (home, id): (PathBuf, String) = (home.into(), id.into());
         let folder = folder.to_path_buf();
         std::thread::spawn(move || {
             let mut out = Lines(say, vec![]);
-            attach::beside(&home, (agent, &id), &folder, lines, &mut out)
+            attach::beside(&home, (agent, &id, native), &folder, lines, &mut out)
         });
         Self::with(tell, told)
     }
@@ -144,6 +150,7 @@ impl Session {
             step: String::new(),
             words: String::new(),
             since: Instant::now(),
+            free: None,
             stopped: false,
         }
     }
@@ -152,6 +159,20 @@ impl Session {
         if let Some(tell) = &self.tell {
             let _ = tell.send(event.to_string());
         }
+    }
+
+    /// Whether its field is free for a prompt. An agent that this is never told of can be
+    /// given one at any time; one that it is told of takes none into its work.
+    pub fn free(&mut self, free: bool) {
+        if self.free != Some(free) {
+            self.free = Some(free);
+            self.tell(&json!({"kind": "field", "free": free}));
+        }
+    }
+
+    /// Under which name the agent knows this session, if that was not known at first.
+    pub fn is(&self, id: &str) {
+        self.tell(&json!({"kind": "native", "id": id}));
     }
 
     /// What was said and done before, the oldest first. Nothing else is told before it.
@@ -256,7 +277,8 @@ impl Session {
         self.words.push_str(add);
     }
 
-    fn flush(&mut self) {
+    /// Pass on the words that wait for more of them.
+    pub fn flush(&mut self) {
         let add = std::mem::take(&mut self.words);
         if !add.is_empty() {
             self.tell(&json!({"kind": "text", "step": self.step, "add": add}));

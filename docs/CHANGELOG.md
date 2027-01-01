@@ -13,7 +13,12 @@ phase close names the version.
   gives it to the agent in the middle of its work, after the step it is on and without stopping
   it. *Take back* lets you change it. This works in Claude Code, Codex, Muse Code, OpenCode and Pi.
   Each prompt that waits gets a turn of its own, also after a stop. When you turn remote control
-  off, what still waits goes nowhere; until now most agents carried it out.
+  off, what still waits goes nowhere; until now most agents carried it out. Up to 20 prompts can
+  wait for one agent, and long work no longer pushes them out of what the page shows.
+- **Direct Vibe and Antigravity from your browser.** `neosian remote vibe` and `neosian remote agy`
+  start them in your terminal as always, and the session is in the web app too: you write its
+  prompts there, allow or refuse a command and stop it. neosian types your prompt into the
+  program's own field, only while that is empty and you are not writing yourself. macOS and Linux.
 - **An agent that waits for you is open.** Antigravity, Cursor, Muse Code and Vibe do not let
   neosian listen, so an agent in one of them stood as "Not open now" in the web app as soon as it
   had waited for you for ten minutes. It now says every two minutes that it is there, for as long

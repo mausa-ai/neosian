@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 
 use super::super::given;
 use super::super::kept::PROMPT;
-use super::super::session::command;
 use super::super::signed::{Place, Verdict};
+use super::super::words::command;
 use super::page::Command;
 use super::{Attached, put};
 
@@ -151,6 +151,7 @@ impl Attached<'_> {
                 }
             }
         }
+        self.kept.hold(!self.waiting.is_empty());
         Ok(())
     }
 
@@ -254,7 +255,7 @@ impl Attached<'_> {
         }
         let one = &mut self.waiting[place];
         // A command runs by itself and not in the work of another prompt.
-        if one.now || command(&one.text).is_some() {
+        if one.now || command(&one.text).is_some() || !self.kept.takes_now() {
             return Ok(());
         }
         one.now = true;

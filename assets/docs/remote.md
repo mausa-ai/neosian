@@ -76,6 +76,8 @@ Claude's own app, for as long as the session is open.
 | Pi 1.12.0 or later | The session in the terminal |
 | Codex 0.180.0 or later | The session in a terminal that you started with `neosian remote codex` |
 | Muse Code 1.5.5 or later | The session in a terminal that you started with `neosian remote muse` |
+| Vibe 3.2.10 or later | The session in a terminal that you started with `neosian remote vibe` |
+| Antigravity CLI 1.6.7 or later | The session in a terminal that you started with `neosian remote agy` |
 
 For the first three, where neosian is set up in them, `neosian login` installs a plugin or an
 extension named `neosian-remote`, and so does `neosian setup` for an agent you add later.
@@ -83,15 +85,17 @@ extension named `neosian-remote`, and so does `neosian setup` for an agent you a
 remote control is on, and when a page follows the session. A session without a window, such
 as `claude -p`, is not on the page.
 
-An open Codex or Muse Code lets no other program in, so neosian starts it for you:
+The others let no other program into a session that is open, so neosian starts them for you:
 
 ```
 neosian remote codex
 neosian remote codex resume --last
 neosian remote muse
+neosian remote vibe
+neosian remote agy
 ```
 
-What comes after `codex` or `muse` goes to the agent as you wrote it. It is the same
+What comes after the agent's name goes to the agent as you wrote it. It is the same
 terminal, with your settings and your sign-in. This needs macOS or Linux. When you open
 another session in the terminal with `/new` or `/resume`, the page shows that one.
 Notices of [chat](chat) messages reach it as in any other terminal. What a subagent asks
@@ -107,6 +111,30 @@ this once.
 
 Pi asks nobody before it acts, so nobody is asked on the page either.
 
+### Vibe and Antigravity
+
+These two have no way in for another program at all. neosian starts them unchanged in your
+window and does there what you would do: it puts your prompt into the empty field and presses
+Enter, it presses the key of your answer, or Escape for a stop. What the agent says and does it
+hears from the program's own hooks, which it brings along for this one start, and for
+Antigravity from the file that it keeps of the conversation.
+
+neosian types only into a screen that it knows, and never while you do:
+
+- While there is a draft in the field, and for three seconds after your last key, a prompt from
+  the page waits. If you begin to write at the same moment, the page gives its prompt back.
+- An answer counts only while the question that the page showed is still the one on the screen.
+  *Allow* is there only if that question shows the whole command, or the file it is about.
+- What you send while the agent works waits until it is done. *Take back* is there, *Send now*
+  is not.
+- A line that begins with `!` would go to the shell there, so the page gives it back. A command
+  such as `/clear` works only at the terminal.
+- A question with choices of the agent's own is answered at the terminal.
+
+After an update of Vibe or Antigravity the screen can look different. Then neosian types nothing,
+and the page says that the prompt was not sent, until a newer neosian knows that screen. At the
+terminal everything works as always.
+
 The page shows the name of the tool and everything it was given. What neosian does not know
 in full, or cannot show whole, can only be refused there. Allow it at the terminal.
 
@@ -118,8 +146,9 @@ A prompt that begins with `/` runs a command. In Claude Code that is your own, a
 and of the built-in ones `/clear`, `/compact`, `/context`, `/init`, `/review` and
 `/security-review`. In OpenCode and Pi it is each command they list, and `/compact`. In
 Muse Code it is each skill, and `/compact`. In Codex it is `/compact`. The others open a panel that only the terminal can close, so the
-page says that they work only there. A line that begins with `!`, `#` or a
-path such as `/etc/hosts` is ordinary text for the agent.
+page says that they work only there. In Vibe and Antigravity all of them do. A line that begins
+with `#` or a path such as `/etc/hosts` is ordinary text for the agent, and one that begins with
+`!` too, but for those two.
 
 ## Your passkey
 

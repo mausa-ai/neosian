@@ -447,7 +447,7 @@ impl<Line: Wire> Talk<Line> {
     /// into Muse's own queue, which its terminal shows too.
     fn prompt(&mut self, Prompt { id, text, now, .. }: &Prompt) -> io::Result<()> {
         let mut about = json!({"ifBusy": if *now { "steer" } else { "queue" }});
-        if let Some((name, rest)) = crate::control::session::command(text) {
+        if let Some((name, rest)) = crate::control::words::command(text) {
             if let Some(selector) = self.skills.get(name) {
                 about["input"] = json!([{"type": "skill", "selector": selector}]);
                 if !rest.is_empty() {

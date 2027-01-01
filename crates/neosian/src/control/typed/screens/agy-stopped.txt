@@ -1,0 +1,44 @@
+
+
+
+
+
+
+
+ Welcome to the Antigravity CLI. You are currently not signed in.
+
+
+                  Antigravity CLI 1.6.7
+                  ada@example.com
+                  Gemini Neon (XHigh)
+                  /home/ada/demo
+
+
+────────────────────────────────────────────────────────────
+> Run exactly this shell command and nothing else, then say done: sleep 20 && echo one
+
+○ Thought for 5.0s (Request demands execution of a specific shell delay sequence followed by printing tex...)
+● Ran (sleep 20 && echo one) (ctrl+o to expand)
+
+  ⎿  Interrupted · What should Antigravity CLI do instead?
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+>
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+? for shortcuts                                                             accept-edits · Gemini Neon · xhigh
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

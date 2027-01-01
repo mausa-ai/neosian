@@ -1,11 +1,11 @@
-//! `neosian remote codex` and `neosian remote muse`: the agent's own terminal,
-//! started so that its person can direct it from their page too. An open Codex
-//! or Muse Code lets nobody in otherwise. The terminal is theirs as always, and
-//! goes on when the page or the connection is gone; with it everything ends.
+//! `neosian remote codex`, `muse`, `vibe` and `agy`: the agent's own terminal,
+//! started so that its person can direct it from their page too. An open one of
+//! these lets nobody in otherwise. The terminal is theirs as always, and goes on
+//! when the page or the connection is gone; with it everything ends.
 
 use std::ffi::OsString;
 use std::fs::{self, DirBuilder, File};
-use std::io;
+use std::io::{self, IsTerminal};
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::ExitStatusExt;
@@ -18,7 +18,8 @@ use tokio::signal::unix::{SignalKind, signal};
 
 use super::codex::{Side, Unix};
 use super::session::Session;
-use super::words::fill;
+use super::typed::{line, looks::Kind, side, terminal};
+use super::words::{fill, say};
 use crate::chat::{codex, crypto::random};
 use crate::harness::tree::{self, SIGTERM};
 
@@ -102,10 +103,10 @@ pub fn codex(home: &Path, program: &Path, args: &[OsString]) -> Started {
     let open = move |id: &str, folder: &Path| Session::open(&home, "codex", id, folder);
     let mut terminal = Command::new(program);
     terminal.arg("--remote").arg(&address).args(args);
-    run(&mut terminal, |over| {
+    let side = |over: &AtomicBool| {
         let _ = Side::new(line, Box::new(open)).run(over);
-    })
-    .map_err(not)
+    };
+    run(&mut terminal, side, &|| {}).map_err(not)
 }
 
 pub fn muse(home: &Path, program: &Path, args: &[OsString]) -> Started {
@@ -117,15 +118,64 @@ pub fn muse(home: &Path, program: &Path, args: &[OsString]) -> Started {
     let mut terminal = Command::new(program);
     // Muse lets another program join only a session that was opened with this.
     terminal.env("MUSE_EXPERIMENTAL_TUI_MSP_CLIENT", "1");
-    run(terminal.args(args), |over| {
+    let side = |over: &AtomicBool| {
         let _ = side.run(over);
-    })
-    .map_err(not)
+    };
+    run(terminal.args(args), side, &|| {}).map_err(not)
+}
+
+pub fn vibe(home: &Path, program: &Path, args: &[OsString]) -> Started {
+    typed(home, Kind::Vibe, program, args)
+}
+
+pub fn agy(home: &Path, program: &Path, args: &[OsString]) -> Started {
+    typed(home, Kind::Agy, program, args)
+}
+
+/// An agent that takes prompts only in its own field: it runs in a terminal that neosian
+/// holds, with hooks for this one start.
+fn typed(home: &Path, kind: Kind, program: &Path, args: &[OsString]) -> Started {
+    let not = |error: io::Error| {
+        let label = crate::clients::targets::label(kind.name());
+        let words = [
+            ("agent", label.unwrap_or(kind.name())),
+            ("why", &*error.to_string()),
+        ];
+        fill("start_failed", &words)
+    };
+    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        return Err(say("start_window"));
+    }
+    let place = Private::new().map_err(not)?;
+    let (hooks, socket) = (place.0.join("hooks"), place.0.join("s"));
+    kind.hooks(&hooks, &socket).map_err(not)?;
+    let told = line::listen(&socket).map_err(not)?;
+    let here = std::env::current_dir().map_err(not)?;
+    let user = std::env::home_dir().unwrap_or_default();
+    let mut command = terminal::within(program).map_err(not)?;
+    command.arg("--add-dir").arg(&hooks).args(args);
+    let window = terminal::open(&mut command).map_err(not)?;
+    let open = {
+        let (home, folder) = (home.to_path_buf(), here.clone());
+        move |id: &str| Session::unnamed(&home, kind.name(), id, &folder)
+    };
+    let inside = window.inside.clone();
+    let mut side = side::Side::new(kind, inside, told, (&user, &here), Box::new(open));
+    let code = run(&mut command, |over| side.run(over), &|| {
+        window.inside.resized()
+    });
+    window.inside.last();
+    drop(window);
+    code.map_err(not)
 }
 
 /// Run the person's terminal, with `side` beside it until it is over. Its exit
-/// code is this command's.
-fn run(terminal: &mut Command, side: impl FnOnce(&AtomicBool) + Send) -> io::Result<u8> {
+/// code is this command's. `resized` hears that the window has another size.
+fn run(
+    terminal: &mut Command,
+    side: impl FnOnce(&AtomicBool) + Send,
+    resized: &dyn Fn(),
+) -> io::Result<u8> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
@@ -141,8 +191,11 @@ fn run(terminal: &mut Command, side: impl FnOnce(&AtomicBool) + Send) -> io::Res
             let mut hangup = signal(SignalKind::hangup())?;
             let mut terminate = signal(SignalKind::terminate())?;
             let mut ended = signal(SignalKind::child())?;
+            let mut size = signal(SignalKind::window_change())?;
             let mut child = terminal.spawn()?;
             scope.spawn(|| side(&over));
+            // It was asked to end, and has until then.
+            let mut until = None;
             loop {
                 if let Some(status) = child.try_wait()? {
                     let signalled = || 128 + status.signal().unwrap_or(0);
@@ -151,8 +204,13 @@ fn run(terminal: &mut Command, side: impl FnOnce(&AtomicBool) + Send) -> io::Res
                 }
                 tokio::select! {
                     _ = ended.recv() => {}
-                    _ = hangup.recv() => stop(&child),
-                    _ = terminate.recv() => stop(&child),
+                    _ = size.recv() => resized(),
+                    _ = hangup.recv() => stop(&child, &mut until),
+                    _ = terminate.recv() => stop(&child, &mut until),
+                    () = late(until) => {
+                        let _ = child.kill();
+                        until = None;
+                    }
                 }
             }
         });
@@ -161,8 +219,17 @@ fn run(terminal: &mut Command, side: impl FnOnce(&AtomicBool) + Send) -> io::Res
     })
 }
 
-fn stop(child: &Child) {
+fn stop(child: &Child, until: &mut Option<Instant>) {
     if let Ok(pid) = i32::try_from(child.id()) {
         tree::signal(pid, SIGTERM);
+    }
+    until.get_or_insert_with(|| Instant::now() + ENDS);
+}
+
+/// Ends at `until`, if there is such a time.
+async fn late(until: Option<Instant>) {
+    match until {
+        Some(until) => tokio::time::sleep_until(until.into()).await,
+        None => std::future::pending().await,
     }
 }

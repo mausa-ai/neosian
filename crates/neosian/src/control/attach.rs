@@ -22,6 +22,7 @@ use super::signed_in;
 use super::switch::{self, Switch};
 use super::words::{say, why};
 use crate::chat::crypto::{random, sha256};
+use crate::chat::session::{by_now, is_name};
 use crate::chat::socket::{Heard, Refusal, Socket};
 
 mod page;
@@ -106,6 +107,7 @@ enum End {
 struct Attached<'a> {
     home: &'a Path,
     agent: &'a str,
+    folder: &'a Path,
     /// The session as the host names it: a hash, so that its own ID stays here.
     name: String,
     lines: Receiver<String>,
@@ -148,13 +150,15 @@ fn put(out: &mut impl Write, value: &Value) -> io::Result<()> {
 
 pub fn run(home: &Path, args: &Attach, out: &mut impl Write) -> io::Result<u8> {
     let here = args.folder.clone().map_or_else(std::env::current_dir, Ok)?;
-    beside(home, (&args.agent, &args.session), &here, lines(), out)
+    let id = (&*args.agent, &*args.session, true);
+    beside(home, id, &here, lines(), out)
 }
 
-/// Be beside the open session `id` of `agent` until `lines`, what it does, end.
+/// Be beside the open session `id` of `agent` until `lines`, what it does, end. If the
+/// agent's own name for it is not known yet, `id` is another one.
 pub fn beside(
     home: &Path,
-    (agent, id): (&str, &str),
+    (agent, id, native): (&str, &str, bool),
     folder: &Path,
     lines: Receiver<String>,
     out: &mut impl Write,
@@ -162,18 +166,19 @@ pub fn beside(
     let Some(switch) = switch::read(home) else {
         return stop(out, &say("needs_on"));
     };
-    let known = crate::chat::machine::opened(home);
+    let known = native && crate::chat::machine::opened(home);
     let session = known.then(|| crate::chat::session::id(home, agent, id, folder, true));
-    let folder = folder.file_name().unwrap_or(folder.as_os_str());
-    let folder: String = folder.to_string_lossy().chars().take(200).collect();
+    let short = folder.file_name().unwrap_or(folder.as_os_str());
+    let short: String = short.to_string_lossy().chars().take(200).collect();
     let name = sha256(format!("{agent}\0{id}").as_bytes());
     super::given::tidy(home);
-    let mut kept = Kept::new(&folder);
-    kept.session = session.filter(|name| crate::chat::session::is_name(name));
+    let mut kept = Kept::new(&short);
+    kept.session = session.filter(|name| is_name(name));
     kept.looked.off = !switch.on;
     Attached {
         home,
         agent,
+        folder,
         name: hex(&name[..16]),
         lines,
         kept,
@@ -254,10 +259,25 @@ impl Attached<'_> {
             }
             found = self.lines.try_recv();
         }
+        self.is_named();
         if self.looked.elapsed() < SWITCH {
             return None;
         }
         self.look()
+    }
+
+    /// The agent told its own name for the session, and its start hook gives it ours.
+    fn is_named(&mut self) {
+        let Some((id, since)) = &self.kept.native else {
+            return;
+        };
+        if crate::chat::machine::opened(self.home) {
+            let since = Some(*since);
+            let found = by_now(self.home, self.agent, id, self.folder, since);
+            let Some(name) = found else { return };
+            self.kept.session = Some(name).filter(|name| is_name(name));
+        }
+        self.kept.native = None;
     }
 
     /// No page follows any more, or none that counts.

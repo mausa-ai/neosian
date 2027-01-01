@@ -1,0 +1,44 @@
+
+
+
+
+
+
+
+ Welcome to the Antigravity CLI. You are currently not signed in.
+
+
+                  Antigravity CLI 1.6.7
+                  ada@example.com
+                  Gemini Neon (XHigh)
+                  /home/ada/demo
+
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+> Line 1 of what the person wrote
+  Line 2 of what the person wrote
+  Line 3 of what the person wrote
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                                                                            accept-edits · Gemini Neon · xhigh
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

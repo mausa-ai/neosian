@@ -126,13 +126,13 @@ fn the_state_is_what_the_session_does() {
     let about = kept.shown()["about"].as_str().unwrap().to_owned();
     assert_eq!(
         about,
-        r#"{"folder":"shop","model":"opus","files":true,"now":true}"#
+        r#"{"folder":"shop","model":"opus","files":true,"back":true,"now":true}"#
     );
     kept.session = Some("w-1".into());
     let about = kept.shown()["about"].as_str().unwrap().to_owned();
     assert_eq!(
         about,
-        r#"{"folder":"shop","model":"opus","files":true,"now":true,"session":"w-1"}"#
+        r#"{"folder":"shop","model":"opus","files":true,"back":true,"now":true,"session":"w-1"}"#
     );
 }
 

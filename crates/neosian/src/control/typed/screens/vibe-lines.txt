@@ -1,0 +1,44 @@
+
+  ⡠⣒⠄  ⡔⢄⠔⡄   Mistral Vibe v3.2.10
+ ⢸⠸⣀⡔⢉⠱⣃⡢⣂⡣   Mistral 5 Flash (Preview)[max] · Pro
+  ⠉⠒⠣⠤⠵⠤⠬⠮⠆   Type /help for more information
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+─────────────────────────────────────────────────────────────────────── Mistral 5 Flash (Preview)[max] · ask ─
+> Line 1 of what the person wrote
+  Line 2 of what the person wrote
+  Line 3 of what the person wrote
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/home/ada/demo               usage ▏      1% · ctx        0/400k

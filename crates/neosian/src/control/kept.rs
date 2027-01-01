@@ -46,6 +46,12 @@ pub struct Kept {
     working: bool,
     /// The prompt that the agent was given and has not begun.
     handed: Option<(String, Instant)>,
+    /// Whether its field is free, of an agent for which neosian types there.
+    field: Option<bool>,
+    /// The agent's own name for the session, when it came later than the session.
+    pub native: Option<(String, Instant)>,
+    /// A prompt waits only because of what is in the agent's field at the terminal.
+    pub held: bool,
     asked_at: String,
     asks: Vec<Open>,
     /// What the person sent and this has taken.
@@ -174,6 +180,9 @@ impl Kept {
             model: None,
             working: false,
             handed: None,
+            field: None,
+            native: None,
+            held: false,
             asked_at: now(),
             asks: vec![],
             sent: HashSet::new(),
@@ -196,6 +205,17 @@ impl Kept {
             return self.looked.take(&event);
         }
         let word = |key: &str| event.get(key).and_then(Value::as_str);
+        match word("kind") {
+            Some("field") => {
+                self.field = event.get("free").and_then(Value::as_bool);
+                return;
+            }
+            Some("native") => {
+                self.native = word("id").map(|id| (id.to_owned(), Instant::now()));
+                return;
+            }
+            _ => {}
+        }
         let Some(kind) = word("kind").filter(|kind| KINDS.contains(kind)) else {
             return;
         };
@@ -285,7 +305,21 @@ impl Kept {
     /// Whether the agent has something to do, or to wait for.
     pub fn is_busy(&self) -> bool {
         let begins = |(_, since): &(_, Instant)| since.elapsed() < BEGINS;
-        self.working || !self.asks.is_empty() || self.handed.as_ref().is_some_and(begins)
+        self.working
+            || !self.asks.is_empty()
+            || self.field == Some(false)
+            || self.handed.as_ref().is_some_and(begins)
+    }
+
+    /// Whether a prompt can go into the work that runs. Typed, it would only wait there.
+    pub fn takes_now(&self) -> bool {
+        self.field.is_none()
+    }
+
+    /// Whether what `waits` does so for the field alone. A person who is away cannot see why.
+    pub fn hold(&mut self, waits: bool) {
+        let rests = !self.working && self.asks.is_empty();
+        self.held = waits && rests && self.field == Some(false);
     }
 
     /// The agent gets prompt `id` and begins with it.
@@ -364,10 +398,13 @@ impl Kept {
             (true, true) => "working",
             (true, false) => "ready",
         };
-        // `files` says that prompts can come with them, and `now` that one which waits can go
-        // into the work or be taken back.
-        let mut about =
-            json!({"folder": self.folder, "model": self.model, "files": true, "now": true});
+        // `files` says that prompts can come with them, `back` that one which waits can be
+        // taken back, and `now` that it can go into the work too. `held` is why one waits.
+        let mut about = json!({"folder": self.folder, "model": self.model, "files": true,
+            "back": true, "now": self.takes_now()});
+        if self.held {
+            about["held"] = json!(true);
+        }
         if let Some(session) = &self.session {
             about["session"] = json!(session);
         }

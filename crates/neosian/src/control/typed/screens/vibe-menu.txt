@@ -1,0 +1,44 @@
+
+  ⡠⣒⠄  ⡔⢄⠔⡄   Mistral Vibe v3.2.10
+ ⢸⠸⣀⡔⢉⠱⣃⡢⣂⡣   Mistral 5 Flash (Preview)[max] · Pro
+  ⠉⠒⠣⠤⠵⠤⠬⠮⠆   Type /help for more information
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│ /help                  Show help message                                                                   │
+│ /config                Edit config settings                                                                │
+│ /agent                 List agents, or switch the session to one                                           │
+│ /branch                Fork the current conversation into a new resumable session, leaving this session    │
+│                        unchanged. Resume the copy with `vibe --resume <id>`.                               │
+│ /btw                   Ask a side question without interrupting the agent or adding to the conversation    │
+│ /cd                    Move this session to another folder, keeping the conversation                       │
+│ /clear                 Start a new conversation. Optionally pass a prompt to seed it.                      │
+│ /compact               Compact conversation history by summarizing. Optionally pass instructions to guide  │
+│                        the summary                                                                         │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+─────────────────────────────────────────────────────────────────────── Mistral 5 Flash (Preview)[max] · ask ─
+/
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/home/ada/demo               usage ▏      1% · ctx        0/400k

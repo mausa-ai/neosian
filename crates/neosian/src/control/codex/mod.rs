@@ -17,7 +17,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use super::rpc::{Message, Rpc, Wire};
-use super::session::{Order, Prompt, Session, command};
+use super::session::{Order, Prompt, Session};
+use super::words::command;
 use thread::{Aside, Thread, input, key};
 pub use unix::Unix;
 

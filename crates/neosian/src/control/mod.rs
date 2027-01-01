@@ -25,6 +25,8 @@ mod signed;
 #[cfg(unix)]
 mod start;
 pub mod switch;
+#[cfg(unix)]
+mod typed;
 mod words;
 
 use std::path::Path;

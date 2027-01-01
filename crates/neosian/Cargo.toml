@@ -67,6 +67,13 @@ getrandom = "0.4.4"
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-always"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 
+# A terminal that neosian holds for a program that takes no prompt from outside
+# (cloud C50): the pty and its size from `rustix`, without code of our own that
+# is not checked, and what stands on its screen from `vt100`.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.7", default-features = false, features = ["std", "fs", "process", "pty", "stdio", "termios"] }
+vt100 = "0.18.1"
+
 # Current-user DPAPI for interactive Windows machine credentials. The binding
 # is already in the locked dependency tree for the shipped Windows binary.
 [target.'cfg(windows)'.dependencies]

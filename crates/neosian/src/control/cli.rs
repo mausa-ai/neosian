@@ -11,11 +11,11 @@ use serde_json::json;
 
 use super::prepare::{self, context};
 use super::signed::Place;
-#[cfg(unix)]
-use super::start;
 use super::switch::{self, Switch};
 use super::words::{fill, say, why};
 use super::{Signed, attach, signed_in};
+#[cfg(unix)]
+use super::{start, typed};
 use crate::chat::host::Fail;
 use crate::chat::machine::{self, Asking};
 use crate::clients::{context::Context, remote_install, runner};
@@ -27,7 +27,12 @@ const LOOK: Duration = Duration::from_secs(2);
 /// The programs whose sessions can be directed when this command starts them, and
 /// neosian's name for the agent.
 #[cfg(unix)]
-const STARTED: &[(&str, &str)] = &[("codex", "codex"), ("muse", "muse-code")];
+const STARTED: &[(&str, &str)] = &[
+    ("codex", "codex"),
+    ("muse", "muse-code"),
+    ("vibe", "vibe"),
+    ("agy", "agy"),
+];
 #[cfg(not(unix))]
 const STARTED: &[(&str, &str)] = &[];
 
@@ -67,6 +72,23 @@ enum Command {
     /// Start Muse Code so that you can direct it from your page too.
     #[cfg(unix)]
     Muse(Start),
+    /// Start Mistral Vibe so that you can direct it from your page too.
+    #[cfg(unix)]
+    Vibe(Start),
+    /// Start Antigravity so that you can direct it from your page too.
+    #[cfg(unix)]
+    Agy(Start),
+    /// Becomes the program, in the terminal that neosian made for it.
+    #[cfg(unix)]
+    #[command(hide = true)]
+    Within(Start),
+    /// What a hook of such a program runs: it hands over what it was given.
+    #[cfg(unix)]
+    #[command(hide = true)]
+    Hook {
+        program: String,
+        socket: std::path::PathBuf,
+    },
     /// What the plugin of an open session runs beside it.
     #[command(hide = true)]
     Attach(attach::Attach),
@@ -97,6 +119,20 @@ pub fn run(args: &Remote, out: &mut impl Write, err: &mut impl Write) -> io::Res
         Command::Codex(start) => started(&home, "codex", &start.args, start::codex, err),
         #[cfg(unix)]
         Command::Muse(start) => started(&home, "muse", &start.args, start::muse, err),
+        #[cfg(unix)]
+        Command::Vibe(start) => started(&home, "vibe", &start.args, start::vibe, err),
+        #[cfg(unix)]
+        Command::Agy(start) => started(&home, "agy", &start.args, start::agy, err),
+        #[cfg(unix)]
+        Command::Within(start) => {
+            let (program, args) = start
+                .args
+                .split_first()
+                .ok_or(io::ErrorKind::InvalidInput)?;
+            Err(typed::terminal::become_program(program.as_ref(), args))
+        }
+        #[cfg(unix)]
+        Command::Hook { program, socket } => typed::line::hook(program, socket, out),
         Command::Attach(args) => attach::run(&home, args, out),
         Command::Hold => io::copy(&mut io::stdin(), &mut io::sink()).map(|_| 0),
     }

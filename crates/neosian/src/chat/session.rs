@@ -119,22 +119,34 @@ pub fn started(
 /// the native ID itself. `starting` waits a moment for the hook, on a machine
 /// that has profiles.
 pub fn id(home: &Path, agent: &str, native: &str, directory: &Path, starting: bool) -> String {
-    if closed::find(home, native).is_some_and(|known| known.native != native) {
-        return native.into();
-    }
-    let profiles = || crate::profile::files::registry(home).is_ok_and(|r| !r.profiles.is_empty());
-    let until = Instant::now() + NAMING;
-    let waits = starting && profiles();
+    let since = starting.then(Instant::now);
     loop {
-        if let Some(name) = closed::named(home, agent, native) {
+        if let Some(name) = by_now(home, agent, native, directory, since) {
             return name;
-        }
-        if !waits || Instant::now() >= until {
-            break;
         }
         std::thread::sleep(Duration::from_millis(100));
     }
-    placed(agent, native, directory)
+}
+
+/// The same without waiting: nothing while the hook of a session that started at `since`
+/// may still name it.
+pub fn by_now(
+    home: &Path,
+    agent: &str,
+    native: &str,
+    directory: &Path,
+    since: Option<Instant>,
+) -> Option<String> {
+    if closed::find(home, native).is_some_and(|known| known.native != native) {
+        return Some(native.into());
+    }
+    let named = closed::named(home, agent, native);
+    let profiles = || crate::profile::files::registry(home).is_ok_and(|r| !r.profiles.is_empty());
+    let early = || since.is_some_and(|at| at.elapsed() < NAMING) && profiles();
+    if named.is_none() && early() {
+        return None;
+    }
+    Some(named.unwrap_or_else(|| placed(agent, native, directory)))
 }
 
 /// The ID under the directory's profile, or the native one without a profile.

@@ -1,0 +1,44 @@
+
+  ⡠⣒⠄  ⡔⢄⠔⡄   Mistral Vibe v3.2.10
+ ⢸⠸⣀⡔⢉⠱⣃⡢⣂⡣   Mistral 5 Flash (Preview)[max] · Pro
+  ⠉⠒⠣⠤⠵⠤⠬⠮⠆   Type /help for more information
+
+
+
+> Run exactly this shell command and nothing else, then say done: sleep 20 && echo one
+
+
+⏵ Ran 1 command, thought · 5s
+  └ Interrupted · What should Vibe do instead? Or /retry to resume.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                                                     ⌕ search
+─────────────────────────────────────────────────────────────────────── Mistral 5 Flash (Preview)[max] · ask ─
+>
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────
+← sessions · /home/ada/demo     usage ▏      1% · ctx ▏      11.9k/400k
