@@ -203,3 +203,47 @@ def test_what_waits_is_let_go_when_it_is_turned_off_here(
         # Nothing of it is handed on afterwards.
         last = sends(session, "New")
         assert orders(session)["id"] == last
+
+
+def test_so_many_can_wait_and_no_more(binary: Binary, host: RemoteHost) -> None:
+    with attached(binary, host) as session:
+        session.ready()
+        page = Page(session)
+        session.does(START)
+        assert page.next() == START
+        for place in range(20):
+            sends(session, f"Number {place}")
+            assert page.next()["text"] == f"Number {place}"
+        late = sends(session, "One too many")
+        assert page.next() == {"kind": "refused", "id": late, "why": "many"}
+        # There is room again once the agent has one.
+        session.does(END)
+        assert orders(session)["text"] == "Number 0"
+        assert page.next() == END
+        sends(session, "Now it fits")
+        assert page.next()["text"] == "Now it fits"
+
+
+def test_what_waits_is_still_there_after_long_work(
+    binary: Binary, host: RemoteHost
+) -> None:
+    with attached(binary, host) as session:
+        session.ready()
+        session.does(START)
+        page = Page(session)
+        assert page.next() == START
+        sent = [sends(session, text) for text in ("First", "Second", "Third")]
+        assert [page.next()["id"] for _ in sent] == sent
+        # More than the computer keeps of a session.
+        long = {"kind": "said", "id": None, "from": "other", "text": "x" * 20_000}
+        session.does(*[{**long, "later": False}] * 230)
+        assert eventually(lambda: session.read(session.run, 0)["first"] > 4)
+        # A page that comes now still has all of them, in their order.
+        found: list[str] = []
+        after = 0
+        while len(found) < 3:
+            read = session.read(session.run, after)
+            after = read["after"] + len(read["events"])
+            events = [json.loads(one) for one in read["events"]]
+            found += [one["id"] for one in events if one.get("later")]
+        assert found == sent

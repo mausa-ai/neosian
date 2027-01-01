@@ -293,8 +293,9 @@ impl Kept {
         self.handed = Some((id.into(), Instant::now()));
     }
 
-    /// Prompt `id` waits until the agent is free. The page shows it as not sent.
-    pub fn waits(&mut self, id: &str, text: &str, files: &Value) {
+    /// Prompt `id` waits until the agent is free. The page shows it as not sent. Returns
+    /// the number of the event that says so.
+    pub fn waits(&mut self, id: &str, text: &str, files: &Value) -> u64 {
         self.asked_at = now();
         let said = json!({"kind": "said", "id": id, "text": text, "from": "remote", "later": true,
             "files": files});
@@ -302,6 +303,12 @@ impl Kept {
             let text = written(&mut event);
             self.keep(text);
         }
+        self.first + self.events.len() as u64 - 1
+    }
+
+    /// Whether a page that comes now still reads event `number`.
+    pub fn has(&self, number: u64) -> bool {
+        number >= self.first
     }
 
     /// Whether this was not sent before: sent twice, it counts once.

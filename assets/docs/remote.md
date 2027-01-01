@@ -167,7 +167,7 @@ computers where it is on. Sign out where you do not need it.
 
 ## Limits
 
-A prompt has at most 20,000 characters. The page shows the last 5,000 steps of a session,
+A prompt has at most 20,000 characters, and at most 20 can wait for one agent. The page shows the last 5,000 steps of a session,
 at most 4 MiB, and cuts a long output at 6,000 characters. An account has at most 32 open
 sessions with remote control and 60 commands a minute. An account with messages only has
 no remote control.

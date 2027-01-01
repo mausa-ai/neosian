@@ -15,6 +15,9 @@ use super::super::signed::{Place, Verdict};
 use super::page::Command;
 use super::{Attached, put};
 
+/// So many can wait. The page says it before.
+const MANY: usize = 20;
+
 #[derive(Deserialize)]
 struct Prompt {
     text: String,
@@ -26,6 +29,11 @@ struct Prompt {
 #[derive(Deserialize)]
 struct Which {
     prompt: String,
+}
+
+/// What tells the page that one goes into the work.
+fn goes(id: &str) -> String {
+    json!({"kind": "now", "id": id}).to_string()
 }
 
 enum Files {
@@ -42,8 +50,8 @@ pub(super) struct Waiting {
     named: Value,
     /// The person wants it in the work that runs.
     now: bool,
-    /// The page shows that it waits.
-    shown: bool,
+    /// The event that tells the page that it waits.
+    shown: Option<u64>,
 }
 
 impl Waiting {
@@ -131,9 +139,16 @@ impl Attached<'_> {
             self.give_agent(one, out)?;
         }
         if self.kept.is_busy() {
-            for one in self.waiting.iter_mut().filter(|one| !one.shown) {
-                one.shown = true;
-                self.kept.waits(&one.id, &one.text, &one.named);
+            // Long work pushes out what was said first. Then all of them are told anew, so
+            // that a page which comes later has them, and in their order.
+            let gone = |one: &Waiting| one.shown.is_some_and(|event| !self.kept.has(event));
+            let anew = self.waiting.iter().any(gone);
+            let all = self.waiting.iter_mut();
+            for one in all.filter(|one| anew || one.shown.is_none()) {
+                one.shown = Some(self.kept.waits(&one.id, &one.text, &one.named));
+                if one.now {
+                    self.kept.take(&goes(&one.id));
+                }
             }
         }
         Ok(())
@@ -181,6 +196,7 @@ impl Attached<'_> {
             Verdict::Clock => Some("clock"),
             _ if text.chars().count() > PROMPT => Some("long"),
             _ if !given::fits(&files) => Some("files"),
+            _ if self.waiting.len() >= MANY => Some("many"),
             _ => None,
         };
         if let Some(why) = why {
@@ -203,7 +219,7 @@ impl Attached<'_> {
             files,
             named,
             now: false,
-            shown: false,
+            shown: None,
         });
         self.hand_on(out)
     }
@@ -242,8 +258,8 @@ impl Attached<'_> {
             return Ok(());
         }
         one.now = true;
-        let goes = json!({"kind": "now", "id": one.id});
-        self.kept.take(&goes.to_string());
+        let goes = goes(&one.id);
+        self.kept.take(&goes);
         self.hand_on(out)
     }
 }
