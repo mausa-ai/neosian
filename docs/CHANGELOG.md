@@ -8,6 +8,8 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.20.0] - 2027-01-02
+
 - **Remote control is encrypted from end to end.** What your agents say and show, what you write to
   them, and the folder and model of each session leave your computer encrypted, and only your own
   browsers can open them. neosian cloud passes on what it cannot read. You need to set up nothing:
