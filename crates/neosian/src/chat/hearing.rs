@@ -74,6 +74,11 @@ pub fn line(event: &Value, session: &str, once: bool) -> Option<String> {
     let text = |key: &str| event[key].as_str().unwrap_or_default();
     match text("event") {
         "message" if event["wake"] == true => {
+            if let Some(choice) = event["choice"].as_str() {
+                let again = once.then(|| say("notice_again"));
+                let words = choice.split_whitespace().map(str::to_owned);
+                return Some(words.chain(again).collect::<Vec<_>>().join(" "));
+            }
             // Absent means that it is for this session.
             let open = event["named"] == false;
             let did = say(match (event["asks"] == true, open) {

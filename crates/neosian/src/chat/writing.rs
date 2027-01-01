@@ -143,9 +143,14 @@ impl Chats {
             }
         };
         if kind == Kind::Message {
-            let called = self.call(chat, aim, to)?;
-            (about.reply_to, about.tags) = (called.reply_to, called.tags);
-            wake = called.wake;
+            if let (true, Said::Answer(_, answered, _)) = (chat.page, said) {
+                // On a session's page there is nobody else to call.
+                about.reply_to = Some(answered.question.clone());
+            } else {
+                let called = self.call(chat, aim, to)?;
+                (about.reply_to, about.tags) = (called.reply_to, called.tags);
+                wake = called.wake;
+            }
             about.card = self.signs()?;
         }
         let card = about.card.as_ref().map(|card| card.id.clone());

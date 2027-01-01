@@ -12,7 +12,7 @@ use super::host::{Fail, Result};
 use super::looked::Looked;
 use super::pictures::{self, Picture, Ready};
 use super::service::{Chat, Chats, Message, StoredChat, within};
-use super::session::{Me, is_name};
+use super::session::Me;
 use super::show;
 use super::videos::{Ready as Film, Video};
 use super::words::{fill, say};
@@ -45,7 +45,7 @@ impl Request {
     /// that the person typed: it shows more than its sender looked at, and what
     /// a contact has cannot be taken back.
     pub(super) fn ready(&self) -> Result<(Vec<Ready>, Option<Film>)> {
-        let takes = ["send", "show"].contains(&self.command.as_str());
+        let takes = ["send", "show", "choice"].contains(&self.command.as_str());
         if !takes && !self.pictured.files.is_empty() {
             return Err(Fail::said("pictures_where"));
         }
@@ -81,16 +81,7 @@ impl Request {
     }
 
     fn show(&self, home: &Path, me: &Me) -> Result<Answer> {
-        let session = self.need("session", self.session.as_ref())?;
-        if !is_name(session) {
-            return Err(Fail::Said(fill("bad_name", &[("field", "session")])));
-        }
-        // The page is the session's own: nothing of another one comes between
-        // what its person asked and what it answered.
-        self.may_write(home)?;
-        if let Some(why) = Standing::unshown(home, session) {
-            return Err(Fail::said(why));
-        }
+        let session = self.own_page(home)?;
         let (ready, film) = self.ready()?;
         if ready.is_empty() && film.is_none() {
             return Err(Fail::said("picture_about"));

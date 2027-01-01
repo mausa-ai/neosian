@@ -143,8 +143,15 @@ class ChatHost(Host):
             "unread": kept["unread"] if mine else 0,
             "first_unread": min(self.unread(chat), default=None) if mine else None,
             "called": bool(kept.get("called")),
+            "kind": "session" if chat in self.pages.values() else "chat",
             "title": self.stored(chat, titles[-1]),
         }
+
+    def has_row(self, chat: str, session: str | None) -> bool:
+        """The page of a session is in its own list alone, while an answer waits."""
+        if chat not in self.pages.values():
+            return True
+        return self.pages.get(session or "") == chat and self.chats[chat]["unread"] > 0
 
     def reply(
         self,
@@ -282,6 +289,7 @@ class ChatHost(Host):
                 self.row(chat, query.get("agent"))
                 for chat, kept in self.chats.items()
                 if only in (None, kept["contact"])
+                and self.has_row(chat, query.get("session"))
             ]
             limit = int(query["limit"])
             return 200, {"chats": rows[:limit], "next": AT if rows[limit:] else None}
@@ -309,9 +317,13 @@ class ChatHost(Host):
             asked = self.questions.get((parts[1], data.get("answers", 0)))
             if data.get("answers") and asked is None:
                 return 404, {"code": "chat_question_not_found", "message": "no"}
-            if asked and not self.side((parts[1], data["answers"]), data)[1]:
+            on_page = parts[1] in self.pages.values()
+            if asked and not (
+                on_page or self.side((parts[1], data["answers"]), data)[1]
+            ):
                 return 422, {"code": "validation_error", "message": "not yours"}
-            if asked and asked["state"] not in ("open", "passed_on"):
+            kept_open = ("open", "answered") if on_page else ("open", "passed_on")
+            if asked and asked["state"] not in kept_open:
                 return 409, {"code": "chat_question_closed", "message": "no"}
             kept |= {key: data.get(key) for key in ("to", "wake", "session", "card")}
             stored = self.stored(parts[1], self.add(parts[1], envelope))

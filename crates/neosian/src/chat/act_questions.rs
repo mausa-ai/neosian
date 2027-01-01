@@ -21,6 +21,8 @@ pub struct Asking {
     pub options: Vec<String>,
     /// The one that whoever asks would take, counted from 1.
     pub recommended: Option<u64>,
+    /// Of a choice for the person: the agent goes on with that one meanwhile.
+    pub go_on: Option<bool>,
     /// The number of the question in its chat.
     pub question: Option<u64>,
     /// The chosen option, counted from 1.
@@ -50,6 +52,9 @@ impl Request {
                     seen: None,
                 })
             });
+        }
+        if self.command == "choice" {
+            return self.choice(home, me);
         }
         let chat = self.need("chat", self.chat.as_ref())?;
         match self.command.as_str() {
@@ -100,6 +105,13 @@ impl Request {
         };
         with(home, me, |chats| {
             let found = chats.chat(chat)?;
+            if found.page {
+                // It passes on what its person said, and they said it to this session.
+                self.own_page(home)?;
+                if !self.asking.by_user {
+                    return Err(Fail::said("choice_by_user"));
+                }
+            }
             self.may_write(home)?;
             let sent = chats.answer(&found, question, &reply)?;
             turn::took(home, me, &found.id);

@@ -62,6 +62,32 @@ pub(super) enum Command {
         #[command(flatten)]
         shared: Shared,
     },
+    /// Put a choice to your user, as a card in the web app, and go on meanwhile.
+    Choice {
+        #[arg(allow_hyphen_values = true)]
+        text: String,
+        /// An option to choose, and after " | " what it means; twice or more.
+        #[arg(long = "option", required = true)]
+        options: Vec<String>,
+        /// The number of the option you would take, and go on with.
+        #[arg(long)]
+        recommend: Option<u64>,
+        /// Wait with this part instead of going on with that option.
+        #[arg(long)]
+        wait: bool,
+        /// A picture of each option, in the same order: its path, " | " and
+        /// what is on it.
+        #[arg(long = "picture")]
+        pictures: Vec<String>,
+        /// The session that asks, and hears the answer.
+        #[arg(long)]
+        session: String,
+        /// The agent that asks.
+        #[arg(long)]
+        agent: Option<String>,
+        #[command(flatten)]
+        shared: Shared,
+    },
     /// Answer a question with one of its options or in your own words.
     Answer {
         #[command(flatten)]
@@ -130,6 +156,27 @@ impl Command {
                     ..Asking::default()
                 };
                 (writing.fill(request), shared)
+            }
+            Self::Choice {
+                text,
+                options,
+                recommend,
+                wait,
+                pictures,
+                session,
+                agent,
+                shared,
+            } => {
+                request.command = "choice".into();
+                (request.text, request.session) = (Some(text.clone()), Some(session.clone()));
+                request.asking = Asking {
+                    options: options.clone(),
+                    recommended: *recommend,
+                    go_on: wait.then_some(false),
+                    ..Asking::default()
+                };
+                request.pictured.files = pictures.clone();
+                (agent.clone(), shared)
             }
             Self::Answer {
                 which,

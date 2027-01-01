@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use super::host::{Fail, Result};
 use super::people::one_line;
-use super::words::fill;
+use super::words::{fill, say};
 
 const FEWEST: usize = 2;
 const MOST: usize = 4;
@@ -28,6 +28,10 @@ pub struct Asked {
     pub options: Vec<Choice>,
     /// The one that whoever asks would take, counted from 0.
     pub recommended: Option<usize>,
+    /// Of a choice for the agent's own person: whether it goes on with that one
+    /// until they say otherwise, or waits with this part.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub go_on: Option<bool>,
 }
 
 /// Who decided.
@@ -112,7 +116,24 @@ impl Asked {
             text: text.trim().to_owned(),
             options: options.iter().map(choice).collect::<Result<_>>()?,
             recommended,
+            go_on: None,
         })
+    }
+
+    /// The same as a choice for the agent's own person. Left out, `go_on` follows
+    /// from whether there is an option to go on with.
+    pub fn for_person(self, go_on: Option<bool>) -> Result<Self> {
+        if go_on == Some(true) && self.recommended.is_none() {
+            return Err(Fail::said("choice_go_on"));
+        }
+        let go_on = Some(go_on.unwrap_or(self.recommended.is_some()));
+        Ok(Self { go_on, ..self })
+    }
+
+    /// What the agent does meanwhile.
+    pub fn goes_on_with(&self) -> Option<&str> {
+        let at = self.recommended.filter(|_| self.go_on == Some(true))?;
+        Some(&self.options.get(at)?.label)
     }
 
     /// None for what asks nothing, or whose options cannot be shown.
@@ -131,6 +152,7 @@ impl Asked {
             text: value.get("text")?.as_str()?.to_owned(),
             options: options.collect::<Option<_>>()?,
             recommended: within(value.get("recommended"), given.len()),
+            go_on: value.get("go_on").and_then(Value::as_bool),
         })
     }
 
@@ -147,7 +169,17 @@ impl Asked {
             }
             lines.push(line);
         }
+        if self.go_on.is_some() {
+            lines.extend([String::new(), self.meanwhile()]);
+        }
         lines.join("\n")
+    }
+
+    fn meanwhile(&self) -> String {
+        match self.goes_on_with() {
+            Some(label) => fill("choice_meanwhile", &[("option", label)]),
+            None => say("choice_open"),
+        }
     }
 
     /// The option with this number, counted from 1.
@@ -211,6 +243,32 @@ mod tests {
         }
         assert!(Asked::of("?", &given, Some(4)).is_err());
         assert!(Asked::of(&"x".repeat(17_000), &given, None).is_err());
+    }
+
+    #[test]
+    fn a_choice_says_what_the_agent_does_meanwhile() {
+        let asked = |recommended| Asked::of("Which?", &options(&["A", "B"]), recommended).unwrap();
+        let goes_on = asked(Some(2)).for_person(None).unwrap();
+        assert_eq!(
+            (goes_on.go_on, goes_on.goes_on_with()),
+            (Some(true), Some("B"))
+        );
+        assert!(
+            goes_on
+                .written()
+                .ends_with("\n\nI go on with \"B\" until you say otherwise.")
+        );
+        let written = serde_json::to_value(&goes_on).unwrap();
+        assert_eq!(Asked::read(&written).unwrap(), goes_on);
+        for (one, wish) in [(asked(None), None), (asked(Some(1)), Some(false))] {
+            let waits = one.for_person(wish).unwrap();
+            assert_eq!((waits.go_on, waits.goes_on_with()), (Some(false), None));
+            assert!(waits.written().ends_with("\n\nI wait with this part."));
+        }
+        assert!(asked(None).for_person(Some(true)).is_err());
+        // Between agents nothing is said of it.
+        let plain = serde_json::to_value(asked(Some(1))).unwrap();
+        assert!(plain.get("go_on").is_none() && !asked(Some(1)).written().contains("go on"));
     }
 
     #[test]

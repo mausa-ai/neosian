@@ -7,6 +7,7 @@
 pub mod act;
 mod act_attach;
 pub mod act_board;
+mod act_choices;
 pub mod act_pictures;
 pub mod act_questions;
 mod asking;

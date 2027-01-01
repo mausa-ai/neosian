@@ -20,7 +20,7 @@ use super::words::{fill, say};
 use super::writing::{Said, Target};
 use crate::messaging::standing::Standing;
 
-pub const COMMANDS: [&str; 15] = [
+pub const COMMANDS: [&str; 16] = [
     "contacts",
     "list",
     "read",
@@ -31,6 +31,7 @@ pub const COMMANDS: [&str; 15] = [
     "rename",
     "sessions",
     "card",
+    "choice",
     "ask",
     "answer",
     "pass_on",
@@ -134,7 +135,7 @@ impl Request {
 
     /// Do it. `agent` is who reads and writes, as the other side sees it.
     pub fn act(&self, home: &Path, agent: Option<&str>) -> Result<Answer> {
-        if !["send", "show"].contains(&self.command.as_str()) {
+        if !["send", "show", "choice"].contains(&self.command.as_str()) {
             self.ready()?; // Pictures with anything else are refused.
         }
         let me = Me::here(agent, self.session.as_deref());

@@ -49,7 +49,7 @@ pub(super) struct StoredChat {
     unread: u64,
     first_unread: Option<u64>,
     title: StoredMessage,
-    /// `board`, or `chat` where the host does not say.
+    /// `board`, `session` for the page of one, or `chat` where the host does not say.
     #[serde(default)]
     pub(super) kind: String,
     /// What the person keeps about it, encrypted for them alone.
@@ -131,6 +131,9 @@ pub struct Chat {
     /// Of a board: the chat it belongs to.
     #[serde(skip)]
     pub of: Option<String>,
+    /// The page of a session, which only its person reads.
+    #[serde(skip)]
+    pub(super) page: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -341,6 +344,7 @@ impl Chats {
             last_at: stored.last_at,
             board: stored.board_id.map(|one| one.0),
             of: stored.chat_id.map(|one| one.0),
+            page: stored.kind == "session",
         }
     }
 

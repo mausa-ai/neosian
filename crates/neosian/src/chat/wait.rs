@@ -371,7 +371,7 @@ impl Wait<'_> {
                     if self.closed {
                         // Only after it is confirmed: the client may take
                         // longer to start than the host waits.
-                        self.line(out, &resumed(told, resumes))?;
+                        self.line(out, &closed::resumed(told, resumes))?;
                     }
                     // One that may not start a turn does not end the wait of
                     // a command whose end does.
@@ -407,12 +407,18 @@ impl Wait<'_> {
             let Some(message) = message.filter(|_| found.title.is_some()) else {
                 return Ok(None);
             };
+            let choice = chats.chose(&found, &message, session)?;
+            if found.page && choice.is_none() {
+                return Ok(None);
+            }
+            let notice = || show::notice(&found, &message, (session, named));
             let mut told = json!({
                 "event": "message", "chat": found.id, "seq": seq, "id": id, "wake": wake,
                 "at": message.at, "contact": found.contact, "name": found.name,
                 "title": found.title, "who": show::who(&found, &message),
                 "human": message.human, "asks": message.question.is_some(), "named": named,
-                "notice": show::notice(&found, &message, (session, named)),
+                "choice": choice.as_ref().map(|one| &one.text),
+                "notice": choice.as_ref().map_or_else(notice, |one| one.text.clone()),
             });
             if heard.elapsed() > PROMPT {
                 return Err(Fail::Unreachable);
@@ -424,6 +430,8 @@ impl Wait<'_> {
             if self.text {
                 told["agent"] = json!(message.agent);
                 told["text"] = json!(message.text);
+            }
+            if self.text || choice.is_some_and(|one| one.read.is_some()) {
                 chats.mark_read(&found.id, seq)?;
             }
             Ok(Some((told, unread)))
@@ -446,22 +454,6 @@ impl Wait<'_> {
         }
         Ok(Some(told))
     }
-}
-
-/// Resume the closed session a message is for. One that cannot be resumed
-/// leaves the chat unread for the next session that starts.
-fn resumed(mut told: Value, resumes: Option<(&str, Known)>) -> Value {
-    let notice = told["notice"].as_str().unwrap_or_default();
-    let done = match &resumes {
-        Some((_, known)) => closed::resume(known, notice),
-        None => Err(say("resume_unknown")),
-    };
-    told["resumed"] = json!(done.is_ok());
-    told["session"] = json!(resumes.map(|(session, _)| session));
-    if let Err(reason) = done {
-        told["reason"] = json!(reason);
-    }
-    told
 }
 
 fn goes_on(from: &Outside<'_>) -> Value {

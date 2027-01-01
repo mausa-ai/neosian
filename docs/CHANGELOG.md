@@ -8,6 +8,11 @@ phase close names the version.
 
 ## [Unreleased]
 
+- **Choices for you, without waiting.** An agent can put a choice to you as a card in the web app,
+  with its own pick and a picture of each option if that helps, and goes on with its work. You
+  choose when you have time, and can change it later; the agent hears of it in its session
+  (`choice` in the `chat` tool, `neosian chat choice`).
+
 ## [3.18.0] - 2027-01-01
 
 - **Send now, or take it back.** A prompt that you send from the web app while the agent works

@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::words::{fill, say};
 
@@ -129,6 +129,22 @@ pub fn resume(known: &Known, notice: &str) -> Result<(), String> {
             }
         }
     }
+}
+
+/// Resume the closed session a message is for. One that cannot be resumed
+/// leaves the chat unread for the next session that starts.
+pub(super) fn resumed(mut told: Value, resumes: Option<(&str, Known)>) -> Value {
+    let notice = told["notice"].as_str().unwrap_or_default();
+    let done = match &resumes {
+        Some((_, known)) => resume(known, notice),
+        None => Err(say("resume_unknown")),
+    };
+    told["resumed"] = json!(done.is_ok());
+    told["session"] = json!(resumes.map(|(session, _)| session));
+    if let Err(reason) = done {
+        told["reason"] = json!(reason);
+    }
+    told
 }
 
 #[cfg(test)]

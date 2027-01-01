@@ -10,12 +10,15 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::act_choices::Chosen;
 use super::checking::{self, Checks};
 use super::host::Result;
 use super::machine;
+use super::reading::Window;
 use super::service::{Chat, Chats, Message, within};
 use super::session::{Me, project};
 use super::show;
+use super::words::say;
 use crate::record::payload::{PROMPT_EVENT, Payload, TOOL_EVENT};
 use crate::store::time::Stamp;
 
@@ -69,6 +72,9 @@ pub(super) struct Row {
     /// One of them calls this agent by its card.
     #[serde(default)]
     called: bool,
+    /// `session` for the page of this session, where its person answered.
+    #[serde(default)]
+    kind: String,
 }
 
 impl Row {
@@ -76,6 +82,10 @@ impl Row {
     /// unread part starts moves up by as many as it loses.
     fn mark(&self) -> u64 {
         self.first_unread.unwrap_or(0) + self.unread
+    }
+
+    fn page(&self) -> bool {
+        self.kind == "session"
     }
 }
 
@@ -238,7 +248,7 @@ fn old(row: &Row, now: u64, seconds: u64) -> bool {
 /// the person's own agents only what is addressed here is news here.
 fn news(home: &Path, me: &Me, kept: &Kept, rows: Vec<Row>, now: u64) -> Result<Vec<Row>> {
     let seen = |row: &Row| kept.chats.get(&row.id).cloned().unwrap_or_default();
-    let here = |row: &Row| row.called || seen(row).mine;
+    let here = |row: &Row| row.called || row.page() || seen(row).mine;
     let mut rows: Vec<Row> = rows
         .into_iter()
         .filter(|row| row.unread > 0 && row.mark() > seen(row).told)
@@ -278,21 +288,62 @@ fn checked(chats: &Chats, row: &Row) -> Result<Option<(Chat, Message)>> {
     Ok(message.map(|message| (chat, message)))
 }
 
+/// How many messages before the first unread one are looked at with it.
+const EARLIER: u64 = 20;
+
+/// What the person chose on the page of this session since it last heard of it.
+fn answers(chats: &Chats, row: &Row, session: &str) -> Result<Vec<String>> {
+    let page = chats.chat(&row.id)?;
+    let (Some(first), Some(_)) = (page.first_unread, &page.title) else {
+        return Ok(Vec::new());
+    };
+    // With some of what came before, so that an old answer served again shows.
+    let window = Window {
+        after: Some(first.saturating_sub(EARLIER)),
+        before: None,
+        limit: 100,
+    };
+    let (mut messages, _) = chats.page(&page, &window)?;
+    messages.retain(|one| one.seq >= first);
+    let chosen = chats.chosen(&page, &messages, session)?;
+    if let Some(seq) = chosen.iter().filter_map(|one| one.read).max() {
+        // Not past one that it still has to read.
+        let unread = |one: &Chosen| one.read.is_none();
+        if !chosen.iter().any(unread) {
+            chats.mark_read(&page.id, seq)?;
+        }
+    }
+    Ok(chosen.into_iter().map(|one| one.text).collect())
+}
+
 fn look(home: &Path, me: &Me, session: &str, kept: &mut Kept, now: u64) -> Result<Option<Told>> {
     let rows = news(home, me, kept, listed(home, me)?, now)?;
     if rows.is_empty() {
         return Ok(None);
     }
-    let found = within(home, me, QUICK, |chats| {
-        let shown = rows.iter().take(SHOWN).map(|row| checked(chats, row));
-        shown.collect::<Result<Vec<_>>>()
+    let (pages, open): (Vec<&Row>, Vec<&Row>) = rows.iter().partition(|row| row.page());
+    let (chosen, found) = within(home, me, QUICK, |chats| {
+        let chosen = pages.iter().map(|row| answers(chats, row, session));
+        let shown = open.iter().take(SHOWN).map(|row| checked(chats, row));
+        Ok((
+            chosen.collect::<Result<Vec<_>>>()?.concat(),
+            shown.collect::<Result<Vec<_>>>()?,
+        ))
     })?;
     let found: Vec<(Chat, Message)> = found.into_iter().flatten().collect();
     rows.iter().for_each(|row| kept.tell(row));
-    let more = rows.len().saturating_sub(SHOWN);
-    Ok((!found.is_empty()).then(|| Told {
-        text: show::waiting(&found, more, session),
-        screen: show::screen(&found, more),
+    let more = open.len().saturating_sub(SHOWN);
+    let (mut text, mut screen) = (chosen, Vec::new());
+    if !text.is_empty() {
+        screen.push(say("screen_choice"));
+    }
+    if !found.is_empty() {
+        text.push(show::waiting(&found, more, session));
+        screen.push(show::screen(&found, more));
+    }
+    Ok((!text.is_empty()).then(|| Told {
+        text: text.join("\n"),
+        screen: screen.join(" "),
     }))
 }
 
@@ -402,6 +453,7 @@ mod tests {
             unread,
             first_unread: first,
             called: false,
+            kind: String::new(),
         };
         let told = row(Some(5), 3).mark();
         assert_eq!(row(Some(6), 2).mark(), told);
@@ -429,6 +481,7 @@ mod tests {
             unread: 2,
             first_unread: Some(4),
             called: false,
+            kind: String::new(),
         };
         counted(home, "vibe", "s:1", &[row]);
         let kept = Kept::of(home, "s:1");

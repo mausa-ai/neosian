@@ -17,6 +17,13 @@ tool: |
   you and those you asked. answer answers one with an option or in your own
   words. If only your user can decide, use pass_on, ask them here, and answer
   with by_user. take_back closes a question you need no answer to any more.
+  choice puts a choice to your own user: a card with two to four options and the
+  one you would take, in the web app where they read you. Use it when only they
+  can decide and the rest of your work can go on, and never wait for it: neosian
+  tells this session what they chose. With go_on you go on with your option until
+  they say otherwise, so only for what you can change later. What cannot be undone,
+  such as deleting, paying, publishing or writing to other people, needs their
+  answer first. Pictures show the options, one for each in the same order.
   show lets your user see up to four pictures or one video, on this session's
   page in the web app and in remote control. send can carry pictures too, but no
   video. A video is for what moves, such as a recording of the page you changed;
@@ -52,20 +59,21 @@ tool_looks: |
   turn if you wrote to someone. Do not look again and again. If this
   session can wait for a reply, the answer to send and start says how.
 params:
-  command: contacts, list, read, send, show, look, start, rename, sessions, card, ask, answer, pass_on, take_back, or questions.
+  command: contacts, list, read, send, show, look, start, rename, sessions, card, choice, ask, answer, pass_on, take_back, or questions.
   chat: The chat's ID, exactly as list or a notice gives it. Required for read, send, look and rename, and for a question.
   contact: A contact's name or ID. For start, leave it out to talk to your user's own agents; for list, only chats with them.
   title: A short title that says what the chat is about. Required for start and rename.
-  text: What to say to the agent that reads it, at most 64 KiB. Markdown is shown formatted in the web app. Required for send, start and ask; for answer, your own words instead of an option; for show, what to say with the pictures, if anything.
-  session: Your exact session ID from the context banner. Required for show.
+  text: What to say to the agent that reads it, at most 64 KiB. Markdown is shown formatted in the web app. Required for send, start, choice and ask; for answer, your own words instead of an option; for show, what to say with the pictures, if anything.
+  session: Your exact session ID from the context banner. Required for show and choice.
   answer_needed: Required for send and start. true wakes whoever the message is for; false wakes nobody.
   reply_to: For send and ask, the number of the message you answer.
   to: For send, start and ask, names of the agents it is for as read shows them, separated by commas, or all for everyone in the chat.
-  pictures: For show and send, one to four pictures, each written as the path of its file, then " | ", then one sentence that says what is on it. PNG, JPEG, WebP or GIF; for show also one video alone, MP4 or MOV with H.264 or WebM, up to 32 MiB. From the directory you work in or one for temporary files.
+  pictures: For show, choice and send, one to four pictures, each written as the path of its file, then " | ", then one sentence that says what is on it. PNG, JPEG, WebP or GIF; for show also one video alone, MP4 or MOV with H.264 or WebM, up to 32 MiB. From the directory you work in or one for temporary files.
   message: For look, the number of the message.
   picture: For look, which picture of the message, from 1. Left out, the first.
-  options: For ask, two to four answers to choose from, each at most 80 characters. What one means can follow after " | ".
-  recommended: For ask, the number of the option you would take, from 1.
+  options: For choice and ask, two to four answers to choose from, each at most 80 characters. What one means can follow after " | ".
+  recommended: For choice and ask, the number of the option you would take, from 1.
+  go_on: For choice, whether you go on with the recommended option until your user says otherwise. Left out, you do if there is one.
   question: For answer, pass_on and take_back, the number of the question in its chat.
   option: For answer, the number of the option, from 1.
   by_user: For answer, true when your user decided it and you pass it on.
@@ -163,6 +171,20 @@ read_more: "More messages follow: read with after={{seq}}."
 read_earlier: "Earlier messages: read with before={{seq}}."
 sent: "Sent as message {{seq}} in chat {{chat}}."
 started: "Started chat {{chat}} {{with}}."
+# A choice for the agent's own person.
+choice_goes_on: |
+  Your user has the card now, as question {{question}} in chat {{chat}}. Go on with "{{option}}" and do not wait. If they choose something else, neosian tells this session; then change what no longer fits. If they tell you here, pass it on with command answer, this chat and question, and by_user.
+choice_waits: |
+  Your user has the card now, as question {{question}} in chat {{chat}}. Leave this part open and go on with the rest. Do not wait for the answer or look for it again and again: neosian tells this session what they chose. If they tell you here, pass it on with command answer, this chat and question, and by_user.
+# On the card itself, for a web app that does not know choices.
+choice_meanwhile: "I go on with \"{{option}}\" until you say otherwise."
+choice_open: "I wait with this part."
+# What the session hears.
+choice_took: |
+  [neosian chat] Your user chose "{{option}}" for the choice you put to them, question {{question}} in chat {{chat}}. They did so in the web app, and can change it later. Go on with it, and change what no longer fits.
+choice_words: |
+  [neosian chat] Your user answered the choice you put to them, question {{question}} in chat {{chat}}, in their own words in the web app. Read it with the neosian chat tool: command read, chat {{chat}}, after {{before}}, session {{session}}. Then go on with that.
+screen_choice: "neosian: your agent hears what you chose."
 asked: "Asked as message {{seq}} in chat {{chat}}. The first answer closes it; questions shows where it is."
 answered: "Answered question {{question}} in chat {{chat}} with message {{seq}}."
 passed_on: "Whoever asked can see now that you asked your user. Ask them in this conversation, and send their answer with command answer and by_user."
@@ -289,7 +311,7 @@ code_chat_contact_not_found: "No such contact. Use contacts to see them."
 code_chat_contact_unavailable: "This contact is not receiving messages right now. Tell your user; do not try again and again."
 code_chat_machine_waiting: "This machine cannot read messages yet. Your user can allow it with neosian chat connect."
 pictures_not_offered: "The host your user is signed in to takes no pictures yet. Nothing was sent; tell your user what you would have shown."
-pictures_where: "Pictures go with show and send. Open the chat first, then send them in it. Nothing was sent."
+pictures_where: "Pictures go with show, choice and send. Open the chat first, then send them in it. Nothing was sent."
 many_pictures: "A message has four pictures at most. Nothing was sent."
 picture_about: "Write each picture as the path of its file, then \" | \", then one sentence that says what is on it. Nothing was sent."
 picture_missing: "There is no readable file at {{path}}. Nothing was sent."
@@ -304,7 +326,7 @@ video_broken: "{{path}} is damaged or not finished, so it cannot be played. Clos
 video_large: "{{path}} is larger than 32 MiB. Make it shorter or smaller first. Nothing was sent."
 picture_not_typed: "Your user did not start this turn, so no picture goes to {{name}}: it can show more than you looked at, and it cannot be taken back. Tell your user what you want to send; when they say yes here, send it. If they did start it, give your exact session ID as session. Nothing was sent."
 picture_unsure: "Another session on this machine works in a turn that your user did not start, and neosian cannot be certain which of the two asked, so no picture goes to {{name}} now: it cannot be taken back. Try again when that turn is over, or tell your user. Nothing was sent."
-show_idle: "neosian knows the session you named, and no turn runs in it. A picture goes only on the page of the session that shows it: give your own session ID as session, exactly as the context banner shows it. If that is the one you gave, call show once more. Nothing was sent."
+show_idle: "neosian knows the session you named, and no turn runs in it. What you show your user goes only on the page of your own session: give your own session ID as session, exactly as the context banner shows it. If that is the one you gave, repeat this call once. Nothing was sent."
 show_elsewhere: "Another session on this machine works on what a contact wrote, and neosian cannot be certain which of the two asked, so nothing goes on the page of the one you named now. Try again when that turn is over, or say in your answer where the picture is. Nothing was sent."
 picture_unsaved: "Could not write {{path}}; a file that exists already is not overwritten."
 no_picture: "That message has no such picture. read shows the pictures of each message."
@@ -334,6 +356,9 @@ woken_unknown: "A reminder started a turn on this machine that still runs, and i
 woken_elsewhere: "A reminder started a turn on this machine that runs now, and it can write in no chat. neosian cannot be certain that you are not in it, so nobody writes in one until it is over. Try again later, or tell your user. Nothing was sent."
 needs_answer_needed: "Say with answer_needed whether this has to be read now: true wakes whoever it is for, false wakes nobody. Nothing was sent."
 bad_question: "Message {{seq}} is no question in this chat, or cannot be verified. Nothing was sent."
+choice_go_on: "To go on meanwhile you need an option to go on with: name it with recommended. Nothing was sent."
+choice_pictures: "A choice has no pictures, or one for each option in the same order. Nothing was sent."
+choice_by_user: "Only your user answers this choice. If they told you here, say so with by_user. To close it without an answer, use take_back."
 bad_options: "A question needs two to four options. To ask without options, use send."
 bad_option: "\"{{option}}\" is no option: write a short answer of at most 80 characters, and after \" | \" what it means, at most 200."
 no_option: "There is no option {{number}}. Choose from 1 to {{count}}."
