@@ -20,6 +20,9 @@ const PASS: i64 = 90 * 86_400;
 const YES: i64 = 30 * 86_400;
 /// A page follows for ten minutes with one signature.
 const VISIT: i64 = 600;
+/// A look at the list. Each is good only for a moment, so that nobody can use it again when
+/// the page is closed.
+const LOOK: u64 = 60;
 
 /// The person's key let this browser in.
 #[derive(Clone, Deserialize)]
@@ -128,8 +131,9 @@ impl Place {
     }
 
     /// A page that shows what the agents of this computer do.
-    pub fn lists(&self, signer: &str, given: &Signed) -> Verdict {
-        self.signed(signer, given, CLOCK, "look", &[])
+    pub fn lists(&self, signer: &str, given: &Signed) -> bool {
+        given.at.abs_diff(now()) <= LOOK
+            && self.signed(signer, given, CLOCK, "look", &[]) == Verdict::Holds
     }
 
     /// A prompt, an answer or a stop for the open session.
@@ -254,6 +258,18 @@ mod tests {
             let given = ada.given("follow", &["s", "w"], at, now);
             assert_eq!(ada.place.follows(&signer, &given, "s", "w"), visit);
         }
+    }
+
+    #[test]
+    fn a_look_at_the_list_is_good_for_a_moment() {
+        let (ada, now) = (Person::new(), now());
+        let signer = signing_half(&ada.key);
+        for (at, counts) in [(now, true), (now - 90, false), (now + 90, false)] {
+            let given = ada.given("look", &[], at, now);
+            assert_eq!(ada.place.lists(&signer, &given), counts);
+        }
+        let other = ada.given("follow", &[], now, now);
+        assert!(!ada.place.lists(&signer, &other));
     }
 
     #[test]

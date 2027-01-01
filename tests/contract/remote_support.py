@@ -227,7 +227,7 @@ class Session:
 
     def look(self, of: str = DEVICE, **other: Any) -> dict[str, Any]:
         """A page that shows the list of the person's agents."""
-        keys, at = other.get("keys", self.host.keys), int(time.time())
+        keys, at = other.get("keys", self.host.keys), other.get("at", int(time.time()))
         sign = signed(keys.browser, "look", keys.account, of, at)
         return {"type": "look", "at": at, "sign": sign, "by": keys.by()}
 

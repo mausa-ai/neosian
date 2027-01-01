@@ -45,7 +45,7 @@ const QUIET: Duration = Duration::from_millis(500);
 const BUSY: Duration = Duration::from_millis(1);
 /// A page that shows the list says so every 20 seconds. One that does not is closed.
 const LISTED: Duration = Duration::from_secs(45);
-/// The page asks for the list every three seconds.
+/// How often a new step is told. The page asks for the list every three seconds.
 const STEPS: Duration = Duration::from_secs(2);
 /// How soon it is seen that remote control was turned on or off here.
 const SWITCH: Duration = Duration::from_secs(1);

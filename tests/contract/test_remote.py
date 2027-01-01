@@ -117,9 +117,10 @@ def test_the_list_hears_what_the_agent_does_while_a_page_shows_it(
         step = {"kind": "tool", "id": "1", "tool": "Bash", "detail": "npm test"}
         session.does(START, step)
         assert "doing" not in session.stood("working")
-        # Only for a browser that the person let in, and for this computer.
+        # Only for a browser that the person let in, for this computer, and for a moment.
         session.page(**session.look(keys=Keys(host.keys.account)))
         session.page(**session.look(of="another"))
+        session.page(**session.look(at=int(time.time()) - 90))
         session.does({"kind": "end"})
         assert "doing" not in session.stood("ready")
         session.does(START, step)

@@ -98,7 +98,7 @@ impl Attached<'_> {
                 Ok(())
             }
             Frame::Look(signed) => {
-                if place.lists(&self.switch.signer, &signed) == Verdict::Holds {
+                if place.lists(&self.switch.signer, &signed) {
                     self.listed = Some(Instant::now());
                 }
                 Ok(())
