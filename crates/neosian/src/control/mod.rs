@@ -3,12 +3,14 @@
 //! no command here sends a prompt. This binary checks that a browser of theirs
 //! signed what comes, carries it to the session's own plugin, and carries what the
 //! session does to the page while they look.
-//! It starts no turn, decides no permission and keeps nothing but in memory.
+//! It starts no turn, decides no permission and keeps nothing but in memory, and the
+//! files that the person gave with a prompt.
 
 pub mod attach;
 pub mod cli;
 #[cfg(unix)]
 mod codex;
+pub(crate) mod given;
 mod kept;
 #[cfg(unix)]
 mod muse;

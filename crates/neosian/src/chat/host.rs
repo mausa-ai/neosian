@@ -112,8 +112,11 @@ impl Host {
         if !response.status().is_success() {
             return Self::answer(Ok(response));
         }
-        let body = response.body_mut().with_config().limit(most);
-        body.read_to_vec().map_err(|_| Fail::Unreachable)
+        // The reader takes a body that ends at its limit for one that goes on.
+        let body = response.body_mut().with_config().limit(most + 1);
+        let data = body.read_to_vec().map_err(|_| Fail::Unreachable)?;
+        let fits = data.len() as u64 <= most;
+        fits.then_some(data).ok_or(Fail::Unreachable)
     }
 
     pub fn delete(&self, path: &str) -> Result<()> {

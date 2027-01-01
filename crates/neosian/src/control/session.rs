@@ -19,14 +19,20 @@ const PIECE: Duration = Duration::from_millis(250);
 /// How long the page may take to hear that a session is closed.
 const CLOSING: Duration = Duration::from_secs(2);
 
+#[derive(Debug, Deserialize, PartialEq)]
+pub struct Prompt {
+    pub id: String,
+    pub text: String,
+    /// Where the pictures are that came with it. The text names every file.
+    #[serde(default)]
+    pub pictures: Vec<String>,
+}
+
 /// What the person sent from their page.
 #[derive(Debug, Deserialize, PartialEq)]
 #[serde(tag = "do", rename_all = "lowercase")]
 pub enum Order {
-    Prompt {
-        id: String,
-        text: String,
-    },
+    Prompt(Prompt),
     Stop,
     Answer {
         id: String,
@@ -170,7 +176,7 @@ impl Session {
                 }
                 continue;
             };
-            if let Order::Prompt { id, text } = &order {
+            if let Order::Prompt(Prompt { id, text, .. }) = &order {
                 self.tell(
                     &json!({"kind": "said", "id": id, "text": text, "from": "remote",
                     "later": self.waits()}),

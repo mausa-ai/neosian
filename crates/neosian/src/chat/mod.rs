@@ -32,7 +32,7 @@ mod keys;
 pub mod looked;
 pub mod machine;
 mod origin;
-mod people;
+pub(crate) mod people;
 pub mod picture;
 pub mod pictures;
 mod proxy;

@@ -1,11 +1,13 @@
 //! What an open session did, for as long as it is open: numbered, shortened and
 //! only in memory. A page asks for what came after the last it has.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use serde_json::{Map, Value, json};
 
+use super::given::{MOST, Saved};
 use crate::chat::crypto::{b64, random, sha256};
+use crate::chat::people::one_line;
 use crate::store::time::Stamp;
 
 /// How much of a detail or an output the page shows.
@@ -41,6 +43,9 @@ pub struct Kept {
     asks: Vec<Open>,
     /// What the person sent and this has taken.
     sent: HashSet<String>,
+    /// Prompts with files that the agent has not repeated yet: the person's own words, and
+    /// what the page shows of the files. The agent was given their paths instead.
+    gave: HashMap<String, (String, Value)>,
     /// The pictures that some of the events name.
     pub looked: Looked,
 }
@@ -164,6 +169,7 @@ impl Kept {
             asked_at: now(),
             asks: vec![],
             sent: HashSet::new(),
+            gave: HashMap::new(),
             looked: Looked::default(),
         }
     }
@@ -187,7 +193,22 @@ impl Kept {
         };
         match kind {
             "model" => self.model = word("model").map(|name| name.chars().take(100).collect()),
-            "said" if word("from") != Some("other") => self.asked_at = now(),
+            "said" => {
+                let given = word("id").and_then(|id| self.gave.remove(id));
+                if word("from") != Some("other") {
+                    self.asked_at = now();
+                }
+                event.remove("files");
+                let with = event.remove("with");
+                let files = match given {
+                    Some((text, files)) => {
+                        event.insert("text".into(), json!(text));
+                        Some(files)
+                    }
+                    None => with.and_then(|with| self.attached(&with)),
+                };
+                event.extend(files.map(|all| ("files".into(), all)));
+            }
             "start" => self.working = true,
             "end" | "closed" => {
                 self.working = false;
@@ -250,6 +271,35 @@ impl Kept {
         self.sent.insert(id.into())
     }
 
+    /// The agent gets prompt `id` with files. A page shows the pictures among them.
+    pub fn gives(&mut self, id: String, text: String, saved: Vec<Saved>) {
+        let files = saved.into_iter().map(|one| {
+            let mut file = json!({"name": one.name, "bytes": one.data.len()});
+            if let Some(picture) = self.looked.keep(one.data) {
+                file["picture"] = picture;
+            }
+            file
+        });
+        let files = files.collect();
+        self.gave.insert(id, (text, files));
+    }
+
+    /// What came with a prompt from elsewhere, as far as the agent hands it out. `with`
+    /// names it, and the pictures of it came before.
+    fn attached(&mut self, with: &Value) -> Option<Value> {
+        let all = with.as_array()?.iter().take(MOST).map(|one| {
+            let word = |key: &str| one[key].as_str();
+            let mut file = json!({"name": one_line(word("name").unwrap_or_default(), 100)});
+            let picture = word("of").and_then(|of| self.looked.of(of));
+            if let Some(picture) = picture.as_ref().and_then(|all| all.get(0)) {
+                file["picture"] = picture.clone();
+            }
+            file
+        });
+        let all: Vec<_> = all.collect();
+        (!all.is_empty()).then_some(Value::Array(all))
+    }
+
     /// Take the page's answer to a question that is open and that it has not
     /// answered, if the page showed that very one. What it could not show whole it may
     /// refuse and not allow. Says whether the agent wanted to know something.
@@ -269,7 +319,8 @@ impl Kept {
             (true, true) => "working",
             (true, false) => "ready",
         };
-        let mut about = json!({"folder": self.folder, "model": self.model});
+        // `files` says that prompts can come with them.
+        let mut about = json!({"folder": self.folder, "model": self.model, "files": true});
         if let Some(session) = &self.session {
             about["session"] = json!(session);
         }

@@ -14,6 +14,15 @@ phase close names the version.
   the conversation with that agent, on a phone too. MP4 and MOV with H.264 and WebM work, up to
   32 MiB. Of any other kind the agent hears at once how to make one that plays. A video goes only
   to you, encrypted as pictures are, and never to a contact.
+- **You can give your agent files from afar.** Drop a screenshot, a PDF or any other file on the
+  conversation in the web app, and it goes to the agent with your prompt: up to ten files, 32 MiB
+  each. Your browser encrypts them, and your computer checks that each is the one you gave before
+  it writes it to a folder of its own (`~/.neosian/given/`) and tells the agent where it is. This
+  holds for every agent with remote control. With memory on, pictures stay with the conversation.
+- **What you attach elsewhere is there too.** A picture that you paste into Claude Code at the
+  terminal, or attach in Claude's own app, stands with your prompt in the web app while the
+  session is open.
+- **Fixed:** a picture of exactly the largest size could not be fetched from a chat.
 
 ## [3.16.1] - 2027-01-01
 

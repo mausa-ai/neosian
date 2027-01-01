@@ -3,6 +3,9 @@
 
 refused: "Your user refused this, from their neosian page."
 unanswered: "Your user gave no answer to this, from their neosian page."
+# Behind a prompt that came with files, before their paths. The page finds the files of
+# an earlier prompt by this sentence, so it stays as it is.
+files: "Files from the person, on this computer:"
 # After the plugin's name, which the client puts there.
 status_on: "remote control is on"
 status_watched: "remote control is on, and a page follows this session"

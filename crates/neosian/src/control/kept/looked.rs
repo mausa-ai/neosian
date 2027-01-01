@@ -58,23 +58,31 @@ impl Looked {
         let Ok(file) = STANDARD.decode(data) else {
             return;
         };
-        let Some((width, height)) = measured(&file) else {
-            return;
-        };
-        let given = self.given.entry(step.to_owned()).or_default();
-        if given.len() >= STEP {
+        if self.given.get(step).is_some_and(|all| all.len() >= STEP) {
             return;
         }
+        if let Some(picture) = self.keep(file) {
+            self.given.entry(step.to_owned()).or_default().push(picture);
+        }
+    }
+
+    /// Have it for a page, which is told this of it. None when it is no picture.
+    pub fn keep(&mut self, file: Vec<u8>) -> Option<Value> {
+        if self.off || file.len() as u64 > FILE_BYTES {
+            return None;
+        }
+        let (width, height) = measured(&file)?;
         let id = hex(&random::<16>());
-        given.push(json!({"id": id, "width": width, "height": height}));
+        let picture = json!({"id": id, "width": width, "height": height});
         self.bytes += file.len();
         self.all.push_back(One { id, file });
         while self.all.len() > MANY || self.bytes > BYTES {
             let Some(gone) = self.all.pop_front() else {
-                return;
+                break;
             };
             self.bytes -= gone.file.len();
         }
+        Some(picture)
     }
 
     /// The pictures of a step that is over.

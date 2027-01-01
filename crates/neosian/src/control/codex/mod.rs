@@ -173,7 +173,9 @@ impl<Line: Wire> Side<Line> {
             }
             Message::Answer(Wanted::Turn(id, prompt), answer) => self.turned(&id, prompt, answer),
             // That turn was over already.
-            Message::Answer(Wanted::Steer(id, text), Err(_)) => self.start(&id, None, &text, None),
+            Message::Answer(Wanted::Steer(id, text), Err(_)) => {
+                self.start(&id, None, (&text, &[]), None)
+            }
             Message::Answer(..) => Ok(()),
             Message::Said(Some(id), method, params) => {
                 self.asked(id, method, params);
@@ -360,8 +362,8 @@ impl<Line: Wire> Side<Line> {
         let Some(thread) = self.thread(id).filter(|one| !one.is_busy()) else {
             return Ok(());
         };
-        if let Some((prompt, text)) = thread.later.pop_front() {
-            return self.start(id, Some(prompt), &text, None);
+        if let Some(next) = thread.later.pop_front() {
+            return self.start(id, Some(next.id), (&next.text, &next.pictures), None);
         }
         thread.ask_plan();
         self.let_go(id);
@@ -396,9 +398,9 @@ impl<Line: Wire> Side<Line> {
 
     fn carry_out(&mut self, id: &str, order: Order) -> io::Result<()> {
         match order {
-            Order::Prompt { id: prompt, text } => {
+            Order::Prompt(prompt) => {
                 if let Some(thread) = self.thread(id) {
-                    thread.later.push_back((prompt, text));
+                    thread.later.push_back(prompt);
                 }
                 self.next(id)
             }
@@ -439,7 +441,7 @@ impl<Line: Wire> Side<Line> {
                 // Its terminal begins a plan with these words and this mode.
                 let mode = matches!(aside, Aside::Plan(_))
                     .then(|| json!({"mode": "default", "settings": {"model": thread.model}}));
-                self.start(id, None, &text, mode)
+                self.start(id, None, (&text, &[]), mode)
             }
         }
     }
@@ -448,7 +450,7 @@ impl<Line: Wire> Side<Line> {
         &mut self,
         id: &str,
         prompt: Option<String>,
-        text: &str,
+        (text, pictures): (&str, &[String]),
         mode: Option<Value>,
     ) -> io::Result<()> {
         let Some(thread) = self.thread(id) else {
@@ -467,7 +469,11 @@ impl<Line: Wire> Side<Line> {
                 return self.next(id);
             }
             _ => {
-                about["input"] = json!([{"type": "text", "text": text}]);
+                let text = json!({"type": "text", "text": text});
+                let shown = pictures
+                    .iter()
+                    .map(|path| json!({"type": "localImage", "path": path}));
+                about["input"] = [text].into_iter().chain(shown).collect();
                 about["clientUserMessageId"] = json!(prompt);
                 if let Some(mode) = mode {
                     about["collaborationMode"] = mode;

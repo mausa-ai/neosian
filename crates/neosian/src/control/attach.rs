@@ -25,7 +25,7 @@ use crate::chat::crypto::{random, sha256};
 use crate::chat::socket::{Heard, Refusal, Socket};
 
 mod page;
-use page::{Command, See};
+use page::{Command, See, Waiting};
 
 /// The host's frames, with room for a prompt written as JSON.
 const FRAME: usize = 256 * 1024;
@@ -109,6 +109,10 @@ struct Attached<'a> {
     /// The pictures that pages wait for, and what is still to be sent of the first.
     wanted: VecDeque<See>,
     parts: VecDeque<Value>,
+    /// Prompts whose files are on their way, and those after them.
+    waiting: VecDeque<Waiting>,
+    /// Prompts that go nowhere, until a page can hear it.
+    gone: Vec<String>,
     watched: usize,
     looked: Instant,
     switch: Switch,
@@ -158,6 +162,7 @@ pub fn beside(
     let folder = folder.file_name().unwrap_or(folder.as_os_str());
     let folder: String = folder.to_string_lossy().chars().take(200).collect();
     let name = sha256(format!("{agent}\0{id}").as_bytes());
+    super::given::tidy(home);
     let mut kept = Kept::new(&folder);
     kept.session = session.filter(|name| crate::chat::session::is_name(name));
     kept.looked.off = !switch.on;
@@ -170,6 +175,8 @@ pub fn beside(
         pages: BTreeMap::new(),
         wanted: VecDeque::new(),
         parts: VecDeque::new(),
+        waiting: VecDeque::new(),
+        gone: vec![],
         watched: 0,
         looked: Instant::now(),
         switch,
@@ -216,6 +223,7 @@ impl Attached<'_> {
                         _ => Ok(0),
                     };
                 }
+                self.hand_on(out)?;
             }
             pause = (pause * 2).min(LONGEST);
         }
@@ -261,6 +269,7 @@ impl Attached<'_> {
         let Some(now) = switch::read(self.home) else {
             self.ready = false;
             self.nobody();
+            self.let_go_of_waiting();
             return Some(End::Stopped(say("needs_on")));
         };
         if now.number != self.switch.number {
@@ -272,6 +281,7 @@ impl Attached<'_> {
                 self.kept.looked.forget();
             }
             self.switch = now;
+            self.let_go_of_waiting();
         }
         None
     }
@@ -347,6 +357,7 @@ impl Attached<'_> {
                 frame["type"] = json!("state");
                 let _ = socket.say(&frame);
             }
+            self.hand_on(out)?;
             self.give(&mut socket);
             self.show(&mut socket);
             if self.ready {
@@ -356,7 +367,7 @@ impl Attached<'_> {
                 socket.close();
                 return Ok(end);
             }
-            let waits = self.pages.values().any(|one| !one.answered);
+            let waits = self.pages.values().any(|one| !one.answered) || !self.waiting.is_empty();
             let busy = !self.wanted.is_empty() || !self.parts.is_empty();
             socket.look(match (busy, waits) {
                 (true, _) => BUSY,

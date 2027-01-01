@@ -239,6 +239,19 @@ fn a_prompt_waits_for_the_turn_and_only_the_page_s_own_begins_one() {
 }
 
 #[test]
+fn pictures_go_with_the_prompt_itself() {
+    let (mut stage, page) = Stage::ready();
+    let order = json!({"do": "prompt", "id": "p", "text": "Look\n\n/given/a.png\n/given/b.pdf",
+        "files": ["/given/a.png", "/given/b.pdf"], "pictures": ["/given/a.png"]});
+    stage.sends(&page, &order);
+    let call = stage.called("turn/start").unwrap();
+    assert_eq!(
+        call["params"]["input"],
+        json!([{"type": "text", "text": order["text"]}, {"type": "localImage", "path": "/given/a.png"}])
+    );
+}
+
+#[test]
 fn what_waits_does_not_begin_once_it_is_turned_off() {
     let (mut stage, page) = Stage::ready();
     stage.turn("t1");

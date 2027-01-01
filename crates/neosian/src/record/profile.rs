@@ -271,6 +271,7 @@ fn process(
     let managed = selected.login.is_some();
     let policy = selected.profile.capture.clone();
     let provenance = super::fingerprint::provenance(&selected.profile, native)?;
+    let directory = selected.project.clone();
     let fingerprint = fingerprint(&selected)?;
     let history_scope = selected.profile.history.as_ref().map(|h| h.scope.clone());
     let project = selected.project.clone();
@@ -397,8 +398,12 @@ fn process(
         Some(record) => super::land::land(&settings, &spool, &id, &envelope.actor, &event, record)?,
         None => unreachable!("an excluded record returned above"),
     };
-    if let Some(aside) = aside.filter(|_| landed.disposition == "spooled") {
+    let spooled = landed.disposition == "spooled";
+    if let Some(aside) = aside.filter(|_| spooled) {
         aside.recorded();
+    }
+    if prompt_event && managed && !reader && spooled {
+        super::looked::keep_given(home, &args.agent, &directory, (&id, payload), &policy);
     }
     super::landing::start::profile(&spool_dir, &id, &event, landed.lander);
     envelope.disposition = landed.disposition;

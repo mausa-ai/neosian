@@ -43,6 +43,9 @@ pub struct About {
     pub title: String,
     pub agent: String,
     pub project: Option<String>,
+    /// The person gave it with the prompt: no step has it.
+    #[serde(default)]
+    pub given: bool,
 }
 
 /// What a message says of the pictures in it, when nobody chose them.
@@ -53,6 +56,8 @@ pub struct Looked {
     pub turn: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub call: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub given: bool,
 }
 
 impl Looked {
@@ -62,6 +67,7 @@ impl Looked {
             at: text("at")?,
             turn: value.get("turn").and_then(Value::as_u64)?,
             call: text("call"),
+            given: value.get("given") == Some(&Value::Bool(true)),
         })
     }
 }
@@ -238,6 +244,7 @@ impl Next {
             at: self.about.at.clone(),
             turn,
             call: self.about.call.clone(),
+            given: self.about.given,
         };
         // The same message under the same ID: when the answer to an earlier try was lost,
         // the host says that it has it.

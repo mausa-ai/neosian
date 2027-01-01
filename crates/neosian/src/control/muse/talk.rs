@@ -406,7 +406,7 @@ impl<Line: Wire> Talk<Line> {
 
     fn carry_out(&mut self, order: Order) -> io::Result<()> {
         match order {
-            Order::Prompt { id, text } => self.prompt(&id, &text),
+            Order::Prompt(prompt) => self.prompt(&prompt.id, &prompt.text),
             Order::Stop => {
                 let Some(turn) = &self.turn else {
                     return Ok(());

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::{asks, word};
 use crate::chat::picture::FILE_BYTES;
-use crate::control::session::{Ask, Session, named};
+use crate::control::session::{Ask, Prompt, Session, named};
 use crate::store::time::Stamp;
 
 /// What Codex's terminal says for the person when they begin a plan.
@@ -119,7 +119,7 @@ pub struct Thread {
     /// The terminal shows another one now.
     pub left: bool,
     /// The page's prompts that wait for the turn to end.
-    pub later: VecDeque<(String, String)>,
+    pub later: VecDeque<Prompt>,
     plan: Option<String>,
     /// What stands on the page now, by the ID it was asked with.
     open: Option<(String, Aside)>,

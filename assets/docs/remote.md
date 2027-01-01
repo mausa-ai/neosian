@@ -45,6 +45,23 @@ The same as your keyboard, and not more.
 
 What began a turn is said when it was not you: a message, a reminder or another program.
 
+## Files
+
+Drop a file on the conversation, paste it or choose it, and it goes to the agent with your
+prompt: up to ten files of 32 MiB each, 64 MiB together. neosian writes them on that computer,
+to `~/.neosian/given/`, in a folder that only your user can read, and tells the agent where
+they are. Codex gets a picture itself as well. A prompt with files waits until they are there,
+and what you send after it comes after it. When one does not arrive whole, nothing of the
+prompt does, and the page gives it back to you.
+
+Claude Code usually asks before it reads a file outside its project. It does not ask for the
+ones you gave it with a prompt, because you gave them; to do anything else with them it asks
+as always. They go after 30 days, and with `neosian logout`.
+
+With memory on, the pictures among them stay with the conversation, encrypted, as those do that
+the agent looks at. In Claude Code you also see what you attached elsewhere, at the terminal or in
+Claude's own app, for as long as the session is open.
+
 ## Agents
 
 | Agent | Which sessions |
@@ -130,7 +147,8 @@ To take the right to write from a phone you lost, sign it out among your signed-
 ## What the host sees
 
 The host passes on what you write and what the agent shows, only while the page is open, and
-keeps none of it. It keeps how the switch of each computer stands and the public half of your
+keeps none of it. A file you give lies there encrypted until the computer has fetched it, for
+an hour at most. Its key goes with your prompt and is not kept there either. The host keeps how the switch of each computer stands and the public half of your
 key. For the list it holds the agent, its state, the name of its folder and its model while a
 session is open. All of this is readable to it: chats and boards are encrypted between your
 devices, remote control is not.

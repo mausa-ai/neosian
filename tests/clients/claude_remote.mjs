@@ -29,7 +29,8 @@ async function harness(extra = {}) {
     },
     fs: { read: async () => extra.bridge ?? '{"neosian":"/bin/neosian"}' },
     ui: { status: text => { statuses.push(text); } },
-    prompt: { submit: args => { prompts.push(args); return extra.submit?.(args) ?? new Promise(() => {}); } },
+    prompt: { submit: args => { prompts.push(args); return extra.submit?.(args) ?? new Promise(() => {}); },
+      ...(extra.media && { media: extra.media }) },
     process: extra.old ? {} : {
       open: async ({ argv }) => {
         const one = { argv, sent: [], closed: false, reading: false, pieces: [], wake: null };
@@ -325,6 +326,57 @@ test('the page answers what Claude Code asks, with exactly that answer', async (
   await host.say({ do: 'answer', id: second.id, allow: true });
   assert.deepEqual(no.result, { decision: { behavior: 'deny', message: 'Refused.' } });
   assert.equal(host.sent().length, 1);
+});
+
+test('a file of the page is read without a question, and nothing else is', async () => {
+  const host = await started();
+  const path = '/home/ada/.neosian/given/1/shot.png';
+  await host.say({ do: 'prompt', id: 'a', text: `Look\n\nFiles from the person, on this computer:\n${path}`, files: [path], pictures: [path] });
+  const read = await asked(host, 'Read', { file_path: path });
+  assert.deepEqual(read.result, { decision: { behavior: 'allow' } });
+  assert.deepEqual(host.sent().map(one => one.kind), ['said']);
+  // The person's own rules come first.
+  const own = { decision: { behavior: 'deny', message: 'Never.' } };
+  assert.equal((await asked(host, 'Read', { file_path: path }, own)).result, own);
+  for (const [tool, input] of [['Write', { file_path: path, content: 'x' }], ['Bash', { command: `cat ${path}` }],
+    ['Read', { file_path: path + '/../../../config.toml' }], ['Read', { file_path: '/home/ada/.ssh/id' }]]) {
+    assert.equal((await asked(host, tool, input)).result, undefined, tool);
+  }
+  assert.equal(host.sent().filter(one => one.kind === 'ask').length, 4);
+});
+
+test('what the person attached elsewhere comes with their prompt', async () => {
+  const calls = [];
+  const whole = Buffer.from('a picture of some length').toString('base64');
+  const media = async ({ id, offset }) => {
+    calls.push([id, offset]);
+    if (id === 'gone') return { deny: 'no submission' };
+    if (id === 'odd') throw new Error('no');
+    return offset ? { type: 'image', base64: whole.slice(16) } : { type: 'image', base64: whole.slice(0, 16), next: 12 };
+  };
+  const host = await started({ media });
+  const attachments = [{ type: 'image', id: 'one', filename: 'sign-in.png' }, { type: 'document', id: 'two', filename: 'plan.pdf' },
+    { type: 'image', id: 'gone' }, { type: 'image', id: 'odd' }, { type: 'image' }];
+  let entered;
+  await host.run('prompt.submit', { text: 'Look', origin: { kind: 'bridge' }, attachments }, async e => { entered = e; return e; });
+  assert.deepEqual(calls.filter(([id]) => id === 'one'), [['one', 0], ['one', 12]]);
+  const [picture, said, ...more] = host.sent();
+  assert.deepEqual(more, []);
+  assert.deepEqual(picture, { kind: 'picture', of: said.with[0].of, data: whole });
+  assert.deepEqual(said.with.map(one => one.name), ['sign-in.png', 'plan.pdf', '', '', '']);
+  assert.equal(said.text, 'Look');
+  assert.equal(entered.attachments, attachments);
+  // While it works, they come once the prompt is read. A picture can stand alone.
+  await host.run('turn.start', { turnId: 't1', text: 'Look' });
+  host.sent();
+  await host.run('prompt.submit', { text: '', turnId: 't1', origin: { kind: 'composer' }, attachments: attachments.slice(0, 1) });
+  assert.deepEqual(host.sent(), []);
+  await host.run('session.append', { door: 'delivery', message: { content: [{ type: 'image' }] } });
+  assert.deepEqual(host.sent().map(one => one.kind), ['picture', 'said']);
+  // An older Claude Code has no way to read them.
+  const older = await started();
+  await older.run('prompt.submit', { text: 'Look', origin: { kind: 'composer' }, attachments: attachments.slice(0, 1) });
+  assert.deepEqual(older.sent().map(one => [one.kind, one.with?.length]), [['said', 1]]);
 });
 
 test('a question waits as long as the person needs', async () => {

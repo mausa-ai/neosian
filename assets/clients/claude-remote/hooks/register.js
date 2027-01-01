@@ -13,6 +13,7 @@ const ENDS = ['clear', 'compact', 'context', 'init', 'review', 'security-review'
 const COMMAND = /^\/([^\s/]*)(?:\s+([^]*))?$/; // Not a path.
 const SHOWN = 8000; // The process shortens what the page shows; this only spares the pipe.
 const LARGEST = 28e6; // Characters of one picture. The process takes no larger one.
+const MANY = 10; // Of what was attached to one prompt.
 const PIECE = 250; // How often what Claude says is passed on, in milliseconds.
 const SOON = 2000; // A process that ended by accident is started again after this,
 const AGAIN = 60000; // and after this when it does not last.
@@ -36,6 +37,7 @@ let paced = false;
 const asks = new Map(); // What Claude Code asks now, and how to answer it.
 let later = []; // The page's prompts that Claude Code has not begun.
 let typed = []; // What came from elsewhere while it worked, and is not read yet.
+const given = new Set(); // The files that the person gave with a prompt of the page.
 
 function tell($, event) {
   if (early) { early.push(event); return; }
@@ -173,7 +175,8 @@ function answer($, told) {
   settle($, told.id, 'remote', allow, given, decision);
 }
 
-function prompt($, { id, text }) {
+function prompt($, { id, text, files }) {
+  for (const path of Array.isArray(files) ? files : []) given.add(path);
   const waits = turn !== null || later.length > 0;
   later.push({ id, text });
   tell($, { kind: 'said', id, text, from: 'remote', later: waits });
@@ -217,8 +220,34 @@ function begins($, is) {
 }
 
 /** The agent read what did not come from the page. */
-function reads($, { text, from }) {
-  tell($, { kind: 'said', id: null, text: shorter(text), from, later: false });
+function reads($, { text, from, with: all }) {
+  for (const { of, data } of all ?? []) if (data) tell($, { kind: 'picture', of, data });
+  const named = all?.length ? { with: all.map(({ of, name }) => ({ of, name })) } : {};
+  tell($, { kind: 'said', id: null, text: shorter(text), from, later: false, ...named });
+}
+
+/** What the person attached elsewhere, at the terminal or in the app of Claude Code. */
+async function attached($, all) {
+  if (!Array.isArray(all) || child === undefined) return [];
+  return Promise.all(all.slice(0, MANY).map(async ({ id, type, filename }) => ({
+    of: crypto.randomUUID(), name: filename ?? '', data: type === 'image' && id ? await bytes($, id) : undefined,
+  })));
+}
+
+/** One attached picture as base64. Whoever reads the page sees its name without it. */
+async function bytes($, id) {
+  let data = '';
+  try {
+    for (let offset = 0; offset !== undefined;) {
+      const part = await $.prompt.media({ id, offset });
+      // Every part but the last is whole base64, so they can stand behind each other.
+      if (typeof part?.base64 !== 'string' || data.endsWith('=')) return undefined;
+      data += part.base64;
+      if (data.length > LARGEST || !(part.next === undefined || part.next > offset)) return undefined;
+      offset = part.next;
+    }
+  } catch { return undefined; }
+  return data;
 }
 
 function hear($, line) {
@@ -236,6 +265,7 @@ function hear($, line) {
 function forget($) {
   later = [];
   typed = [];
+  given.clear();
   $.ui.status(undefined);
 }
 
@@ -324,8 +354,9 @@ export function register(on) {
   on('prompt.submit', async ($, e, next) => {
     const { kind } = e.origin ?? {};
     // What nobody wrote and nobody named, such as an idle notice, is no news.
-    if (typeof e.text === 'string' && e.text && !(e.isMeta && kind === 'unclassified')) {
-      const said = { text: e.text, from: PERSON.includes(kind) ? 'terminal' : 'other' };
+    if (typeof e.text === 'string' && (e.text || e.attachments?.length) && !(e.isMeta && kind === 'unclassified')) {
+      // Claude Code gives them out only now.
+      const said = { text: e.text, from: PERSON.includes(kind) ? 'terminal' : 'other', with: await attached($, e.attachments) };
       if (e.turnId !== undefined) typed.push(said);
       else { typed = []; reads($, said); } // Nothing waited, or this would too.
     }
@@ -407,6 +438,8 @@ export function register(on) {
     const own = await next(e);
     if (child === undefined || own?.decision) return own;
     const input = e.tool_input && typeof e.tool_input === 'object' ? e.tool_input : {};
+    // The person gave this very file to this agent, so they are not asked whether it may read it.
+    if (e.tool_name === 'Read' && given.has(input.file_path)) return { ...own, decision: { behavior: 'allow' } };
     const id = crypto.randomUUID();
     const decided = new Promise(resolve => {
       asks.set(id, { tool: e.tool_name, input, resolve });

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
+import threading
 import time
 import uuid
 from collections.abc import Iterator
@@ -14,13 +16,15 @@ from pathlib import Path
 from typing import Any
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from tests.contract.chat_crypto import Part, b64, joined
+from tests.contract.chat_crypto import Part, b64, joined, labelled
 from tests.contract.chat_support import ChatHost, login
 from tests.contract.support import Binary
 from tests.contract.test_machine_login import TRUST, host_server
 
 DEVICE = "device-id"
+PIECE = 1024 * 1024
 
 
 def public(key: Ed25519PrivateKey) -> str:
@@ -63,10 +67,14 @@ class RemoteHost(ChatHost):
     here: dict[str, Any] | None = None
     # The person used it in the web app since then.
     since: bool | None = None
+    # Encrypted pieces of files that the page gave, and whether they are handed out yet.
+    files: dict[str, bytes] = field(default_factory=dict)
+    hands_out: threading.Event = field(default_factory=threading.Event)
 
     def __post_init__(self) -> None:
         super().__post_init__()
         self.keys = Keys(self.account)
+        self.hands_out.set()
 
     def hands_over(self, *once: str) -> dict[str, Any] | None:
         if not once or self.wants is None:
@@ -82,6 +90,8 @@ class RemoteHost(ChatHost):
         data: dict[str, Any],
         capabilities: str | None = None,
     ) -> tuple[int, dict[str, Any]]:
+        if path.startswith("/remote/files/"):
+            return self.piece(path.rpartition("/")[2], token)
         if path != "/remote/machine":
             code, answer = super().reply(path, token, tag, data, capabilities)
             if path == "/host" and self.offers:
@@ -99,6 +109,32 @@ class RemoteHost(ChatHost):
         if self.here is None or self.here["number"] != data["number"]:
             self.here, self.since = data, None
         return 200, {"on": data["on"] if self.since is None else self.since}
+
+    def piece(self, name: str, token: str | None) -> tuple[int, dict[str, Any]]:
+        if token not in {f"Bearer {value}" for value in self.tokens}:
+            return 401, {"code": "authentication_required"}
+        if name not in self.files:
+            return 404, {"code": "remote_file_not_found", "message": "gone"}
+        if self.seen[-1][0] == "DELETE":
+            del self.files[name]
+            return 204, {}
+        assert self.hands_out.wait(30)
+        return 200, {"raw": self.files[name]}
+
+    def takes(self, name: str, data: bytes, **other: Any) -> dict[str, Any]:
+        """The page gives a file: what the prompt says of it. ``other`` may hold what is
+        wrong with it."""
+        key, pieces = os.urandom(32), []
+        for start in range(0, len(data), PIECE):
+            piece = str(uuid.uuid4())
+            place = labelled("given", other.get("account", self.account), piece)
+            nonce = bytes(4) + (start // PIECE).to_bytes(8, "big")
+            plain = data[start : start + PIECE]
+            self.files[piece] = AESGCM(key).encrypt(nonce, plain, place)
+            pieces.append(piece)
+        digest = b64(hashlib.sha256(data).digest())
+        told = {"name": name, "bytes": len(data), "key": b64(key), "sha256": digest}
+        return {**told, "pieces": pieces, **other.get("told", {})}
 
 
 @contextmanager

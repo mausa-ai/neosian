@@ -10,7 +10,7 @@ use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
 use serde_json::Value;
 
-use super::payload::{Payload, TOOL_EVENT};
+use super::payload::{PROMPT_EVENT, Payload, TOOL_EVENT};
 use crate::chat::looked::{About, folder, listed, named};
 use crate::chat::picture::{FILE_BYTES, measured};
 use crate::conversation::message::falsy;
@@ -103,8 +103,58 @@ pub fn take_out(
         title: named(&title(tool, at, payload, policy)),
         agent: agent.into(),
         project: crate::chat::session::project(at),
+        given: false,
     };
     Some(Taken { rest, about, found })
+}
+
+/// The pictures among the files that the person gave with this prompt. They belong to the
+/// turn that it opens, so they are put aside after that. A file that is gone or no picture
+/// is only named, in the words of the prompt.
+pub fn keep_given(
+    home: &Path,
+    agent: &str,
+    directory: &Path,
+    (id, payload): (&str, &Payload),
+    policy: &Capture,
+) {
+    let word = |key: &str| payload.get(key).and_then(Value::as_str);
+    let kept = word("hook_event_name") == Some(PROMPT_EVENT)
+        && policy.fields.contains(&Field::Prompt)
+        && payload.get("agent_id").is_none_or(falsy);
+    let files = word("prompt").filter(|_| kept);
+    let files = files.map(|prompt| crate::control::given::of(home, prompt));
+    let files = files.unwrap_or_default();
+    if files.is_empty() || !crate::chat::machine::opened(home) {
+        return;
+    }
+    let at = word("cwd").map_or(directory, Path::new);
+    for file in files {
+        let small = file.metadata().is_ok_and(|of| of.len() <= FILE_BYTES);
+        let Some(data) = small.then(|| std::fs::read(&file).ok()).flatten() else {
+            continue;
+        };
+        if measured(&data).is_none() {
+            continue;
+        }
+        let name = file.file_name().unwrap_or_default().to_string_lossy();
+        let about = About {
+            at: Stamp::now().z(),
+            call: None,
+            title: named(&name),
+            agent: agent.into(),
+            project: crate::chat::session::project(at),
+            given: true,
+        };
+        let taken = Taken {
+            rest: Payload::default(),
+            about,
+            found: vec![data],
+        };
+        if let Ok(aside) = taken.put_aside(home, id) {
+            aside.recorded();
+        }
+    }
 }
 
 impl Taken {
@@ -347,5 +397,26 @@ mod tests {
         };
         assert!(full.put_aside(scratch.path(), "w-1").is_err());
         assert_eq!(there(), 2);
+    }
+
+    #[test]
+    fn a_file_given_with_another_event_or_without_messages_is_not_kept() {
+        let scratch = crate::testing::Scratch::new("given-aside");
+        let home = scratch.path();
+        let at = home.join("given").join(uuid::Uuid::new_v4().to_string());
+        std::fs::create_dir_all(&at).unwrap();
+        let file = at.join("a.png");
+        std::fs::write(&file, drawn(ImageFormat::Png)).unwrap();
+        let sentence = crate::control::given::prompt("Look", &[]);
+        let prompt = format!("{}\n{}", sentence.trim_end(), file.display());
+        assert_eq!(crate::control::given::of(home, &prompt), [file]);
+        for event in [PROMPT_EVENT, TOOL_EVENT] {
+            let payload = json!({"hook_event_name": event, "prompt": prompt});
+            let payload = payload.as_object().unwrap().clone();
+            // This home has no key for messages, so nothing could ever be sent.
+            let policy = keeps(vec![Field::Prompt]);
+            keep_given(home, "codex", home, ("w-1", &payload), &policy);
+        }
+        assert!(listed(&folder(home, "w-1"), false).is_empty());
     }
 }

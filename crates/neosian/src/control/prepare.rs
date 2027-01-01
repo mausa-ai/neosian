@@ -83,6 +83,7 @@ pub fn can(home: &Path) -> bool {
 /// At a sign-out: nothing of it stays, here or in the agents.
 pub fn forget(home: &Path) -> std::result::Result<(), String> {
     switch::forget(home)?;
+    super::given::forget(home).map_err(|_| "cannot remove the files that you gave your agents")?;
     if let Ok(context) = context() {
         for client in remote_install::CLIENTS {
             // One that stays does nothing without the switch.

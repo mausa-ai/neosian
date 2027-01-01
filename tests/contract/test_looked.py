@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -294,3 +295,31 @@ def test_the_policy_holds_for_pictures_too(binary: Binary, host: ChatHost) -> No
     of = {one["looked"]["call"]: one for one in shown(host, page)}
     [picture] = of["toolu_2"]["pictures"]
     assert (picture["width"], picture["about"]) == (90, "[x]_shot")
+
+
+def test_a_picture_that_the_person_gave_is_kept_with_its_turn(
+    binary: Binary, host: ChatHost
+) -> None:
+    def given(name: str, data: bytes) -> Path:
+        file = binary.home / "given" / str(uuid.uuid4()) / name
+        file.parent.mkdir(parents=True)
+        file.write_bytes(data)
+        return file
+
+    line = "Files from the person, on this computer:"
+    before, after = given("before.png", png(80, 60)), given("after.png", png(120, 90))
+    table, other = given("t.csv", b"a,b"), binary.directory / "mine.png"
+    other.write_bytes(png(30, 30))
+    record(binary, SECRET, "UserPromptSubmit", prompt=f"{line}\n{before}")
+    ends(binary)
+    words = f"Look\n\n{line}\n{after}\n{table}\n{other}"
+    record(binary, SECRET, "UserPromptSubmit", prompt=words)
+    looks(binary, "toolu_1", png(50, 50))
+    ends(binary)
+    until(lambda: not waiting(binary), "the pictures")
+    [page] = host.pages.values()
+    said = [one for one in shown(host, page) if one["looked"].get("given")]
+    found = [(one["looked"]["turn"], one["pictures"][0]["about"]) for one in said]
+    assert sorted(found) == [(1, "before.png"), (2, "after.png")]
+    assert all("call" not in one["looked"] for one in said)
+    assert "given" not in shown(host, page)[-1]["looked"]

@@ -122,10 +122,13 @@ fn the_state_is_what_the_session_does() {
     assert_eq!(state(&kept), "ready");
     take(&mut kept, &json!({"kind": "model", "model": "opus"}));
     let about = kept.shown()["about"].as_str().unwrap().to_owned();
-    assert_eq!(about, r#"{"folder":"shop","model":"opus"}"#);
+    assert_eq!(about, r#"{"folder":"shop","model":"opus","files":true}"#);
     kept.session = Some("w-1".into());
     let about = kept.shown()["about"].as_str().unwrap().to_owned();
-    assert_eq!(about, r#"{"folder":"shop","model":"opus","session":"w-1"}"#);
+    assert_eq!(
+        about,
+        r#"{"folder":"shop","model":"opus","files":true,"session":"w-1"}"#
+    );
 }
 
 #[test]
@@ -351,4 +354,37 @@ fn the_newest_of_what_was_before_is_kept() {
     assert!(last["text"].as_str().unwrap().starts_with("999 "));
     assert!(kept.bytes <= 1024 * 1024 && kept.events.len() > 150);
     assert_eq!(kept.first, 1);
+}
+
+#[test]
+fn what_was_attached_elsewhere_stands_with_its_prompt() {
+    let mut file = std::io::Cursor::new(vec![]);
+    let picture = image::RgbImage::new(90, 60);
+    picture
+        .write_to(&mut file, image::ImageFormat::Png)
+        .unwrap();
+    let data = base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        file.into_inner(),
+    );
+    let mut kept = Kept::new("shop");
+    take(
+        &mut kept,
+        &json!({"kind": "picture", "of": "1", "data": data}),
+    );
+    let with = json!([{"of": "1", "name": "sign-in\n.png"}, {"of": "2", "name": "plan.pdf"}]);
+    let said = json!({"kind": "said", "id": null, "text": "Look", "from": "terminal",
+        "later": false, "with": with, "files": [{"name": "made up"}]});
+    take(&mut kept, &said);
+    let event = all(&kept).pop().unwrap();
+    assert_eq!(event.get("with"), None);
+    assert_eq!(event["files"][0]["name"], "sign-in .png");
+    assert_eq!(event["files"][0]["picture"]["width"], 90);
+    assert_eq!(event["files"][1], json!({"name": "plan.pdf"}));
+    // Without any it says nothing of files, whatever a plugin claims.
+    take(
+        &mut kept,
+        &json!({"kind": "said", "text": "Go", "files": [1], "with": []}),
+    );
+    assert_eq!(all(&kept).pop().unwrap().get("files"), None);
 }

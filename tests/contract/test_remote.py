@@ -105,7 +105,7 @@ def test_the_host_learns_that_a_session_is_open_and_nothing_it_holds(
         about = json.loads(states[-1]["about"])
         # The name under which the person's chats have the session.
         assert about.pop("session").startswith("w-")
-        assert about == {"folder": "shop", "model": "opus"}
+        assert about == {"folder": "shop", "model": "opus", "files": True}
 
 
 def test_a_page_reads_on_from_what_it_has(binary: Binary, host: RemoteHost) -> None:
