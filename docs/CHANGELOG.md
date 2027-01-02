@@ -8,11 +8,14 @@ phase close names the version.
 
 ## [Unreleased]
 
-- **Full encryption of memory and history.** An account can now keep both so that only its owner can
-  read them. Your computers write, read and search as before; what leaves them is encrypted, and
-  neosian cloud keeps what it cannot open. A new computer fetches everything by itself and
-  your agents work meanwhile. Each computer notices by itself when you turn it on in the web app, also
-  in the middle of a session. `neosian status` shows it. The names of your projects stay readable
+## [3.21.0] - 2027-01-02
+
+- **Ready for full encryption of memory and history.** With it, only you can read them. Your
+  computers write, read and search as before; what leaves them is encrypted, and the web app's
+  server keeps what it cannot open. This version is what your computers need for it; the web app
+  will offer the switch later, and nothing changes until you turn it on. Then each computer notices
+  by itself, also in the middle of a session, and a new one fetches everything while your agents
+  work. `neosian status` shows it. Two things stay readable for the server: the names of your projects,
   for now, and when a reminder for you is due, so that an email can tell you.
 - **Sessions keep their first prompt.** The list of sessions names each one by what it began with, also
   after many turns. Erasing turns takes it out as well.
