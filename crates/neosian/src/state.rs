@@ -209,14 +209,15 @@ pub trait State: Send + Sync {
     fn scopes(&self) -> Result<Vec<String>, Error>;
     fn conversations(&self) -> Result<Vec<String>, Error>;
     fn last_turn_number(&self, id: &str) -> Result<u64, conversation::Error>;
-    /// With `beside` the scope may hold other documents; without it, nothing.
+    /// The scope holds nothing before. With `in_parts` it may: what comes of a document
+    /// then follows what is there of it.
     fn restore_scope(
         &self,
         scope: &str,
         documents: &[Restored],
         versions: Vec<Row>,
         redactions: &[Act],
-        beside: bool,
+        in_parts: bool,
     ) -> Result<(), Error>;
     fn restore_conversation(
         &self,

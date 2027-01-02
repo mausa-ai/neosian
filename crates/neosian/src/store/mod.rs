@@ -52,6 +52,7 @@ use self::layout::{DOCUMENTS, REDACTIONS, VERSIONS};
 pub use self::pages::Page;
 pub(crate) use self::records::TransferItem;
 pub use self::restore::Restored;
+pub(crate) use self::restore::reaches;
 use self::time::Stamp;
 
 /// `neosian_format`: the storage format this build reads; anything newer

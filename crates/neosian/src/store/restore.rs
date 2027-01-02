@@ -30,6 +30,38 @@ pub struct Restored {
     pub envelope: Envelope,
 }
 
+/// What a part of a scope has of one document.
+pub(crate) struct Reach {
+    /// The first version in it.
+    pub first: u64,
+    /// The document is not there after its versions.
+    pub is_gone: bool,
+}
+
+pub(crate) fn reaches<'a>(
+    documents: &'a [Restored],
+    versions: &'a [Row],
+) -> BTreeMap<&'a str, Reach> {
+    let mut all: BTreeMap<&str, Reach> = BTreeMap::new();
+    for row in versions {
+        let first = row.version;
+        let one = all.entry(&row.path).or_insert(Reach {
+            first,
+            is_gone: true,
+        });
+        one.first = one.first.min(first);
+    }
+    for document in documents {
+        let first = document.envelope.version;
+        let one = all.entry(&document.path).or_insert(Reach {
+            first,
+            is_gone: false,
+        });
+        one.is_gone = false;
+    }
+    all
+}
+
 /// Does a scope directory hold any document, any history or a trail?
 fn scope_occupied(scope_dir: &Path) -> std::io::Result<bool> {
     Ok(
@@ -95,51 +127,54 @@ impl FileStore {
     }
 
     /// One scope, whole and verbatim: the rows' own numbers, stamps and
-    /// actors, the target empty. With `beside` it may hold other documents,
-    /// so that a large scope comes in parts.
+    /// actors, the target empty. `in_parts` a large one comes in several
+    /// calls: what each has of a document follows what is there of it.
     pub fn restore_scope(
         &self,
         scope: &str,
         documents: &[Restored],
         versions: Vec<Row>,
         redactions: &[Act],
-        beside: bool,
+        in_parts: bool,
     ) -> Result<(), Error> {
         let _held = self.lock()?;
         self.scope(scope)?;
-        let mut occupied = false;
-        for path in documents
-            .iter()
-            .map(|document| document.path.as_str())
-            .chain(versions.iter().map(|row| row.path.as_str()))
-        {
-            validate_document_path(path)?;
-            occupied |= layout::doc_file(&self.root, scope, path)?.exists()
-                || layout::journal_file(&self.root, scope, path)?.exists();
-        }
         let trail = layout::trail_file(&self.root, scope)?;
-        let scope_dir = layout::scope_dir(&self.root, scope);
-        if occupied || !beside && scope_occupied(&scope_dir)? {
+        let mut writes = vec![];
+        let mut occupied = !in_parts && scope_occupied(&layout::scope_dir(&self.root, scope))?;
+        for (path, reach) in reaches(documents, &versions) {
+            validate_document_path(path)?;
+            let file = layout::doc_file(&self.root, scope, path)?;
+            let there = self.present(scope, path, &file)?;
+            let (_, rows) = self.rows(scope, path)?;
+            let newest = there.as_ref().map(|one| one.envelope.version);
+            let newest = newest.max(rows.last().map(|row| row.version));
+            occupied |= newest.is_some_and(|newest| newest >= reach.first);
+            if reach.is_gone && there.is_some() {
+                writes.push(WriteOp::remove(&self.root, &file)?);
+            }
+        }
+        if occupied {
             return Err(MemoryError::conflict(scope, None, "target_occupied").into());
         }
         let mut by_path: BTreeMap<String, Vec<Row>> = BTreeMap::new();
         for row in versions {
             by_path.entry(row.path.clone()).or_default().push(row);
         }
-        let mut writes = vec![];
         for (path, mut rows) in by_path {
             rows.sort_by_key(|row| row.version);
-            writes.push(WriteOp::put(
+            writes.push(WriteOp::append(
                 &self.root,
                 &layout::journal_file(&self.root, scope, &path)?,
                 rows.iter().map(journal::render_row).collect(),
             )?);
         }
         if !redactions.is_empty() {
-            let before = journal::read_acts(&trail, scope)?;
-            let all = before.iter().chain(redactions);
-            let all = all.map(journal::render_act).collect();
-            writes.push(WriteOp::put(&self.root, &trail, all)?);
+            writes.push(WriteOp::append(
+                &self.root,
+                &trail,
+                redactions.iter().map(journal::render_act).collect(),
+            )?);
         }
         for document in documents {
             let file = layout::doc_file(&self.root, scope, &document.path)?;

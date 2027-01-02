@@ -69,8 +69,8 @@ fn restore_scope(store: &dyn Backend, payload: &Payload, _client: &str) -> Resul
     let documents = each(payload, "documents", true, codec::decode_document)?;
     let versions = each(payload, "versions", true, codec::decode_version)?;
     let redactions = each(payload, "redactions", true, codec::decode_redaction)?;
-    let beside = optional_bool(payload, "beside")?;
-    store.restore_scope(&scope, &documents, versions, &redactions, beside)?;
+    let in_parts = optional_bool(payload, "in_parts")?;
+    store.restore_scope(&scope, &documents, versions, &redactions, in_parts)?;
     Ok(json!({}))
 }
 

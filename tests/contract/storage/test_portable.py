@@ -65,41 +65,69 @@ def test_scope_history_or_trail_alone_prevents_restore(
 def test_a_large_scope_comes_in_parts(storage: Storage) -> None:
     storage.require("portable")
     data = fixture("records.json")
+    row = data["versions"][0]
+    rows = [
+        {**row, "version": number, "content": f"text {number}", "action": "modified"}
+        for number in range(1, 6)
+    ]
+    rows[0]["action"], rows[4]["action"] = "created", "deleted"
     document = {**data["document"], "scope": storage.scope}
-    other = [{**one, "path": "notes/other"} for one in data["versions"][:2]]
-    first = {
-        "scope": storage.scope,
-        "documents": [document],
-        "versions": data["versions"][:2],
-        "redactions": [data["redaction"]],
-        "beside": True,
-    }
-    act = {**data["redaction"], "actor": "cli:later"}
-    then = {
-        "documents": [{**document, "path": "notes/other"}],
-        "versions": other,
-        "redactions": [act],
-    }
 
-    def part(body: dict[str, Any]) -> Reply:
-        return storage.server.request("/v1/store/restore_scope", {**first, **body})
+    def part(
+        versions: list[dict[str, Any]],
+        documents: list[dict[str, Any]],
+        redactions: list[dict[str, Any]] | None = None,
+        in_parts: bool = True,
+    ) -> Reply:
+        body = {
+            "scope": storage.scope,
+            "documents": documents,
+            "versions": versions,
+            "redactions": redactions or [],
+            "in_parts": in_parts,
+        }
+        return storage.server.request("/v1/store/restore_scope", body)
 
-    assert part({}).status == 200
-    # Without the word the scope has to be empty, and with it the document has to be new.
-    alone = part({**then, "beside": False})
-    assert refused(alone, "memory_conflict")["reason"] == "target_occupied"
-    assert refused(part({}), "memory_conflict")["reason"] == "target_occupied"
-    half = part({**then, "versions": [*other, *data["versions"][:2]]})
-    assert refused(half, "memory_conflict")["reason"] == "target_occupied"
+    def live(number: int, path: str = "notes/fact") -> dict[str, Any]:
+        return {
+            **document,
+            "path": path,
+            "version": number,
+            "content": f"text {number}",
+        }
+
+    def occupied(reply: Reply) -> bool:
+        return bool(refused(reply, "memory_conflict")["reason"] == "target_occupied")
+
+    def kept() -> list[int]:
+        found = storage.memory("versions", path="notes/fact")["versions"]
+        return [one["version"] for one in found]
+
+    act = data["redaction"]
+    assert part(rows[:2], [live(2)], [act]).status == 200
+    assert storage.memory("read", path="notes/fact")["document"] == live(2)
+    # Only what follows, and only with the word for it. A part that has one document
+    # too many is not taken at all.
+    other = {**row, "path": "notes/other"}
+    assert occupied(part(rows[2:4], [live(4)], in_parts=False))
+    assert occupied(part(rows[:2], [live(2)]))
+    assert occupied(part([*rows[1:4], other], [live(4), live(1, "notes/other")]))
     assert storage.memory("read", path="notes/other")["document"] is None
-    assert part(then).status == 200
+    assert kept() == [2, 1]
 
-    for path in ("notes/fact", "notes/other"):
-        kept = storage.memory("read", path=path)["document"]
-        assert kept == {**document, "path": path}
-    assert len(storage.memory("versions", path="notes/other")["versions"]) == 2
+    more = part(
+        [*rows[2:4], other], [live(4), live(1, "notes/other")], [{**act, "actor": "b"}]
+    )
+    assert more.status == 200
+    assert storage.memory("read", path="notes/fact")["document"] == live(4)
+    assert kept() == [4, 3, 2, 1]
+    assert storage.memory("read", path="notes/other")["document"] is not None
+    # Its last version took it away.
+    assert part(rows[4:], []).status == 200
+    assert storage.memory("read", path="notes/fact")["document"] is None
+    assert kept() == [5, 4, 3, 2, 1]
     acts = storage.memory("redactions")["redactions"]
-    assert sorted(one["actor"] for one in acts) == ["cli:erase", "cli:later"]
+    assert sorted(one["actor"] for one in acts) == ["b", act["actor"]]
 
 
 @pytest.mark.parametrize("existing_trail", [False, True])

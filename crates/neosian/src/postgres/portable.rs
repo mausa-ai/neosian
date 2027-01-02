@@ -9,7 +9,7 @@ use crate::store::error::{Error, MemoryError};
 use crate::store::grammar::parse_scope;
 use crate::store::journal::{Act, Row};
 use crate::store::time::Stamp;
-use crate::store::{FORMAT, Restored};
+use crate::store::{FORMAT, Restored, reaches};
 use crate::wire::encode;
 use serde_json::{Value, json};
 
@@ -34,21 +34,20 @@ impl PostgresStore {
         documents: &[Restored],
         versions: Vec<Row>,
         redactions: &[Act],
-        beside: bool,
+        in_parts: bool,
     ) -> Result<(), Error> {
         parse_scope(scope)?;
+        let given: Vec<Value> = reaches(documents, &versions)
+            .into_iter()
+            .map(|(path, one)| json!({"path": path, "first": one.first, "gone": one.is_gone}))
+            .collect();
         let documents: Vec<Value> = documents
             .iter()
             .map(|doc| encode::document_parts(scope, &doc.path, &doc.content, &doc.envelope))
             .collect::<Result<_, _>>()?;
-        let paths = documents.iter().map(|doc| &doc["path"]);
-        let paths: Vec<Value> = paths
-            .cloned()
-            .chain(versions.iter().map(|row| row.path.clone().into()))
-            .collect();
         let versions: Vec<Value> = versions.iter().map(encode::version).collect();
         let redactions: Vec<Value> = redactions.iter().map(encode::redaction).collect();
-        let row = self.mutate(sql!("portable/restore_scope"), json!({"scope":scope,"documents":documents,"versions":versions,"redactions":redactions,"beside":beside,"paths":paths,"format":FORMAT}), true, super::changes::Mutation::Restore)?;
+        let row = self.mutate(sql!("portable/restore_scope"), json!({"scope":scope,"documents":documents,"versions":versions,"redactions":redactions,"in_parts":in_parts,"given":given,"format":FORMAT}), true, super::changes::Mutation::Restore)?;
         if row["empty"] != true {
             return Err(MemoryError::conflict(scope, None, "target_occupied").into());
         }
