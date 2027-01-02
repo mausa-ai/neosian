@@ -88,7 +88,7 @@ CHECKSUM
     link="$HOME/.local/bin/neosian"
     # Up to 3.21.0 an update put the program itself in the place of this link. A script
     # there, such as a Python tool's, is somebody else's.
-    if [ -f "$link" ] && [ ! -L "$link" ] && [ ! "$link" -ef "$bin_dir/neosian" ] &&
+    if [ -f "$link" ] && [ ! -L "$link" ] && [ "$(cd "$HOME/.local/bin" && pwd -P)" != "$bin_dir" ] &&
         [ "$(head -c 2 "$link")" != "#!" ] && "$link" version 2>/dev/null | grep -q '^neosian v'; then
         rm -f "$link"
     fi
