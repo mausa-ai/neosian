@@ -1,10 +1,14 @@
 
         WITH gate AS (
-            SELECT NOT EXISTS (SELECT 1 FROM {{schema}}.memories WHERE scope = %(scope)s)
+            SELECT NOT EXISTS (SELECT 1 FROM {{schema}}.memories
+                               WHERE scope = %(scope)s
+                                 AND (NOT %(beside)s::boolean OR path = ANY(%(paths)s::text[])))
                AND NOT EXISTS (SELECT 1 FROM {{schema}}.memory_versions
-                               WHERE scope = %(scope)s)
-               AND NOT EXISTS (SELECT 1 FROM {{schema}}.memory_redactions
-                               WHERE scope = %(scope)s) AS empty
+                               WHERE scope = %(scope)s
+                                 AND (NOT %(beside)s::boolean OR path = ANY(%(paths)s::text[])))
+               AND (%(beside)s::boolean
+                    OR NOT EXISTS (SELECT 1 FROM {{schema}}.memory_redactions
+                                   WHERE scope = %(scope)s)) AS empty
         ), rows AS (
             INSERT INTO {{schema}}.memory_versions
                 (scope, path, version, action, content, actor, created_at,

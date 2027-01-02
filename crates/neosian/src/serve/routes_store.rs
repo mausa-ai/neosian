@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::backend::Backend;
 use super::codec;
 use super::envelope::{CEILING, Fail};
-use super::params::{Payload, optional_objects, require_objects, require_str};
+use super::params::{Payload, optional_bool, optional_objects, require_objects, require_str};
 use super::routes::{Handler, Route};
 
 pub const ROUTES: [Route; 4] = [
@@ -69,7 +69,8 @@ fn restore_scope(store: &dyn Backend, payload: &Payload, _client: &str) -> Resul
     let documents = each(payload, "documents", true, codec::decode_document)?;
     let versions = each(payload, "versions", true, codec::decode_version)?;
     let redactions = each(payload, "redactions", true, codec::decode_redaction)?;
-    store.restore_scope(&scope, &documents, versions, &redactions)?;
+    let beside = optional_bool(payload, "beside")?;
+    store.restore_scope(&scope, &documents, versions, &redactions, beside)?;
     Ok(json!({}))
 }
 

@@ -195,8 +195,9 @@ impl State for FileStore {
         documents: &[Restored],
         versions: Vec<Row>,
         redactions: &[Act],
+        beside: bool,
     ) -> Result<(), Error> {
-        self.restore_scope(scope, documents, versions, redactions)
+        self.restore_scope(scope, documents, versions, redactions, beside)
     }
     fn restore_conversation(
         &self,

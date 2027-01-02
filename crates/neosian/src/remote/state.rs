@@ -348,8 +348,12 @@ impl State for RemoteStore {
         documents: &[Restored],
         versions: Vec<Row>,
         redactions: &[Act],
+        beside: bool,
     ) -> Result<(), Error> {
-        let body = restore_scope_body(scope, documents, &versions, redactions)?;
+        let mut body = restore_scope_body(scope, documents, &versions, redactions)?;
+        if beside {
+            body["beside"] = true.into();
+        }
         self.call("store/restore_scope", body)?;
         Ok(())
     }

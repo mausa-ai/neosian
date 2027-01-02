@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from tests.contract.storage.support import Storage, refused
-from tests.contract.support import fixture
+from tests.contract.support import Reply, fixture
 
 
 def test_scope_restore_keeps_metadata_actors_versions_and_erasures(
@@ -58,6 +60,46 @@ def test_scope_history_or_trail_alone_prevents_restore(
         ),
         "memory_conflict",
     )
+
+
+def test_a_large_scope_comes_in_parts(storage: Storage) -> None:
+    storage.require("portable")
+    data = fixture("records.json")
+    document = {**data["document"], "scope": storage.scope}
+    other = [{**one, "path": "notes/other"} for one in data["versions"][:2]]
+    first = {
+        "scope": storage.scope,
+        "documents": [document],
+        "versions": data["versions"][:2],
+        "redactions": [data["redaction"]],
+        "beside": True,
+    }
+    act = {**data["redaction"], "actor": "cli:later"}
+    then = {
+        "documents": [{**document, "path": "notes/other"}],
+        "versions": other,
+        "redactions": [act],
+    }
+
+    def part(body: dict[str, Any]) -> Reply:
+        return storage.server.request("/v1/store/restore_scope", {**first, **body})
+
+    assert part({}).status == 200
+    # Without the word the scope has to be empty, and with it the document has to be new.
+    alone = part({**then, "beside": False})
+    assert refused(alone, "memory_conflict")["reason"] == "target_occupied"
+    assert refused(part({}), "memory_conflict")["reason"] == "target_occupied"
+    half = part({**then, "versions": [*other, *data["versions"][:2]]})
+    assert refused(half, "memory_conflict")["reason"] == "target_occupied"
+    assert storage.memory("read", path="notes/other")["document"] is None
+    assert part(then).status == 200
+
+    for path in ("notes/fact", "notes/other"):
+        kept = storage.memory("read", path=path)["document"]
+        assert kept == {**document, "path": path}
+    assert len(storage.memory("versions", path="notes/other")["versions"]) == 2
+    acts = storage.memory("redactions")["redactions"]
+    assert sorted(one["actor"] for one in acts) == ["cli:erase", "cli:later"]
 
 
 @pytest.mark.parametrize("existing_trail", [False, True])

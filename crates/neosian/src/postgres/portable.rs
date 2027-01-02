@@ -34,15 +34,21 @@ impl PostgresStore {
         documents: &[Restored],
         versions: Vec<Row>,
         redactions: &[Act],
+        beside: bool,
     ) -> Result<(), Error> {
         parse_scope(scope)?;
         let documents: Vec<Value> = documents
             .iter()
             .map(|doc| encode::document_parts(scope, &doc.path, &doc.content, &doc.envelope))
             .collect::<Result<_, _>>()?;
+        let paths = documents.iter().map(|doc| &doc["path"]);
+        let paths: Vec<Value> = paths
+            .cloned()
+            .chain(versions.iter().map(|row| row.path.clone().into()))
+            .collect();
         let versions: Vec<Value> = versions.iter().map(encode::version).collect();
         let redactions: Vec<Value> = redactions.iter().map(encode::redaction).collect();
-        let row = self.mutate(sql!("portable/restore_scope"), json!({"scope":scope,"documents":documents,"versions":versions,"redactions":redactions,"format":FORMAT}), true, super::changes::Mutation::Restore)?;
+        let row = self.mutate(sql!("portable/restore_scope"), json!({"scope":scope,"documents":documents,"versions":versions,"redactions":redactions,"beside":beside,"paths":paths,"format":FORMAT}), true, super::changes::Mutation::Restore)?;
         if row["empty"] != true {
             return Err(MemoryError::conflict(scope, None, "target_occupied").into());
         }

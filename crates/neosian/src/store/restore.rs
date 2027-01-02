@@ -95,28 +95,31 @@ impl FileStore {
     }
 
     /// One scope, whole and verbatim: the rows' own numbers, stamps and
-    /// actors, the target empty.
+    /// actors, the target empty. With `beside` it may hold other documents,
+    /// so that a large scope comes in parts.
     pub fn restore_scope(
         &self,
         scope: &str,
         documents: &[Restored],
         versions: Vec<Row>,
         redactions: &[Act],
+        beside: bool,
     ) -> Result<(), Error> {
         let _held = self.lock()?;
         self.scope(scope)?;
+        let mut occupied = false;
         for path in documents
             .iter()
             .map(|document| document.path.as_str())
             .chain(versions.iter().map(|row| row.path.as_str()))
         {
             validate_document_path(path)?;
-            layout::doc_file(&self.root, scope, path)?;
-            layout::journal_file(&self.root, scope, path)?;
+            occupied |= layout::doc_file(&self.root, scope, path)?.exists()
+                || layout::journal_file(&self.root, scope, path)?.exists();
         }
         let trail = layout::trail_file(&self.root, scope)?;
         let scope_dir = layout::scope_dir(&self.root, scope);
-        if scope_occupied(&scope_dir)? {
+        if occupied || !beside && scope_occupied(&scope_dir)? {
             return Err(MemoryError::conflict(scope, None, "target_occupied").into());
         }
         let mut by_path: BTreeMap<String, Vec<Row>> = BTreeMap::new();
@@ -133,11 +136,10 @@ impl FileStore {
             )?);
         }
         if !redactions.is_empty() {
-            writes.push(WriteOp::put(
-                &self.root,
-                &trail,
-                redactions.iter().map(journal::render_act).collect(),
-            )?);
+            let before = journal::read_acts(&trail, scope)?;
+            let all = before.iter().chain(redactions);
+            let all = all.map(journal::render_act).collect();
+            writes.push(WriteOp::put(&self.root, &trail, all)?);
         }
         for document in documents {
             let file = layout::doc_file(&self.root, scope, &document.path)?;

@@ -111,7 +111,7 @@ fn a_scope_unit_is_measured_by_the_bytes_restore_scope_posts() {
     let mut versions = State::history(&source, "user:me", None, None).unwrap();
     versions.sort_by_key(|row| row.version);
     remote
-        .restore_scope("user:me", &documents, versions, &[])
+        .restore_scope("user:me", &documents, versions, &[], false)
         .unwrap();
     let raw = stub.raw.lock().unwrap()[1].clone().into_bytes();
     assert_eq!(raw, bytes);

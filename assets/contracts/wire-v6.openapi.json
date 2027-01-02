@@ -3114,7 +3114,7 @@
     "/v1/store/restore_scope": {
       "post": {
         "operationId": "store_restore_scope",
-        "description": "Restore verbatim into an empty target; actors and versions are preserved. Requires whole-store portability and an unconstrained token.",
+        "description": "Restore verbatim into an empty target, or, with beside, next to other documents; actors and versions are preserved. Requires whole-store portability and an unconstrained token.",
         "requestBody": {
           "required": true,
           "content": {
@@ -3279,6 +3279,11 @@
                       ],
                       "additionalProperties": true
                     }
+                  },
+                  "beside": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "The scope may hold other documents, so that a large one comes in parts; none of those sent may be there. Without it the scope must be empty."
                   }
                 },
                 "required": [

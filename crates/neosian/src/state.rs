@@ -209,12 +209,14 @@ pub trait State: Send + Sync {
     fn scopes(&self) -> Result<Vec<String>, Error>;
     fn conversations(&self) -> Result<Vec<String>, Error>;
     fn last_turn_number(&self, id: &str) -> Result<u64, conversation::Error>;
+    /// With `beside` the scope may hold other documents; without it, nothing.
     fn restore_scope(
         &self,
         scope: &str,
         documents: &[Restored],
         versions: Vec<Row>,
         redactions: &[Act],
+        beside: bool,
     ) -> Result<(), Error>;
     fn restore_conversation(
         &self,

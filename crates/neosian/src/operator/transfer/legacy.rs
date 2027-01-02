@@ -108,6 +108,7 @@ pub(super) fn restore_scope(
         &gathered.documents,
         gathered.versions,
         &gathered.redactions,
+        false,
     )?;
     Ok(unit)
 }

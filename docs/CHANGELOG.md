@@ -18,6 +18,8 @@ phase close names the version.
 - **Full encryption can be turned off again.** The web app brings everything back to the server,
   and each computer notices by itself, also in the middle of a session. Your projects keep their
   names and folders, and what an agent said meanwhile is sent afterwards.
+- **For hosts: a large scope can be restored in parts.** `store/restore_scope` takes `beside: true`:
+  the scope may hold other documents then, and only those sent must be new.
 
 ## [3.21.1] - 2027-01-02
 

@@ -202,7 +202,14 @@ impl State for SealedStore {
     fn last_turn_number(&self, id: &str) -> Result<u64, conversation::Error> {
         turns!(self, id, last_turn_number())
     }
-    fn restore_scope(&self, _: &str, _: &[Restored], _: Vec<Row>, _: &[Act]) -> Result<(), Error> {
+    fn restore_scope(
+        &self,
+        _: &str,
+        _: &[Restored],
+        _: Vec<Row>,
+        _: &[Act],
+        _: bool,
+    ) -> Result<(), Error> {
         Err(Self::absent())
     }
     fn restore_conversation(

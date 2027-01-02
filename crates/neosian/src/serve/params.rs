@@ -59,6 +59,12 @@ pub fn optional_int(payload: &Payload, name: &str) -> Result<Option<i64>, Fail> 
     Ok(value.and_then(Value::as_i64))
 }
 
+/// Absent or `null` is false.
+pub fn optional_bool(payload: &Payload, name: &str) -> Result<bool, Fail> {
+    let value = param(payload, name, Value::is_boolean, "true or false", false)?;
+    Ok(value.and_then(Value::as_bool).unwrap_or_default())
+}
+
 /// `decode_timestamp`: ISO-8601 with any offset, normalised to UTC.
 pub fn decode_timestamp(value: &Value) -> Result<Stamp, Fail> {
     let Value::String(text) = value else {

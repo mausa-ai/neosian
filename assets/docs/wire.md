@@ -1531,12 +1531,16 @@ searchable), `content` (3 and null), the write `state` (4), the restore
 |---|---|---|
 | `store/scopes` | `{}` | `scopes` (sorted names) |
 | `store/conversations` | `{}` | `conversations` (sorted ids) |
-| `store/restore_scope` | `scope`, `documents`, `versions`, `redactions` req | `{}` |
+| `store/restore_scope` | `scope`, `documents`, `versions`, `redactions` req; `beside` | `{}` |
 | `store/restore_conversation` | `conversation_id`, `turns`, `projections` req; `redactions` | `{}` |
 
 A restore is verbatim: the rows' own actors are kept and the caller's
 client is not stamped. The target must be empty, else `memory_conflict`
-or `agent_conversation_conflict` with `reason: "target_occupied"`. A backend
+or `agent_conversation_conflict` with `reason: "target_occupied"`. A large
+scope comes in parts with `beside: true` (since 3.22.0): then it may hold
+other documents, and none of those in `documents` and `versions` may be
+there. Each part is taken whole or not at all. An older host does not know
+the word and refuses the second part as occupied. A backend
 that cannot be moved whole answers every `store/*` route with
 `agent_configuration_error`.
 
