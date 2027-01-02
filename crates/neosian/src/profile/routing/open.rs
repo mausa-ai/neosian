@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use super::records::HistoryRecords;
 use super::{Routed, denied};
-use crate::login::local;
+use crate::login::local::{self, State as Login};
 use crate::postgres::PostgresStore;
 use crate::profile::files::Endpoint;
 use crate::profile::resolve::Resolved;
@@ -79,20 +79,37 @@ impl Resolved {
     /// read its login. Nothing when it cannot be read now: the server then says why it
     /// refuses.
     fn gone_over(&self) -> Option<SealedStore> {
-        let known = || {
-            let login = local::state(&self.home).ok().flatten();
-            login.filter(|login| login.logs_endpoint.is_some())
-        };
-        // A program that has been running knows an older login than the computer.
-        let login = known().or_else(|| {
+        let has_logs = |login: &Login| login.logs_endpoint.is_some();
+        let login = self.login_with(has_logs).or_else(|| {
             local::note_change(&self.home);
-            if !crate::login::refresh_if_due(&self.home) {
-                // Another program of this computer may be reading it in this moment.
-                std::thread::sleep(ANOTHER);
-            }
-            known()
+            self.read_login();
+            self.login_with(has_logs)
         })?;
         SealedStore::of_login(&login, self.machine_credential()?).ok()
+    }
+
+    /// Whether the person went back to Standard after this program read its login.
+    fn gone_back(&self) -> bool {
+        let has_none = |login: &Login| !login.signed_out && login.logs_endpoint.is_none();
+        let knows = || self.login_with(has_none).is_some();
+        if !knows() && local::has_changed(&self.home) {
+            self.read_login();
+        }
+        knows()
+    }
+
+    /// The login of this computer as it is now, which a program that has been running does
+    /// not know.
+    fn login_with(&self, is_one: impl Fn(&Login) -> bool) -> Option<Login> {
+        let login = local::state(&self.home).ok().flatten();
+        login.filter(|login| is_one(login))
+    }
+
+    fn read_login(&self) {
+        if !crate::login::refresh_if_due(&self.home) {
+            // Another program of this computer may be reading it in this moment.
+            std::thread::sleep(ANOTHER);
+        }
     }
 
     fn routed(&self, opens: impl Fn(&str) -> bool) -> Result<Arc<Routed>, Error> {
@@ -106,7 +123,7 @@ impl Resolved {
             };
             let opening = match &self.bindings[id].endpoint {
                 Endpoint::File { root } => Opening::File(root.clone()),
-                Endpoint::Http { .. } if self.logs_endpoint().is_some() => {
+                Endpoint::Http { .. } if self.logs_endpoint().is_some() && !self.gone_back() => {
                     // It asks for the credential itself, each time it needs one.
                     credential()?;
                     Opening::Sealed(Box::new(self.sealed()?))

@@ -27,6 +27,7 @@ use crate::remote::records::{Answered, Failure, RecordPage, RecordQuery, Refusal
 use crate::remote::selection::Selection;
 use crate::sealed_log::follow;
 use crate::sealed_log::store::{SealedStore, is_away, scope_of, scope_of_all};
+use crate::sealed_log::wire::OVER;
 use crate::store::FileStore;
 use crate::store::error::{Error as StoreError, MemoryError};
 
@@ -72,6 +73,8 @@ impl From<follow::Error> for Fault {
     fn from(error: follow::Error) -> Self {
         let (status, code) = match &error {
             follow::Error::Host(fail) if fail.code() == "logs_full" => (413, "storage_exceeded"),
+            // Nobody is refused: the turn goes to the host's store, with the next try.
+            follow::Error::Host(fail) if fail.code() == OVER => (503, OVER),
             follow::Error::Host(Fail::Refused { status, .. })
                 if matches!(status, 401 | 403 | 429) =>
             {

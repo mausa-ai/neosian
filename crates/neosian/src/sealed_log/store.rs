@@ -187,9 +187,9 @@ impl SealedStore {
         self.with_index(|index| index.refresh(&self.client))
     }
 
-    /// Its name is in the index, and nowhere at the host.
-    pub fn introduce(&self, scope: &str, name: &str) -> Result<()> {
-        self.with_index(|index| index.project(scope, name, true, &self.client))?;
+    /// Its name and its repository are in the index, and nowhere at the host.
+    pub fn introduce(&self, scope: &str, name: &str, repository: Option<&str>) -> Result<()> {
+        self.with_index(|index| index.introduce(scope, name, repository, true, &self.client))?;
         Ok(())
     }
 

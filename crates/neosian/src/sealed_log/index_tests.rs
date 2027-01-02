@@ -120,10 +120,12 @@ fn a_log_that_begins_anew_is_empty_and_the_old_one_is_gone() {
     let host = Shelf::default();
     let laptop = Scratch::new("index-anew");
     let index = index(&laptop, &host, 1);
-    let before = index.project(SHOP, "shop", true, BY).unwrap();
+    let made = index.introduce(SHOP, "shop", Some("sha256:one"), true, BY);
+    let before = made.unwrap();
     index.begin_anew(SHOP, Kind::History, BY).unwrap();
     let after = index.project(SHOP, "shop", true, BY).unwrap();
     assert_eq!(after.memory, before.memory);
+    assert_eq!(after.repository.as_deref(), Some("sha256:one"));
     assert_ne!(after.history, before.history);
     let old = before.history.unwrap();
     assert!(!ids(&host).contains(&old) && ids(&host).len() == 2);

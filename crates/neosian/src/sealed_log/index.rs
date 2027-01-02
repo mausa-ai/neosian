@@ -25,6 +25,21 @@ pub struct Project {
     pub memory: String,
     /// The person's own documents have none.
     pub history: Option<String>,
+    #[serde(default)]
+    pub repository: Option<String>,
+}
+
+impl Project {
+    /// As the index says it.
+    fn said(&self, scope: &str) -> IndexChange {
+        IndexChange::Project {
+            project: scope.into(),
+            name: self.name.clone(),
+            memory: self.memory.clone(),
+            history: self.history.clone(),
+            repository: self.repository.clone(),
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,11 +113,16 @@ impl Book {
                 name,
                 memory,
                 history,
+                repository,
             } => {
+                // Who says nothing of it does not take it away.
+                let known = self.projects.get(project);
+                let known = known.and_then(|one| one.repository.clone());
                 let made = Project {
                     name: name.clone(),
                     memory: memory.clone(),
                     history: history.clone(),
+                    repository: repository.clone().or(known),
                 };
                 let old = self.projects.insert(project.clone(), made);
                 self.forget(old);
@@ -298,17 +318,26 @@ impl<'a> Index<'a> {
 
     /// The logs of a project, made if it has none.
     pub fn project(&self, scope: &str, name: &str, has_history: bool, by: &str) -> Result<Project> {
+        self.introduce(scope, name, None, has_history, by)
+    }
+
+    /// The same, with the plain fingerprint of the repository that it was made for.
+    pub fn introduce(
+        &self,
+        scope: &str,
+        name: &str,
+        repository: Option<&str>,
+        has_history: bool,
+        by: &str,
+    ) -> Result<Project> {
         if let Some(mut found) = self.refresh(by)?.projects.remove(scope) {
             if found.name.is_empty() && !name.is_empty() {
                 found.name = name.into();
                 self.say(by, &mut |book| {
-                    let now = book.projects.get(scope)?;
-                    now.name.is_empty().then(|| IndexChange::Project {
-                        project: scope.into(),
-                        name: name.into(),
-                        memory: now.memory.clone(),
-                        history: now.history.clone(),
-                    })
+                    let mut now = book.projects.get(scope)?.clone();
+                    let has_none = now.name.is_empty();
+                    now.name = name.into();
+                    has_none.then(|| now.said(scope))
                 })?;
             }
             return Ok(found);
@@ -318,14 +347,10 @@ impl<'a> Index<'a> {
             name: name.into(),
             memory: self.make(Kind::Memory, by)?,
             history: history.transpose()?,
+            repository: repository.map(str::to_owned),
         };
         self.say(by, &mut |book| {
-            (!book.projects.contains_key(scope)).then(|| IndexChange::Project {
-                project: scope.into(),
-                name: made.name.clone(),
-                memory: made.memory.clone(),
-                history: made.history.clone(),
-            })
+            (!book.projects.contains_key(scope)).then(|| made.said(scope))
         })?;
         let found = self.book()?.projects.remove(scope).ok_or(Stop::Wrong)?;
         if found != made {
@@ -355,12 +380,7 @@ impl<'a> Index<'a> {
             };
             let place = place.filter(|place| Some(&**place) == old.as_ref())?;
             place.clone_from(&id);
-            Some(IndexChange::Project {
-                project: scope.into(),
-                name: now.name,
-                memory: now.memory,
-                history: now.history,
-            })
+            Some(now.said(scope))
         })?;
         match old {
             Some(old) => Ok(self.host.remove(&old)?),

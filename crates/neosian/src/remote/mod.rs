@@ -17,6 +17,7 @@ pub(crate) use scope_body::restore_scope_body;
 mod tests;
 
 use std::io;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -35,12 +36,19 @@ const AT_ONCE: usize = 3;
 const BUSY_TRIES: usize = 3;
 const BUSY_SECONDS: u64 = 2;
 
-/// Whether the server refused this program once because the account has full encryption.
-static REFUSED_AS_SEALED: AtomicBool = AtomicBool::new(false);
+/// Whether the host refused this program because the person turned full encryption on or off
+/// after it had read its login.
+static HAS_MOVED: AtomicBool = AtomicBool::new(false);
 
-/// Whether it did since somebody asked this last.
-pub fn was_refused_as_sealed() -> bool {
-    REFUSED_AS_SEALED.swap(false, Ordering::Relaxed)
+/// What this account remembers is kept in another place now, which a new login names.
+pub fn note_moved(home: &Path) {
+    crate::login::local::note_change(home);
+    HAS_MOVED.store(true, Ordering::Relaxed);
+}
+
+/// Whether that was noted since somebody asked this last.
+pub fn has_moved() -> bool {
+    HAS_MOVED.swap(false, Ordering::Relaxed)
 }
 
 enum Authorization {
@@ -219,8 +227,7 @@ impl RemoteStore {
                     data["error"]["code"].as_str().unwrap_or_default(),
                     &self.authorization,
                 ) {
-                    crate::login::local::note_change(&login.home);
-                    REFUSED_AS_SEALED.store(true, Ordering::Relaxed);
+                    note_moved(&login.home);
                 }
                 return Err(Failed::server(errors::decode(&data["error"])));
             }

@@ -349,6 +349,8 @@ code_chat_note_changed: "Another session changed this board at the same moment. 
 code_chat_limit_reached: "The account has reached a limit of its messages."
 code_rate_limited: "Too many messages for now. Wait before sending more."
 code_validation_error: "The host refused the request as malformed."
+code_no_full_encryption: "Your user turned full encryption off meanwhile, and nothing was changed. Do the same once more: neosian knows the way now."
+code_account_moving: "Your user is changing the encryption of this account right now, and nothing was written. Try again in a few minutes."
 bad_chat: "chat must be a chat's full ID, as list shows it."
 bad_title: "This chat cannot be verified, so nothing was sent to it. Tell your user."
 bad_contact: "No contact is called {{name}}. Use contacts to see them."

@@ -49,9 +49,16 @@ pub fn index(home: &Path, login: &State) -> Result<Book, String> {
     store(home, login)?.index().map_err(text)
 }
 
-/// Give a project that the host just made its logs and its name.
-pub fn introduce(home: &Path, login: &State, scope: &str, name: &str) -> Result<(), String> {
-    store(home, login)?.introduce(scope, name).map_err(text)
+/// Give a project that the host just made its logs, its name and what it was made for.
+pub fn introduce(
+    home: &Path,
+    login: &State,
+    scope: &str,
+    name: &str,
+    repository: Option<&str>,
+) -> Result<(), String> {
+    let store = store(home, login)?;
+    store.introduce(scope, name, repository).map_err(text)
 }
 
 fn fetch(home: &Path) -> Result<(), String> {

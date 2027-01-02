@@ -22,6 +22,9 @@ const SECONDS: u64 = 60;
 
 type StoreResult<T> = std::result::Result<T, crate::store::error::Error>;
 
+/// The person went back to Standard, and there are no logs any more.
+pub const OVER: &str = "no_full_encryption";
+
 pub struct SignedIn {
     credential: MachineCredential,
     host: Host,
@@ -36,6 +39,15 @@ impl SignedIn {
     /// The host with the credential of now: an open session outlives a new login.
     fn host(&self) -> Result<Host> {
         Ok(self.host.with(self.credential.token().map_err(Fail::Said)?))
+    }
+
+    /// Ask, and have the login read anew if there are no logs any more.
+    fn ask<T>(&self, ask: impl FnOnce(Host) -> Result<T>) -> Result<T> {
+        let answer = ask(self.host()?);
+        if matches!(&answer, Err(fail) if fail.code() == OVER) {
+            crate::remote::note_moved(&self.credential.home);
+        }
+        answer
     }
 }
 
@@ -96,16 +108,16 @@ fn strange() -> Fail {
 
 impl Keeper for SignedIn {
     fn logs(&self) -> Result<Vec<Kept>> {
-        self.host()?.get("")
+        self.ask(|host| host.get(""))
     }
 
     fn make(&self, log: &str, kind: Kind) -> Result<()> {
         let new = json!({"id": log, "kind": kind.as_str()});
-        self.host()?.post::<Value>("", &new).map(drop)
+        self.ask(|host| host.post::<Value>("", &new)).map(drop)
     }
 
     fn remove(&self, log: &str) -> Result<()> {
-        match self.host()?.delete(log) {
+        match self.ask(|host| host.delete(log)) {
             Err(fail) if fail.code() == "log_not_found" => Ok(()),
             answer => answer,
         }
@@ -113,7 +125,7 @@ impl Keeper for SignedIn {
 
     fn news(&self, log: &str, after: u64) -> Result<News> {
         let question = json!({"logs": [{"id": log, "after": after}]});
-        let mut all: Vec<NewsAnswer> = self.host()?.post("news", &question)?;
+        let mut all: Vec<NewsAnswer> = self.ask(|host| host.post("news", &question))?;
         let found = all.pop().ok_or_else(strange)?;
         let given = |one: EntryAnswer| {
             Ok(Given {
@@ -152,7 +164,7 @@ impl Keeper for SignedIn {
             body["reminders"] = json!(adding.reminders);
         }
         let path = format!("{log}/entries");
-        match self.host()?.post::<AddedAnswer>(&path, &body) {
+        match self.ask(|host| host.post::<AddedAnswer>(&path, &body)) {
             Ok(added) => Ok(Added::At(added.first)),
             Err(fail) if ["log_moved", "log_entry_taken"].contains(&fail.code()) => {
                 Ok(Added::Moved)

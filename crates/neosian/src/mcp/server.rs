@@ -49,7 +49,7 @@ pub struct Server {
     feedback: Option<super::tools::feedback::Config>,
     /// Where the person's chats are read, on a machine allowed to.
     chat: Option<super::tools::chat::Config>,
-    /// The store opened anew, once the person has chosen full encryption meanwhile.
+    /// The store opened anew, once the person has turned full encryption on or off meanwhile.
     reopen: Option<Reopen>,
 }
 
@@ -93,7 +93,7 @@ impl Server {
         self
     }
 
-    /// Whether the account has full encryption now and its logs are open.
+    /// Whether the account's memory is kept in another place now, and that is open.
     fn went_over(&mut self) -> bool {
         let Some(history) = self.reopen.as_ref().and_then(|open| open()) else {
             return false;

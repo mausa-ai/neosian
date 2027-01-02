@@ -15,6 +15,9 @@ phase close names the version.
   The names are in your encrypted index, and a new computer calls your projects by them as soon
   as you have allowed it to read. Projects that a computer already has keep their names there.
   The web app will offer full encryption once this version is out; each computer needs it then.
+- **Full encryption can be turned off again.** The web app brings everything back to the server,
+  and each computer notices by itself, also in the middle of a session. Your projects keep their
+  names and folders, and what an agent said meanwhile is sent afterwards.
 
 ## [3.21.1] - 2027-01-02
 

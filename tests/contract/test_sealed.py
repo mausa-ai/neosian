@@ -15,7 +15,7 @@ import pytest
 
 from tests.contract.chat_support import signed_in
 from tests.contract.profile_support import run
-from tests.contract.sealed_support import PROJECT, SealedHost, sealed_host
+from tests.contract.sealed_support import PROJECT, SealedHost, sealed_host, turned_off
 from tests.contract.support import Binary
 from tests.contract.test_machine_login import TRUST
 from tests.contract.test_profile_capture import until
@@ -90,6 +90,17 @@ def talked(binary: Binary, prompt: str, answer: str) -> None:
     hook(binary, "UserPromptSubmit", prompt=prompt)
     hook(binary, "Stop", last_assistant_message=answer)
     until(lambda: not waiting(binary), "the turn to arrive")
+
+
+def landing(binary: Binary) -> list[Path]:
+    """What a host's answers made its turns wait for."""
+    return list(binary.home.glob("spool/landing/*.json"))
+
+
+def at_once(binary: Binary) -> None:
+    """As if the minute were over that a turn waits after the host said no."""
+    done = run(binary, "record", "retry", env=TRUST)
+    assert done.returncode == 0, done.stderr
 
 
 def has(binary: Binary, word: bytes) -> bool:
@@ -319,3 +330,59 @@ def test_a_computer_that_was_signed_in_before_goes_along(
         assert ask(made)[1] is False
     later(binary)
     assert "From here." in shown(binary, "/project/desk")
+
+
+def test_a_computer_goes_along_when_the_person_turns_it_off_again(
+    binary: Binary, desk: Binary, host: SealedHost, tmp_path: Path
+) -> None:
+    for one in (binary, desk):
+        signed_in(one, host)
+    wrote(binary, "/project/plan", "Ship the giraffe page.")
+    assert "giraffe" in shown(desk, "/project/plan")
+    with agent(desk) as ask:
+        # The browser reads the logs now. What an agent says waits on its computer.
+        host.away = 503
+        made = {"command": "create", "path": "/project/desk", "content": "From here."}
+        assert ask(made)[1] is True
+        hook(binary, "UserPromptSubmit", prompt="Draw a zebra.")
+        hook(binary, "Stop", last_assistant_message="The zebra is drawn.")
+        sends(binary)
+        assert waiting(binary)
+        with turned_off(host, binary, tmp_path / "host"):
+            # One that has been open all the time goes on without a word about it.
+            text, failed = ask(made)
+            assert not failed, text
+            # A command hears it once, and is right from then on.
+            later(binary)
+            refused = memory(binary, "view", "/project/desk")
+            assert refused.returncode != 0 and "once more" in refused.stderr
+            assert "From here." in shown(binary, "/project/desk")
+            # What waited goes to the store that the host can read.
+            at_once(binary)
+            talked(binary, "And an okapi.", "It is drawn.")
+            found = run(binary, "search", "zebra", env=TRUST)
+            assert found.returncode == 0 and "Draw a zebra." in found.stdout
+            for one in (binary, desk):
+                assert "only you can read" not in run(one, "status", env=TRUST).stdout
+                assert not has(one, b"giraffe"), "the copy of the logs is gone"
+            assert host.logs == {}, "nobody begins an index that no browser reads"
+
+
+def test_a_turn_that_was_on_its_way_goes_to_the_host_when_it_is_turned_off(
+    binary: Binary, host: SealedHost, tmp_path: Path
+) -> None:
+    signed_in(binary, host)
+    talked(binary, "Draw a zebra.", "The zebra is drawn.")
+    hook(binary, "UserPromptSubmit", prompt="And an okapi.")
+    with turned_off(host, binary, tmp_path / "host"):
+        # Nothing of this computer has asked the host since.
+        hook(binary, "Stop", last_assistant_message="The okapi is drawn.")
+        sends(binary)
+        assert len(waiting(binary)) == 1
+        records = [json.loads(one.read_text()) for one in landing(binary)]
+        assert [one["block"] for one in records] == [None], "it waits a minute only"
+        at_once(binary)
+        sends(binary)
+        until(lambda: not waiting(binary), "the turn to arrive")
+        found = run(binary, "search", "okapi", env=TRUST)
+        assert "And an okapi." in found.stdout, found.stderr

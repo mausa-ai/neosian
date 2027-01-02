@@ -228,6 +228,13 @@ impl Session<'_> {
             project,
             issued.as_ref(),
         )?;
+        if doc.logs_endpoint.is_none() {
+            // Full encryption was turned off: the host has all that the logs said.
+            let _ = std::fs::remove_dir_all(crate::sealed_log::wire::folder(
+                self.home,
+                &doc.account.id,
+            ));
+        }
         if old_unavailable {
             ui.mark(Mark::Warn, &say("prior_unavailable"))
                 .map_err(|_| "cannot display credential retirement result")?;

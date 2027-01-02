@@ -162,7 +162,7 @@ fn chat_alone(args: &Mcp, out: &mut impl Write, err: &mut impl Write) -> io::Res
 /// The profile's store as its login says now, after the host refused the one that was
 /// opened when this server began.
 fn reopened(profile: Option<&str>, project: &Path) -> Option<HistoryReader> {
-    if !crate::remote::was_refused_as_sealed() {
+    if !crate::remote::has_moved() {
         return None;
     }
     let selected = crate::profile::resolve::selected(profile, project).ok()??;

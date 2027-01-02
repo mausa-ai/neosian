@@ -13,6 +13,7 @@ import zlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -22,6 +23,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from tests.contract.chat_crypto import b64, joined, unb64
 from tests.contract.chat_support import ChatHost
 from tests.contract.profile_support import PREFIX, WORKSPACE
+from tests.contract.support import Binary, Server, serve
 from tests.contract.test_machine_login import host_server
 
 # What the real host assigns: the same number in a project's scope and in the names of
@@ -44,7 +46,7 @@ class Log:
 
 @dataclass
 class SealedHost(ChatHost):
-    """Ada chose full encryption. Until then `is_full` is false."""
+    """Ada chose full encryption. Before that and after it `is_full` is false."""
 
     is_full: bool = True
     logs: dict[str, Log] = field(default_factory=dict)
@@ -57,6 +59,8 @@ class SealedHost(ChatHost):
     dates: dict[str, Any] = field(default_factory=dict)
     # The projects that it made, as (workspace, fingerprint) by its own names for them.
     made: dict[str, tuple[str, str | None]] = field(default_factory=dict)
+    # What it can read, and answers from, while the account has Standard.
+    store: Server | None = None
 
     def reply(
         self,
@@ -72,10 +76,16 @@ class SealedHost(ChatHost):
                 return 401, {"code": "authentication_required"}
             if self.away is not None:
                 return self.away, {}
+            if not self.is_full:
+                return 403, {"code": "no_full_encryption"}
             return self.log(path.split("/")[2:], data)
         if self.is_full and path.startswith("/state/") and "capabilities" not in path:
             self.calls.append((path, token, tag, data))
             return 403, {"error": REFUSED}
+        is_asked = path.startswith("/state/v1/") and "capabilities" not in path
+        if self.store is not None and is_asked:
+            answered = self.store.request(path.removeprefix("/state"), data)
+            return answered.status, answered.body
         if path == "/workspaces" and token in {f"Bearer {one}" for one in self.tokens}:
             self.calls.append((path, token, tag, data))
             return self.project(data["repository_key"])
@@ -226,6 +236,21 @@ class SealedHost(ChatHost):
             for word in words
         ]
         return any(found)
+
+
+@contextmanager
+def turned_off(host: SealedHost, binary: Binary, home: Path) -> Iterator[None]:
+    """Ada's browser brought everything back to Standard, and the logs are deleted."""
+    home.mkdir()
+    kept = Binary(binary.executable, home)
+    (kept.home / "memory").mkdir(parents=True)
+    enabled = kept.run("records", "enable", "--root", str(kept.home))
+    assert enabled.returncode == 0, enabled.stderr
+    with serve(kept) as store:
+        host.store, host.away, host.logs = store, None, {}
+        host.is_full, host.etag = False, '"2"'
+        yield
+        host.store = None
 
 
 @contextmanager

@@ -115,7 +115,8 @@ pub fn create(
         Told::AsItIs => name,
         _ => UNNAMED,
     };
-    let key = repository_key(root).and_then(|key| told.fingerprint(key));
+    let repository = repository_key(root);
+    let key = repository.clone().and_then(|key| told.fingerprint(key));
     let payload = serde_json::json!({"name":said,"repository_key":key});
     let mut response = agent
         .post(url)
@@ -132,5 +133,6 @@ pub fn create(
     Ok(Made {
         alias: created.profile,
         name: name.into(),
+        repository,
     })
 }

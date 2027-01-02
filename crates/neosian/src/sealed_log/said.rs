@@ -49,6 +49,10 @@ pub enum IndexChange {
         memory: String,
         /// Nobody's own documents have a history.
         history: Option<String>,
+        /// The plain fingerprint of its repository. The host has another one (`Names`), and
+        /// needs this one again when the person goes back to Standard.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        repository: Option<String>,
     },
     Key {
         log: String,
