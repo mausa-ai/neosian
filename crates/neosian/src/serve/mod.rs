@@ -36,6 +36,7 @@ mod turn_pages;
 
 use std::sync::Arc;
 
+pub use auth::stamp;
 use backend::Backend;
 
 /// What every handler shares: the store, the token table and, with

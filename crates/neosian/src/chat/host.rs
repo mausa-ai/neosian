@@ -68,10 +68,26 @@ impl Host {
         })
     }
 
+    /// The same host with this credential.
+    pub fn with(&self, token: String) -> Self {
+        Self {
+            agent: self.agent.clone(),
+            endpoint: self.endpoint.clone(),
+            token,
+        }
+    }
+
+    fn at(&self, path: &str) -> String {
+        match path {
+            "" => self.endpoint.clone(),
+            path => format!("{}/{path}", self.endpoint),
+        }
+    }
+
     pub fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
         let request = self
             .agent
-            .get(format!("{}/{path}", self.endpoint))
+            .get(self.at(path))
             .header("Authorization", format!("Bearer {}", self.token));
         Self::answer(request.call())
     }
@@ -79,7 +95,7 @@ impl Host {
     pub fn post<T: DeserializeOwned>(&self, path: &str, body: &Value) -> Result<T> {
         let request = self
             .agent
-            .post(format!("{}/{path}", self.endpoint))
+            .post(self.at(path))
             .header("Authorization", format!("Bearer {}", self.token));
         Self::answer(request.send_json(body))
     }
@@ -87,7 +103,7 @@ impl Host {
     pub fn put<T: DeserializeOwned>(&self, path: &str, body: &Value) -> Result<T> {
         let request = self
             .agent
-            .put(format!("{}/{path}", self.endpoint))
+            .put(self.at(path))
             .header("Authorization", format!("Bearer {}", self.token));
         Self::answer(request.send_json(body))
     }
@@ -96,7 +112,7 @@ impl Host {
     pub fn put_bytes(&self, path: &str, data: &[u8]) -> Result<()> {
         let request = self
             .agent
-            .put(format!("{}/{path}", self.endpoint))
+            .put(self.at(path))
             .header("Authorization", format!("Bearer {}", self.token))
             .header("Content-Type", "application/octet-stream");
         Self::answer::<()>(request.send(data))
@@ -106,7 +122,7 @@ impl Host {
     pub fn get_bytes(&self, path: &str, most: u64) -> Result<Vec<u8>> {
         let request = self
             .agent
-            .get(format!("{}/{path}", self.endpoint))
+            .get(self.at(path))
             .header("Authorization", format!("Bearer {}", self.token));
         let mut response = request.call().map_err(|_| Fail::Unreachable)?;
         if !response.status().is_success() {
@@ -122,7 +138,7 @@ impl Host {
     pub fn delete(&self, path: &str) -> Result<()> {
         let request = self
             .agent
-            .delete(format!("{}/{path}", self.endpoint))
+            .delete(self.at(path))
             .header("Authorization", format!("Bearer {}", self.token));
         Self::answer::<()>(request.call())
     }

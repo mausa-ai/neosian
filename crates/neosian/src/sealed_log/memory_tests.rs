@@ -5,12 +5,12 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 use super::chain::{Given, Stop};
-use super::entry::{Kind, Place, key_number, open};
+use super::entry::{Kind, Place, close, key_number, open};
 use super::follow::Error;
-use super::keeper::Keeper;
+use super::keeper::{Added, Adding, Keeper, New};
 use super::memory::{Documents, Memory};
-use super::said::MemoryChange;
-use super::shelf::{Lossy, Shelf};
+use super::said::{MemoryChange, Said};
+use super::shelf::{Before, Shelf, lossy};
 use crate::chat::crypto::Key;
 use crate::chat::host::Fail;
 use crate::store::error::Error as StoreError;
@@ -42,7 +42,7 @@ impl Computer {
             kind: Kind::Memory,
             account: "ada",
             log: "log-1",
-            keys,
+            keys: (1..).zip(keys.iter().copied()).collect(),
             host,
             held: self.held(),
             files: Documents {
@@ -91,7 +91,7 @@ fn rename(from: &str, to: &str) -> MemoryChange {
 
 #[test]
 fn two_computers_have_the_same_documents_and_versions() {
-    let host = Shelf::default();
+    let host = Shelf::with("log-1", Kind::Memory);
     let (laptop, desk) = (Computer::new("log-laptop"), Computer::new("log-desk"));
     let (one, two) = (laptop.memory(&host, KEYS), desk.memory(&host, &KEYS[..1]));
     // The newest key is not on the other computer yet.
@@ -141,7 +141,7 @@ fn two_computers_have_the_same_documents_and_versions() {
 
 #[test]
 fn what_the_files_refuse_never_gets_into_the_log() {
-    let host = Shelf::default();
+    let host = Shelf::with("log-1", Kind::Memory);
     let (laptop, desk) = (Computer::new("log-no-1"), Computer::new("log-no-2"));
     let (one, two) = (laptop.memory(&host, KEYS), desk.memory(&host, KEYS));
     one.change(write("plan", "first"), &by("a:1"), None)
@@ -167,13 +167,13 @@ fn what_the_files_refuse_never_gets_into_the_log() {
             other => panic!("{other:?}"),
         }
     }
-    assert_eq!(host.entries.lock().unwrap().len(), 2);
+    assert_eq!(host.entries("log-1").len(), 2);
     assert_eq!(laptop.read("plan").unwrap().content, "second");
 }
 
 #[test]
 fn an_erased_text_is_nowhere_afterwards() {
-    let host = Shelf::default();
+    let host = Shelf::with("log-1", Kind::Memory);
     let (laptop, desk) = (Computer::new("log-erase-1"), Computer::new("log-erase-2"));
     let (one, two) = (laptop.memory(&host, KEYS), desk.memory(&host, KEYS));
     one.change(write("secret", "a secret"), &by("a:1"), None)
@@ -193,14 +193,14 @@ fn an_erased_text_is_nowhere_afterwards() {
         assert!(computer.all().contains("the plan"));
     }
     // Nor does the host have it any more, for somebody who gets the keys one day.
-    for given in host.entries.lock().unwrap().iter() {
+    for given in &host.entries("log-1") {
         let number = key_number(&given.body).unwrap();
         let place = Place {
             kind: Kind::Memory,
             account: "ada",
             log: "log-1",
             id: &given.id,
-            number: Some(given.number),
+            number: given.number,
         };
         let text = open(&KEYS[number as usize - 1], &place, &given.body).unwrap();
         assert!(!text.contains("a secret"));
@@ -216,7 +216,7 @@ fn an_erased_text_is_nowhere_afterwards() {
 #[test]
 fn a_moved_document_is_erased_at_the_one_path_and_stays_at_the_other() {
     for (erased, stays) in [("secret", "plan"), ("plan", "secret")] {
-        let host = Shelf::default();
+        let host = Shelf::with("log-1", Kind::Memory);
         let laptop = Computer::new("log-moved-1");
         let desk = Computer::new("log-moved-2");
         let (one, two) = (laptop.memory(&host, KEYS), desk.memory(&host, KEYS));
@@ -259,13 +259,10 @@ fn a_moved_document_is_erased_at_the_one_path_and_stays_at_the_other() {
 #[test]
 fn a_lost_answer_neither_loses_nor_doubles_a_change() {
     for stores in [false, true] {
-        let host = Shelf::default();
+        let host = Shelf::with("log-1", Kind::Memory);
         let laptop = Computer::new("log-lost");
-        let lossy = Lossy {
-            host: &host,
-            lose: Cell::new(2),
-            stores,
-        };
+        let lose = Cell::new(2);
+        let lossy = lossy(&host, &lose, stores);
         let memory = laptop.memory(&lossy, KEYS);
         assert_eq!(
             memory
@@ -273,15 +270,15 @@ fn a_lost_answer_neither_loses_nor_doubles_a_change() {
                 .unwrap(),
             1
         );
-        assert_eq!(host.entries.lock().unwrap().len(), 1);
-        lossy.lose.set(9);
+        assert_eq!(host.entries("log-1").len(), 1);
+        lose.set(9);
         let lost = memory.change(write("plan", "twice"), &by("a:1"), None);
         match lost {
             Ok(version) => assert!(stores && version == 2),
             Err(Error::Host(Fail::Unreachable)) => assert!(!stores),
             other => panic!("{other:?}"),
         }
-        lossy.lose.set(0);
+        lose.set(0);
         memory.refresh().unwrap();
         let versions = 1 + u64::from(stores);
         assert_eq!(laptop.read("plan").unwrap().envelope.version, versions);
@@ -305,13 +302,13 @@ fn nothing_after_a_wrong_entry_is_applied() {
         },
     ];
     for spoil in spoils {
-        let host = Shelf::default();
+        let host = Shelf::with("log-1", Kind::Memory);
         let laptop = Computer::new("log-wrong-1");
         let one = laptop.memory(&host, KEYS);
         for text in ["one", "two", "three"] {
             one.change(write("plan", text), &by("a:1"), None).unwrap();
         }
-        host.change(spoil);
+        host.change("log-1", spoil);
         let desk = Computer::new("log-wrong-2");
         let two = desk.memory(&host, KEYS);
         let stopped = two.refresh().unwrap_err();
@@ -325,7 +322,7 @@ fn nothing_after_a_wrong_entry_is_applied() {
 
 #[test]
 fn many_at_once_lose_nothing() {
-    let host = Shelf::default();
+    let host = Shelf::with("log-1", Kind::Memory);
     let computers: Vec<_> = (0..4)
         .map(|one| Computer::new(&format!("log-many-{one}")))
         .collect();
@@ -351,4 +348,83 @@ fn many_at_once_lose_nothing() {
         assert_eq!(computer.all(), computers[0].all());
         assert_eq!(computer.read("plan").unwrap().envelope.version, 32);
     }
+}
+
+#[test]
+fn a_host_that_contradicts_itself_is_not_followed() {
+    let host = Shelf::with("log-1", Kind::Memory);
+    let laptop = Computer::new("log-back");
+    let memory = laptop.memory(&host, KEYS);
+    for text in ["one", "two", "three"] {
+        memory
+            .change(write("plan", text), &by("a:1"), None)
+            .unwrap();
+    }
+    // It says that somebody was first, and nobody was.
+    let moved = Before {
+        host: &host,
+        add: |_: &Shelf, _: &str, _: &Adding<'_>| Ok(Added::Moved),
+    };
+    let refused = laptop
+        .memory(&moved, KEYS)
+        .change(write("plan", "four"), &by("a:1"), None);
+    assert!(matches!(refused, Err(Error::Stopped(Stop::Wrong))));
+    // It has less than before, as after it was brought back from a copy.
+    host.change("log-1", |all| all.truncate(2));
+    for refused in [
+        memory.refresh(),
+        memory
+            .change(write("plan", "four"), &by("a:1"), None)
+            .map(drop),
+    ] {
+        assert!(matches!(refused, Err(Error::Stopped(Stop::Back))));
+    }
+    assert_eq!(laptop.read("plan").unwrap().content, "three");
+}
+
+#[test]
+fn nobody_writes_with_an_older_key_than_the_one_before() {
+    let host = Shelf::with("log-1", Kind::Memory);
+    let (laptop, removed) = (Computer::new("log-key-1"), Computer::new("log-key-2"));
+    let (one, old) = (
+        laptop.memory(&host, KEYS),
+        removed.memory(&host, &KEYS[..1]),
+    );
+    old.change(write("plan", "before"), &by("a:1"), None)
+        .unwrap();
+    one.change(write("plan", "after"), &by("b:1"), None)
+        .unwrap();
+    // The host gives the computer that was removed the place behind the new key.
+    let last = host.entries("log-1").pop().unwrap();
+    let said = Said {
+        at: crate::store::time::Stamp::now(),
+        by: "a:1".into(),
+        before: Some(last.hash),
+        erased: false,
+        change: MemoryChange::Write {
+            path: "plan".into(),
+            version: 3,
+            content: Some("not theirs".into()),
+        },
+    };
+    let place = Place {
+        number: 3,
+        kind: Kind::Memory,
+        account: "ada",
+        log: "log-1",
+        id: "e-3",
+    };
+    let new = New {
+        id: "e-3".into(),
+        body: close(&KEYS[0], 1, &place, &said.text()),
+    };
+    let adding = Adding {
+        after: 2,
+        entries: &[new],
+        instead: &[],
+    };
+    assert_eq!(host.add("log-1", &adding).unwrap(), Added::At(3));
+    let stopped = one.refresh();
+    assert!(matches!(stopped, Err(Error::Stopped(Stop::Wrong))));
+    assert_eq!(laptop.read("plan").unwrap().content, "after");
 }

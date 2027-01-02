@@ -56,7 +56,7 @@ impl Files for Documents<'_> {
         let by = Actor::stamped(&said.by);
         // Whoever wrote it rehearsed it, with the same files. Another version or a refusal
         // says that the files here are not the same, so nothing is written.
-        let rehearsed = self.change(Doing::Rehearsed, &said.change, &by, None);
+        let rehearsed = self.change(Doing::Rehearsed(said.at), &said.change, &by, None);
         match (rehearsed, said.change.version()) {
             (Ok(_), None) => {}
             (Ok(makes), Some(version)) if makes == version => {}
@@ -81,8 +81,12 @@ impl Memory<'_> {
         by: &Actor,
         expected: Option<u64>,
     ) -> Result<u64> {
-        let made = self.add(&self.hold()?, true, &mut |at| {
-            let makes = self.files.change(Doing::Rehearsed, &change, by, expected)?;
+        let held = self.hold()?;
+        self.catch_up(&held, "")?;
+        let made = self.add(&held, &mut |_| {
+            let at = Stamp::now();
+            let rehearsed = Doing::Rehearsed(at);
+            let makes = self.files.change(rehearsed, &change, by, expected)?;
             change.makes(makes);
             if let MemoryChange::Rename { from, content, .. } = &mut change {
                 let moved = self.files.files.read(self.files.scope, from)?;
@@ -96,9 +100,9 @@ impl Memory<'_> {
             };
             Ok(Some(Wanted {
                 said: Said {
-                    at: Stamp::now(),
+                    at,
                     by: by.as_str().into(),
-                    before: at.hash.clone(),
+                    before: None,
                     erased: false,
                     change: change.clone(),
                 },
@@ -125,11 +129,12 @@ impl Memory<'_> {
         let mut found = vec![];
         let log = self.log();
         self.each(&mut At::default(), &mut |at, given| {
-            let mut said: Said<MemoryChange> = log.next(at, given, |number| self.key(number))?;
+            let mut said: Said<MemoryChange> =
+                log.next(at, given, |number| self.keys.get(number))?;
             if said.change.forget(path) {
                 said.erased = true;
                 let number = key_number(&given.body).map_err(|_| Error::from(Stop::Wrong))?;
-                let key = self.key(number).ok_or(Stop::Key(number))?;
+                let key = self.keys.get(number).ok_or(Stop::Key(number))?;
                 let place = log.place(&given.id, given.number);
                 found.push((given.number, close(&key, number, &place, &said.text())));
             }

@@ -16,7 +16,7 @@ use super::FileStore;
 use super::time::Stamp;
 use crate::conversation::ids::parse_conversation_id;
 use crate::conversation::rows::{CONVERSATIONS, REDACTIONS, TURNS, parse_redaction};
-use crate::conversation::rows_header::{RecordHeader, Row, parse_row};
+use crate::conversation::rows_header::{Row, parse_row};
 use crate::conversation::search::{held_ids, line_text};
 use crate::conversation::{Error, Redaction};
 use std::path::Path;
@@ -72,6 +72,14 @@ fn rows<T>(
         .collect()
 }
 
+/// That there is a turn, and who wrote it.
+pub struct TurnMark {
+    pub turn: u64,
+    pub actor: Option<String>,
+    /// The draft it was written as, while its text is kept as records.
+    pub draft: Option<String>,
+}
+
 impl FileStore {
     /// Blank the selected turns of one conversation and every projection
     /// entry covering them; the count matched, already-redacted ones
@@ -90,21 +98,30 @@ impl FileStore {
         self.erase_selected(conversation_id, through, named.as_deref(), actor)
     }
 
-    /// The turns whose text is kept as records.
-    pub fn standing_turns(&self, conversation_id: &str) -> Result<Vec<RecordHeader>, Error> {
+    /// Every turn in order, without its text.
+    pub fn turn_marks(&self, conversation_id: &str) -> Result<Vec<TurnMark>, Error> {
         let _held = self.lock()?;
         self.settle(conversation_id)?;
-        let mut standing = Vec::new();
+        let mut marks = Vec::new();
         stage::each(
             &self.conversation_file(conversation_id, TURNS)?,
             |raw, n| {
-                if let Row::Records(header) = parse_row(line_text(raw), n, conversation_id, true)? {
-                    standing.push(header);
-                }
+                marks.push(match parse_row(line_text(raw), n, conversation_id, true)? {
+                    Row::Records(header) => TurnMark {
+                        turn: header.turn,
+                        actor: header.actor,
+                        draft: Some(header.draft),
+                    },
+                    Row::Whole(turn) => TurnMark {
+                        turn: turn.turn,
+                        actor: turn.actor,
+                        draft: None,
+                    },
+                });
                 Ok(())
             },
         )?;
-        Ok(standing)
+        Ok(marks)
     }
 
     /// The erasure trail, newest first, at most `limit`; `ids` narrows

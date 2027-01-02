@@ -106,6 +106,13 @@ impl FileStore {
         Ok(())
     }
 
+    /// The drafts of a conversation that are neither sealed nor given up.
+    pub fn open_drafts(&self, conversation_id: &str) -> Result<Vec<String>, Error> {
+        let _held = self.lock()?;
+        let found = stale::found(&self.drafts_dir(conversation_id)?)?;
+        Ok(found.into_iter().map(|(draft, _)| draft).collect())
+    }
+
     /// Make the entries of `directory` and its parents durable up to the
     /// root, as the memory journal does after a rename or a removal.
     fn sync(&self, file: &Path) -> Result<(), Error> {

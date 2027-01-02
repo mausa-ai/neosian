@@ -67,6 +67,7 @@ mod tests {
             },
             device: None,
             state_url: url("state"),
+            logs_endpoint: None,
             feedback_endpoint: None,
             default_profile: Some("personal".into()),
             managed: ["personal".to_string()].into(),

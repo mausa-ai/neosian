@@ -78,8 +78,14 @@ pub enum MemoryChange {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "lowercase", deny_unknown_fields)]
 pub enum HistoryChange {
-    /// A part of a turn as a server takes it, also its end or that it was given up.
-    Part { conversation: String, part: Part },
+    /// A part of a turn as a server takes it, also its end or that it was given up. The
+    /// end says which `turn` it made.
+    Part {
+        conversation: String,
+        part: Part,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turn: Option<u64>,
+    },
     /// A part of a turn that was erased. The turn's end still says that there was one.
     Gone { conversation: String },
     /// Without `turns` it is the whole conversation, as it is at this place of the log.
@@ -108,7 +114,7 @@ pub struct Said<C> {
     /// By the clock of the computer that wrote it.
     pub at: Stamp,
     pub by: String,
-    /// The hash of the entry before, where the order matters. The first has none.
+    /// The hash of the entry before. The first has none.
     pub before: Option<String>,
     /// It took the place of the entry that had the text.
     pub erased: bool,
@@ -157,7 +163,10 @@ impl MemoryChange {
 impl HistoryChange {
     /// What is left of a part without its text: of the end of a turn, that there was one.
     pub fn forget(&mut self, is_end: bool) {
-        let Self::Part { conversation, part } = self else {
+        let Self::Part {
+            conversation, part, ..
+        } = self
+        else {
             return;
         };
         if is_end {

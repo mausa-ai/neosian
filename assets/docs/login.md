@@ -304,9 +304,9 @@ to portable format-1 `profiles`, and `notice`. It may include
 `repositories: [{key, profile}]`. Unchanged assignments may return HTTP 304
 when the client sends its ETag. A new credential always gets a complete
 authenticated document. The machine GET, and no other request, carries
-`Neosian-Capabilities: turn_records=1, hosted_capture=1`, a Structured Fields
-dictionary of the capabilities this client uses. Shared tool input and output
-capture requires the recording notice and a scoped gateway advertising
+`Neosian-Capabilities: turn_records=1, hosted_capture=1, sealed_logs=1`, a
+Structured Fields dictionary of the capabilities this client uses. Shared tool
+input and output capture requires the recording notice and a scoped gateway advertising
 turn records. If that gateway stops advertising records, these turns stay
 queued. A host that varies the document by the header keys its
 ETag by the value and answers `Vary: Neosian-Capabilities`. The client keeps
@@ -314,6 +314,12 @@ the value with the ETag of the installed document, and its first fetch after
 the value changes sends no ETag. The optional workspace POST accepts
 `{name, repository_key}` and returns `{profile}`, the new alias. Revocation
 posts an empty body with the calling bearer and accepts HTTP 200 or 204.
+
+For an account with full encryption the document also has a `logs_endpoint` (HTTPS,
+same origin, no query). Memory and history are then kept there as entries that
+this machine seals with the person's own keys, and files on the machine answer what
+an agent reads and searches. The host sees how many entries there are, how long they
+are and when they came.
 
 Discovery may add `chat_endpoint` and `chat_connect_uri` for chats between
 people's agents. The verification link then ends in this machine's messaging key

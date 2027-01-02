@@ -75,7 +75,7 @@ impl FileStore {
         limits: &limits::Records,
     ) -> Result<Written, Error> {
         write.check().map_err(Error::Value)?;
-        let rehearsed = matches!(self.doing, Doing::Rehearsed);
+        let rehearsed = matches!(self.doing, Doing::Rehearsed(_));
         let _held = self.lock()?;
         let directory = self.conversation_dir(conversation_id)?;
         if !self.records_enabled()? {
@@ -223,7 +223,22 @@ impl FileStore {
             None
         };
         if rehearsed {
-            return Ok(written(&write.draft, State::Open, check.next_seq()));
+            let fresh: u64 = fresh.iter().map(|record| sizes.record(record)).sum();
+            let mut answer = written(&write.draft, State::Open, check.next_seq());
+            answer.stored_bytes = stored + fresh;
+            if let Some((turn, parent_charge)) = seal_turn {
+                answer.state = State::Sealed;
+                answer.stored_bytes += sizes.header(state.actor.as_deref()) + parent_charge;
+                answer.turn = Some(Header {
+                    turn,
+                    created_at: self.now(),
+                    actor: state.actor,
+                    redacted: false,
+                    records: check.next_seq(),
+                    bytes: check.bytes(),
+                });
+            }
+            return Ok(answer);
         }
         let mut freed = 0;
         let opened = opening.is_some();

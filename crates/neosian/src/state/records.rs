@@ -12,6 +12,7 @@
 //! reaches a restore or the sweep.
 
 use super::State;
+use crate::chat::host::Fail;
 use crate::conversation::Error;
 use crate::conversation::rank::Order;
 use crate::conversation::turn_records::sweep::SweepPage;
@@ -22,8 +23,10 @@ use crate::conversation::turn_records::{
 use crate::limits;
 use crate::postgres::PostgresStore;
 use crate::remote::RemoteStore;
-use crate::remote::records::{Answered, Failure, RecordPage, RecordQuery};
+use crate::remote::records::{Answered, Failure, RecordPage, RecordQuery, Refusal};
 use crate::remote::selection::Selection;
+use crate::sealed_log::follow;
+use crate::sealed_log::store::{SealedStore, is_away, scope_of, scope_of_all};
 use crate::store::FileStore;
 use crate::store::error::{Error as StoreError, MemoryError};
 
@@ -33,11 +36,13 @@ pub use reader::HistoryReader;
 /// Hits a search answers when it names no `limit`, as the route answers.
 const HITS: usize = 20;
 
-/// A store selected directly: a FileStore, a PostgresStore or a server.
+/// A store selected directly: a FileStore, a PostgresStore or a server. Or the sealed logs
+/// that an account with full encryption has in place of a server's store.
 pub enum Source {
     File(FileStore),
     Postgres(Box<PostgresStore>),
     Remote(Box<RemoteStore>),
+    Sealed(Box<SealedStore>),
 }
 
 /// Why a record method did not answer.
@@ -58,6 +63,36 @@ impl From<Error> for Fault {
 impl From<StoreError> for Fault {
     fn from(error: StoreError) -> Self {
         Self::Local(error.into())
+    }
+}
+
+/// What the host of sealed logs answers, as a server's store would have said it, so that
+/// a turn waits for it in the same way.
+impl From<follow::Error> for Fault {
+    fn from(error: follow::Error) -> Self {
+        let (status, code) = match &error {
+            follow::Error::Host(fail) if fail.code() == "logs_full" => (413, "storage_exceeded"),
+            follow::Error::Host(Fail::Refused { status, .. })
+                if matches!(status, 401 | 403 | 429) =>
+            {
+                (*status, "refused")
+            }
+            follow::Error::Host(fail) if is_away(fail) => {
+                return Self::Remote(Failure::Transport(error.into()));
+            }
+            follow::Error::Host(_) | follow::Error::Stopped(_) => (503, "sealed_log"),
+            _ => return Self::Local(error.into()),
+        };
+        Self::Remote(Failure::Refused(Box::new(Refusal {
+            status,
+            retry_after: None,
+            code: Some(code.into()),
+            message: match Error::from(error) {
+                Error::Memory(said) => said.message,
+                other => other.text(),
+            },
+            details: serde_json::Value::Null,
+        })))
     }
 }
 
@@ -109,6 +144,7 @@ enum Kept<'a> {
     File(&'a FileStore, limits::Records),
     Postgres(&'a PostgresStore, limits::Records),
     Remote(&'a RemoteStore),
+    Sealed(&'a SealedStore),
 }
 
 impl Source {
@@ -136,6 +172,7 @@ impl Source {
             Self::File(store) => store,
             Self::Postgres(store) => store.as_ref(),
             Self::Remote(store) => store.as_ref(),
+            Self::Sealed(store) => store.as_ref(),
         }
     }
 
@@ -148,6 +185,9 @@ impl Source {
             Self::File(store) => reader::file(store),
             Self::Postgres(store) => reader::postgres(store),
             Self::Remote(store) => Ok(reader::remote(store)),
+            Self::Sealed(store) => Ok(Some(Keeper {
+                kept: Kept::Sealed(store),
+            })),
         }
     }
 
@@ -156,7 +196,9 @@ impl Source {
         match self {
             Self::File(_) => FileStore::records_absent().into(),
             Self::Postgres(_) => PostgresStore::records_absent().into(),
-            Self::Remote(_) => MemoryError::configuration(Failure::Unsupported.to_string()).into(),
+            Self::Remote(_) | Self::Sealed(_) => {
+                MemoryError::configuration(Failure::Unsupported.to_string()).into()
+            }
         }
     }
 }
@@ -167,6 +209,7 @@ impl Records for Keeper<'_> {
             Kept::File(store, limits) => Ok(store.write_records(id, write, limits)?),
             Kept::Postgres(store, limits) => Ok(store.write_records(id, write, limits)?),
             Kept::Remote(store) => store.write_records(id, &write).map_err(Fault::Remote),
+            Kept::Sealed(store) => Ok(store.write_part(id, &write)?),
         }
     }
 
@@ -183,6 +226,19 @@ impl Records for Keeper<'_> {
             Kept::Postgres(store, _) => paged(id, read, visit, &mut |read, items| {
                 store.read_records(id, read, items)
             }),
+            Kept::Sealed(store) => {
+                // Its files answer, once they have what other computers wrote.
+                let mut answer = Ok(());
+                let scope = scope_of(id).map_err(Error::from)?;
+                let found = store.conversations(&scope, |files| {
+                    answer = paged(id, read, visit, &mut |read, items| {
+                        files.read_records(id, read, items)
+                    });
+                    Ok(())
+                });
+                found.map_err(Error::from)?;
+                answer
+            }
             Kept::Remote(store) => {
                 // The visitor's own fault stops the read and is answered as
                 // it was raised, never as the server's.
@@ -221,6 +277,17 @@ impl Records for Keeper<'_> {
                 Ok(store.answer_records(&search)?)
             }
             Kept::Remote(store) => store.answer_records(query).map_err(Fault::Remote),
+            Kept::Sealed(store) => {
+                let search = local(query)?;
+                let ids = search.conversations.as_deref().unwrap_or_default();
+                let found = match scope_of_all(ids).map_err(Error::from)? {
+                    Some(scope) => {
+                        store.conversations(&scope, |files| files.search_records(&search))
+                    }
+                    None => Ok(vec![]),
+                };
+                Ok(found.map_err(Error::from)?.into())
+            }
         }
     }
 
@@ -229,6 +296,7 @@ impl Records for Keeper<'_> {
             Kept::File(store, limits) => Ok(store.restore_records(id, restore, limits)?),
             Kept::Postgres(store, limits) => Ok(store.restore_records(id, restore, limits)?),
             Kept::Remote(store) => store.restore_records(id, &restore).map_err(Fault::Remote),
+            Kept::Sealed(_) => Err(SealedStore::absent().into()),
         }
     }
 
@@ -239,12 +307,16 @@ impl Records for Keeper<'_> {
             Kept::Remote(store) => store
                 .sweep_records(limit, cursor, write)
                 .map_err(Fault::Remote),
+            // Drafts end where the log says it, and on every computer there.
+            Kept::Sealed(_) => Err(SealedStore::absent().into()),
         }
     }
 
     fn index(&self, bytes: u64) -> Result<Indexed, Fault> {
         match &self.kept {
-            Kept::File(..) => Err(Error::from(PostgresStore::search_absent()).into()),
+            Kept::File(..) | Kept::Sealed(_) => {
+                Err(Error::from(PostgresStore::search_absent()).into())
+            }
             Kept::Postgres(store, _) => Ok(store.index_records(bytes)?),
             Kept::Remote(store) => store.index_records(bytes).map_err(Fault::Remote),
         }

@@ -47,17 +47,16 @@ pub struct Place<'a> {
     pub account: &'a str,
     pub log: &'a str,
     pub id: &'a str,
-    /// Its number in the log. In a history nobody knows it before the host gives it.
-    pub number: Option<u64>,
+    /// Its number in the log.
+    pub number: u64,
 }
 
 impl Place<'_> {
     fn bytes(&self, key: u32) -> Vec<u8> {
         let label = format!("{LABEL}{}", self.kind.as_str());
-        let (key, number) = (key.to_string(), self.number.map(|one| one.to_string()));
-        let mut parts = vec![&label, self.account, self.log, &key, self.id];
-        parts.extend(number.as_deref());
-        joined(&parts.iter().map(|part| part.as_bytes()).collect::<Vec<_>>())
+        let (key, number) = (key.to_string(), self.number.to_string());
+        let parts = [&label, self.account, self.log, &key, self.id, &number];
+        joined(&parts.map(|part: &str| part.as_bytes()))
     }
 }
 

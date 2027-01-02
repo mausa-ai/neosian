@@ -10,6 +10,7 @@
 use crate::conversation::{Error, Redaction};
 use crate::postgres::PostgresStore;
 use crate::remote::RemoteStore;
+use crate::sealed_log::store::{SealedStore, scope_of};
 use crate::state::State;
 use crate::state::records::Source;
 use crate::store::FileStore;
@@ -25,6 +26,7 @@ pub(super) enum Trail<'a> {
     File(&'a FileStore),
     Postgres(&'a PostgresStore),
     Remote(&'a RemoteStore),
+    Sealed(&'a SealedStore),
 }
 
 type Visit<'v> = dyn FnMut(Vec<Redaction>) -> Result<(), Error> + 'v;
@@ -35,6 +37,7 @@ impl<'a> Trail<'a> {
             Source::File(store) => Self::File(store),
             Source::Postgres(store) => Self::Postgres(store),
             Source::Remote(store) => Self::Remote(store),
+            Source::Sealed(store) => Self::Sealed(store),
         }
     }
 
@@ -56,6 +59,11 @@ impl<'a> Trail<'a> {
             }),
             Self::Postgres(store) => paged(0, visit, |after| store.trail_page(id, after, PAGE)),
             Self::Remote(store) => visit(legacy(store, id)?),
+            Self::Sealed(store) => Ok(store.conversations(&scope_of(id)?, |files| {
+                paged(TrailAt::default(), visit, |at| {
+                    files.trail_page(id, at, PAGE)
+                })
+            })?),
         }
     }
 }

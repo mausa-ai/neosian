@@ -1,8 +1,8 @@
 //! The conversations of one project, in files here and as a log on the host (DESIGN
-//! §40.60). Parts of turns come in from several computers at once, and nobody waits for
-//! another: the log's own order is the one that every computer applies.
+//! §40.60). Parts of turns come in from several computers at once. The log has one order,
+//! so every computer gives the turns the same numbers.
 
-use std::ops::Range;
+use std::cmp::Reverse;
 use std::path::PathBuf;
 
 use super::chain::{At, Stop};
@@ -11,17 +11,16 @@ use super::follow::{Error, Files, Follow, Read, Result, Wanted};
 use super::keeper::INSTEAD;
 use super::said::{HistoryChange, Part, Said};
 use crate::conversation::Error as TurnError;
-use crate::conversation::rows_header::RecordHeader;
 use crate::conversation::turn_records::{TurnRecord, Write, Written};
 use crate::limits::Records;
-use crate::store::erasure::selection;
+use crate::store::erasure::{TurnMark, selection};
 use crate::store::error::Error as StoreError;
 use crate::store::fileio::{atomic_write, private_mkdir};
 use crate::store::time::Stamp;
 use crate::store::{Applied, Doing, FileStore};
 
 /// The same on every computer: one that took less would have other turns than the rest.
-const LIMITS: Records = Records {
+pub const LIMITS: Records = Records {
     draft_seconds: 86_400,
     max_turn_bytes: 64 << 20,
     max_record_turn_bytes: 1 << 30,
@@ -40,7 +39,7 @@ pub type History<'a> = Follow<'a, Turns<'a>>;
 
 /// What an entry did to the files here.
 pub enum Done {
-    Part(std::result::Result<Written, TurnError>),
+    Part(Written),
     Erased(usize),
     Nothing,
 }
@@ -55,16 +54,17 @@ fn erase(files: &FileStore, id: &str, turns: Option<&[u64]>, by: &str) -> Result
     let Some(named) = turns else {
         return Ok(files.redact_turns(id, None, None, who(by))?);
     };
-    let standing = files.standing_turns(id)?.into_iter();
+    let standing = files.turn_marks(id)?.into_iter();
     let turns: Vec<_> = standing
-        .filter(|one| named.contains(&one.turn))
+        .filter(|one| one.draft.is_some() && named.contains(&one.turn))
         .map(|one| one.turn as i64)
         .collect();
     Ok(files.redact_turns(id, None, Some(&turns), who(by))?)
 }
 
 impl Turns<'_> {
-    fn part(&self, files: &FileStore, id: &str, part: &Part, by: &str) -> Result<Done> {
+    /// None if the files refuse it.
+    fn part(&self, files: &FileStore, id: &str, part: &Part, by: &str) -> Result<Option<Written>> {
         let records = part.records.iter().map(TurnRecord::from_json);
         let records: std::result::Result<Vec<_>, _> = records.collect();
         let write = Write {
@@ -81,9 +81,30 @@ impl Turns<'_> {
             stamp: who(by).map(str::to_string),
         };
         match files.write_records(id, write, &LIMITS) {
+            Ok(written) => Ok(Some(written)),
             Err(error @ (TurnError::Io(_) | TurnError::Memory(_))) => Err(error.into()),
-            // A refusal changes nothing, here and on every other computer.
-            answer => Ok(Done::Part(answer)),
+            Err(_) => Ok(None),
+        }
+    }
+
+    /// The end of a turn that was erased, where this computer may have read a part of it
+    /// before, or all of it.
+    fn end_of_erased(
+        &self,
+        files: &FileStore,
+        id: &str,
+        end: &Part,
+        by: &str,
+    ) -> Result<Option<Written>> {
+        let only = |discard| Part {
+            draft: end.draft.clone(),
+            discard,
+            ..Part::default()
+        };
+        self.part(files, id, &only(true), by)?;
+        match self.part(files, id, end, by)? {
+            None => self.part(files, id, &only(false), by),
+            made => Ok(made),
         }
     }
 }
@@ -107,18 +128,22 @@ impl Files for Turns<'_> {
             text: None,
         }));
         let done = match &said.change {
-            HistoryChange::Part { conversation, part } => {
-                if said.erased {
-                    // This computer may have read the beginning before it was erased.
-                    let draft = part.draft.clone();
-                    let gone = Part {
-                        draft,
-                        discard: true,
-                        ..Part::default()
-                    };
-                    self.part(&files, conversation, &gone, &said.by)?;
+            HistoryChange::Part {
+                conversation,
+                part,
+                turn,
+            } => {
+                let made = match said.erased {
+                    true => self.end_of_erased(&files, conversation, part, &said.by)?,
+                    false => self.part(&files, conversation, part, &said.by)?,
+                };
+                // Whoever wrote it rehearsed it, with the same files. A refusal or another
+                // turn says that the files here are not the same.
+                let made = made.ok_or(Stop::Wrong)?;
+                if made.turn.as_ref().map(|one| one.turn) != *turn {
+                    return Err(Stop::Wrong.into());
                 }
-                self.part(&files, conversation, part, &said.by)?
+                Done::Part(made)
             }
             HistoryChange::Gone { .. } => Done::Nothing,
             HistoryChange::Erase {
@@ -134,47 +159,39 @@ impl Files for Turns<'_> {
 }
 
 impl History<'_> {
-    /// One part of a turn, on the host and here. The answers are the file store's own.
+    /// One part of a turn, on the host and here. The answers are the file store's own. What
+    /// is there already is not added again.
     pub fn write(&self, id: &str, write: Write) -> Result<Written> {
         write.check().map_err(TurnError::Value)?;
         let held = self.hold()?;
-        let by = write.opening_actor().unwrap_or_default();
-        let is_question = write.records.is_empty() && !write.seal && !write.discard;
-        let part = |records: &[TurnRecord], is_last: bool| Part {
-            draft: write.draft.clone(),
-            records: records.iter().map(|one| one.to_json(None)).collect(),
-            turn_bytes: write.turn_bytes,
-            seal: write.seal && is_last,
-            discard: write.discard,
-        };
-        let pieces: Vec<_> = {
-            let cuts = cuts(&write.records);
-            let last = cuts.len() - 1;
-            let pieces = cuts.into_iter().enumerate();
-            pieces
-                .map(|(at, one)| part(&write.records[one], at == last))
-                .collect()
-        };
         self.catch_up(&held, "")?;
-        let asked = match is_question {
-            true => self.files.files.doing(Doing::Now),
-            false => self.files.files.doing(Doing::Rehearsed),
+        let rehearse = |write: &Write, at| {
+            let files = self.files.files.doing(Doing::Rehearsed(at));
+            files.write_records(id, write.clone(), &LIMITS)
         };
-        let mut answer = asked.write_records(id, write, &LIMITS)?;
-        if is_question {
-            return Ok(answer);
-        }
+        let by = write.opening_actor().unwrap_or_default();
+        let pieces = pieces(&write);
+        // Either all of it gets in or nothing.
+        let mut answer = rehearse(&write, Stamp::now())?;
         let (mut stored, mut freed) = (0, 0);
-        for part in pieces {
-            let change = HistoryChange::Part {
-                conversation: id.into(),
-                part,
-            };
-            let done = self.add(&held, false, &mut |_| Ok(Some(wanted(change.clone(), &by))))?;
+        for piece in &pieces {
+            let done = self.add(&held, &mut |_| {
+                let at = Stamp::now();
+                answer = rehearse(piece, at)?;
+                if answer.stored_bytes + answer.freed_bytes == 0 {
+                    return Ok(None);
+                }
+                let change = HistoryChange::Part {
+                    conversation: id.into(),
+                    part: part(piece),
+                    turn: answer.turn.as_ref().map(|one| one.turn),
+                };
+                Ok(Some(wanted(at, &by, change)))
+            })?;
             if let Some(Done::Part(made)) = done {
-                answer = made?;
-                stored += answer.stored_bytes;
-                freed += answer.freed_bytes;
+                stored += made.stored_bytes;
+                freed += made.freed_bytes;
+                answer = made;
             }
         }
         (answer.stored_bytes, answer.freed_bytes) = (stored, freed);
@@ -191,97 +208,157 @@ impl History<'_> {
         by: Option<&str>,
     ) -> Result<usize> {
         let (through, named) = selection(through, turns)?;
-        let is_whole = through.is_none() && named.is_none();
         let held = self.hold()?;
-        let (mut walk, mut is_last) = (Walk::default(), false);
+        self.catch_up(&held, "")?;
+        let is_one = |one: &TurnMark| match &named {
+            Some(named) => named.contains(&one.turn),
+            None => through.is_none_or(|through| one.turn <= through),
+        };
+        // A turn that ends while this goes on is not one of them.
+        let turns = match (through, &named) {
+            (None, None) => None,
+            _ => {
+                let marks = self.files.files.turn_marks(id)?.into_iter();
+                let standing = marks.filter(|one| one.draft.is_some() && is_one(one));
+                Some(standing.map(|one| one.turn).collect())
+            }
+        };
+        let mut search = Search {
+            id,
+            turns,
+            at: At::default(),
+            found: vec![],
+        };
+        let mut count = None;
         loop {
-            let done = self.add(&held, true, &mut |at| {
+            let mut sent = 0;
+            let done = self.add(&held, &mut |at| {
                 // The files are as the log says at this place.
-                let mut standing = self.files.files.standing_turns(id)?;
-                standing.retain(|one| match &named {
-                    Some(named) => named.contains(&one.turn),
-                    None => through.is_none_or(|through| one.turn <= through),
-                });
-                self.walk(&mut walk, at, id, is_whole, &standing)?;
-                if standing.is_empty() && walk.found.is_empty() {
+                let marks = self.files.files.turn_marks(id)?;
+                self.search(&mut search, at, &marks)?;
+                let is_there = |one: &TurnMark| one.draft.is_some() && search.is_named(one.turn);
+                if search.found.is_empty() && !marks.iter().any(is_there) {
                     return Ok(None);
                 }
-                // The turns are named with the last texts. Stopped before, it is done again.
-                is_last = walk.found.len() <= INSTEAD;
-                let numbers = standing.iter().map(|one| one.turn);
                 let change = HistoryChange::Erase {
                     conversation: id.into(),
-                    turns: match is_last {
-                        true => (!is_whole).then(|| numbers.collect()),
-                        false => Some(vec![]),
-                    },
+                    turns: search.turns.clone(),
                 };
-                let first = walk.found.iter().take(INSTEAD);
+                let first = search.first();
+                sent = first.len();
+                let instead = first.iter().map(|one| (one.number, one.body.clone()));
                 Ok(Some(Wanted {
-                    instead: first.cloned().collect(),
-                    ..wanted(change, by.unwrap_or_default())
+                    instead: instead.collect(),
+                    ..wanted(Stamp::now(), by.unwrap_or_default(), change)
                 }))
             })?;
-            match done {
-                Some(Done::Erased(count)) if is_last => return Ok(count),
-                None => return Ok(0),
-                _ => drop(walk.found.drain(..INSTEAD)),
+            if let Some(Done::Erased(made)) = done {
+                count.get_or_insert(made);
+            }
+            // The first entry erased them everywhere. Any more only take out of the log what
+            // no computer has in its files.
+            search.turns = Some(vec![]);
+            search.found.drain(..sent);
+            if search.found.is_empty() {
+                return Ok(count.unwrap_or_default());
             }
         }
     }
 
-    /// Go on through the log until `until`, and find the entries that have a text of the
-    /// turns in `standing`, or of anything in the conversation.
-    fn walk(
-        &self,
-        walk: &mut Walk,
-        until: &At,
-        id: &str,
-        is_whole: bool,
-        standing: &[RecordHeader],
-    ) -> Result<()> {
-        let (Walk { at, found }, log) = (walk, self.log());
+    /// Go on through the log until `until`, where the turns are `marks`, and find what has
+    /// to lose its text.
+    fn search(&self, search: &mut Search<'_>, until: &At, marks: &[TurnMark]) -> Result<()> {
+        let mut at = search.at.clone();
         if at.number == until.number {
             return Ok(());
         }
-        self.each(at, &mut |at, given| {
-            let mut said: Said<HistoryChange> = log.next(at, given, |number| self.key(number))?;
+        let open = self.files.files.open_drafts(search.id)?;
+        let log = self.log();
+        self.each(&mut at, &mut |at, given| {
+            let mut said: Said<HistoryChange> =
+                log.next(at, given, |number| self.keys.get(number))?;
             let goes_on = at.number < until.number;
-            let HistoryChange::Part { conversation, part } = &said.change else {
+            let HistoryChange::Part {
+                conversation,
+                part,
+                turn,
+            } = &said.change
+            else {
                 return Ok(goes_on);
             };
-            let turn = standing.iter().find(|one| one.draft == part.draft);
-            let is_lost = conversation == id && (is_whole || turn.is_some());
-            if !is_lost || said.erased || part.discard {
+            if conversation != search.id || said.erased || part.discard {
                 return Ok(goes_on);
             }
-            let end = turn.filter(|_| part.seal);
+            let made = marks
+                .iter()
+                .find(|one| one.draft.as_ref() == Some(&part.draft));
+            // What is neither a turn nor becomes one was erased or given up before, and
+            // nobody has it any more.
+            let stays = match made {
+                Some(made) => !search.is_named(made.turn),
+                None => search.turns.is_some() && open.contains(&part.draft),
+            };
+            if stays {
+                return Ok(goes_on);
+            }
+            let end = marks.iter().find(|one| Some(one.turn) == *turn);
             if let Some(end) = end {
+                // That there was a turn stays, and who wrote it.
                 said.by = end.actor.clone().unwrap_or_default();
             }
             said.change.forget(end.is_some());
             said.erased = true;
             let number = key_number(&given.body).map_err(|_| Error::from(Stop::Wrong))?;
-            let key = self.key(number).ok_or(Stop::Key(number))?;
+            let key = self.keys.get(number).ok_or(Stop::Key(number))?;
             let place = log.place(&given.id, given.number);
-            found.push((given.number, close(&key, number, &place, &said.text())));
+            search.found.push(Found {
+                number: given.number,
+                is_end: end.is_some(),
+                body: close(&key, number, &place, &said.text()),
+            });
             Ok(goes_on)
-        })
+        })?;
+        search.at = at;
+        Ok(())
     }
 }
 
-/// How far the log was searched for what is erased, and what was found.
-#[derive(Default)]
-struct Walk {
+/// What is erased, how far the log was searched for it, and what was found.
+struct Search<'a> {
+    id: &'a str,
+    /// None is the whole conversation.
+    turns: Option<Vec<u64>>,
     at: At,
-    /// Entries as they are without their text.
-    found: Vec<(u64, Vec<u8>)>,
+    found: Vec<Found>,
 }
 
-fn wanted(change: HistoryChange, by: &str) -> Wanted<HistoryChange> {
+/// An entry as it is without its text.
+struct Found {
+    number: u64,
+    /// It ends a turn.
+    is_end: bool,
+    body: Vec<u8>,
+}
+
+impl Search<'_> {
+    fn is_named(&self, turn: u64) -> bool {
+        self.turns.as_ref().is_none_or(|all| all.contains(&turn))
+    }
+
+    /// Those that one request takes. It may be the last one for now, and every computer has
+    /// to find the same turns all the same. An end that was erased makes one from nothing,
+    /// so the ends go first. Then the newest: no part may be missing before another.
+    fn first(&mut self) -> &[Found] {
+        self.found
+            .sort_by_key(|one| (!one.is_end, Reverse(one.number)));
+        &self.found[..self.found.len().min(INSTEAD)]
+    }
+}
+
+fn wanted(at: Stamp, by: &str, change: HistoryChange) -> Wanted<HistoryChange> {
     Wanted {
         said: Said {
-            at: Stamp::now(),
+            at,
             by: by.into(),
             before: None,
             erased: false,
@@ -291,16 +368,37 @@ fn wanted(change: HistoryChange, by: &str) -> Wanted<HistoryChange> {
     }
 }
 
-/// Runs of records, each small enough for one entry. One run where there are none.
-fn cuts(records: &[TurnRecord]) -> Vec<Range<usize>> {
-    let (mut cuts, mut from, mut size) = (vec![], 0, 0);
-    for (at, record) in records.iter().enumerate() {
+fn part(write: &Write) -> Part {
+    Part {
+        draft: write.draft.clone(),
+        records: write.records.iter().map(|one| one.to_json(None)).collect(),
+        turn_bytes: write.turn_bytes,
+        seal: write.seal,
+        discard: write.discard,
+    }
+}
+
+/// The same in pieces that are each small enough for one entry.
+fn pieces(write: &Write) -> Vec<Write> {
+    let (mut pieces, mut size) = (vec![vec![]], 0);
+    for record in &write.records {
         if size > 0 && size + record.text.len() > PART_BYTES {
-            cuts.push(from..at);
-            (from, size) = (at, 0);
+            pieces.push(vec![]);
+            size = 0;
         }
         size += record.text.len();
+        pieces
+            .last_mut()
+            .expect("one at least")
+            .push(record.clone());
     }
-    cuts.push(from..records.len());
-    cuts
+    let last = pieces.len() - 1;
+    let pieces = pieces.into_iter().enumerate();
+    pieces
+        .map(|(at, records)| Write {
+            records,
+            seal: write.seal && at == last,
+            ..write.clone()
+        })
+        .collect()
 }

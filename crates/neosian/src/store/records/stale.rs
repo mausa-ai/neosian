@@ -21,7 +21,7 @@ use crate::store::time::Stamp;
 
 /// The drafts in `drafts` by id, each with whether its state is there: a
 /// state, or a records file left without a state or a seal's header.
-fn found(drafts: &Path) -> Result<Vec<(String, bool)>, Error> {
+pub(super) fn found(drafts: &Path) -> Result<Vec<(String, bool)>, Error> {
     let entries = match fs::read_dir(drafts) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),

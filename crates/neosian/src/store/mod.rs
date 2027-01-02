@@ -83,8 +83,8 @@ pub struct FileStore {
 #[derive(Clone)]
 pub enum Doing {
     Now,
-    /// Every check and the answer of a change to a document, and nothing of it is kept.
-    Rehearsed,
+    /// Every check and the answer as at this time, and nothing of it is kept.
+    Rehearsed(Stamp),
     /// What another computer did before, as an entry says.
     Again(Applied),
 }
@@ -127,7 +127,10 @@ impl FileStore {
 
     /// The time of what is written.
     fn now(&self) -> Stamp {
-        self.applied().map_or_else(Stamp::now, |one| one.at)
+        match &self.doing {
+            Doing::Now => Stamp::now(),
+            Doing::Rehearsed(at) | Doing::Again(Applied { at, .. }) => *at,
+        }
     }
 
     /// None for a path never written or since deleted; a redacted

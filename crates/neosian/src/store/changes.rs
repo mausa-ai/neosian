@@ -63,7 +63,7 @@ impl FileStore {
         mut writes: Vec<WriteOp>,
         change: Change,
     ) -> Result<(), Error> {
-        if matches!(self.doing, Doing::Rehearsed) {
+        if matches!(self.doing, Doing::Rehearsed(_)) {
             return Ok(());
         }
         writes.extend(self.change_writes(scope, change)?);

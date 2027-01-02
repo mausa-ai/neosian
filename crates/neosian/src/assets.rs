@@ -38,6 +38,9 @@ pub const BOARD: &str = include_str!(concat!(env!("NEOSIAN_ASSETS"), "/prompts/b
 /// `assets/prompts/remote.yaml`: directing one's own agents from the host's page.
 pub const REMOTE: &str = include_str!(concat!(env!("NEOSIAN_ASSETS"), "/prompts/remote.yaml"));
 
+/// `assets/prompts/sealed.yaml`: memory and history with full encryption.
+pub const SEALED: &str = include_str!(concat!(env!("NEOSIAN_ASSETS"), "/prompts/sealed.yaml"));
+
 /// The binary's own skills, `assets/skills/*.md`, by name: the
 /// directory the MCP server lists after the mounts' (§24.3). A unit test
 /// keeps this list equal to the directory.

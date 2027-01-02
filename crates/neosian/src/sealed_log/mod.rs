@@ -5,15 +5,26 @@ pub mod chain;
 pub mod entry;
 pub mod follow;
 pub mod history;
+pub mod index;
 pub mod keeper;
 pub mod memory;
 pub mod said;
+mod state;
+pub mod store;
+pub mod wire;
+mod words;
 
 #[cfg(test)]
+mod erasing_tests;
+#[cfg(test)]
 mod history_tests;
+#[cfg(test)]
+mod index_tests;
 #[cfg(test)]
 mod memory_tests;
 #[cfg(test)]
 mod shelf;
+#[cfg(test)]
+mod store_tests;
 #[cfg(test)]
 mod tests;

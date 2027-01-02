@@ -1,0 +1,12 @@
+# What neosian says of memory and history with full encryption (DESIGN §40.60).
+unreachable: "Could not reach the host, and with full encryption nothing is kept here alone. Nothing was changed; try again."
+newer: "A newer neosian wrote something here that this one does not know. Update with neosian update."
+key: "This machine does not have the newest keys to this. Your user can allow it with neosian chat connect."
+wrong: "What the host gave does not fit together, so nothing of it was taken. Tell your user: something on the host was changed or is missing."
+back: "The host has less than this machine has already read, so nothing was read or written. If the host was restored from a backup, your user signs in again with neosian login. Otherwise tell your user."
+answer: "The host gave an answer that this neosian does not understand."
+large: "This is too large to be kept in one piece with full encryption."
+full: "There is no room left in the account. Your user can delete something or ask for more."
+not_here: "A store with full encryption does not do this."
+no_project: "This conversation belongs to no project, so it is not kept with full encryption."
+no_history: "These documents belong to no project, so they have no conversations."

@@ -199,7 +199,9 @@ impl Session<'_> {
         }
         let permitted = capture && !doc.capture_locked_off && !notice.is_empty();
         let needs_records = permitted && shared_tools;
-        let records = needs_records && host::records(&self.agent, &doc.state_url, token)?;
+        // A sealed log always holds records, and nobody else could say so.
+        let records = needs_records
+            && (doc.logs_endpoint.is_some() || host::records(&self.agent, &doc.state_url, token)?);
         let recording = apply::capture(&mut doc.profiles, permitted, records)?;
         if !self.automatic && !doc.profiles.is_empty() {
             steps::notice(ui, &self.discovery.name, &notice)
@@ -230,6 +232,7 @@ impl Session<'_> {
             device,
             state_url: doc.state_url.clone(),
             feedback_endpoint: doc.feedback_endpoint.clone(),
+            logs_endpoint: doc.logs_endpoint.clone(),
             default_profile: doc.default_profile.clone(),
             managed: doc.profiles.keys().cloned().collect(),
             installed: Default::default(),

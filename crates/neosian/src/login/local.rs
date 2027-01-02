@@ -39,6 +39,9 @@ pub struct State {
     /// Optional feedback endpoint from the machine document; absent when disabled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feedback_endpoint: Option<String>,
+    /// Where the sealed logs are, for an account with full encryption.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logs_endpoint: Option<String>,
     /// None for an account that includes messages and nothing else.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_profile: Option<String>,

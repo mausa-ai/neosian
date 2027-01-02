@@ -13,7 +13,7 @@ use crate::limits::RECORD_TURN_BYTES;
 /// an opening that names none stores, as `append_turn` stamps it. That is
 /// what a store takes. The remote client fills `actor` with the named,
 /// unstamped actor: the server stamps it, and `stamp` is never sent.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Write {
     pub draft: String,
     pub records: Vec<TurnRecord>,

@@ -53,11 +53,14 @@ pub fn agent(seconds: u64) -> Result<ureq::Agent> {
         .new_agent())
 }
 
+/// The largest answer that is read: a page of a sealed log has up to 4 MiB, in base64.
+const BODY: u64 = 8 * 1024 * 1024;
+
 pub fn body<T: DeserializeOwned>(response: &mut Response) -> Result<T> {
     response
         .body_mut()
         .with_config()
-        .limit(4 * 1024 * 1024)
+        .limit(BODY)
         .read_json()
         .map_err(|_| "invalid or oversized host response".into())
 }
@@ -182,6 +185,10 @@ pub struct Machine {
     pub state_url: String,
     #[serde(default)]
     pub feedback_endpoint: Option<String>,
+    /// Where memory and history are as sealed logs; only for an account with full
+    /// encryption, which has them nowhere else.
+    #[serde(default)]
+    pub logs_endpoint: Option<String>,
     /// `messages` for an account that includes messages and nothing else: it
     /// has no profiles, and this machine's memory stays as it is.
     #[serde(default)]
@@ -227,7 +234,7 @@ pub struct Repository {
 /// What this client states it can do (DESIGN §40.54 item 18). It is sent on
 /// the machine document request only, never on discovery, device, token,
 /// revocation, workspace creation or the state wire.
-pub const CAPABILITIES: &str = "turn_records=1, hosted_capture=1";
+pub const CAPABILITIES: &str = "turn_records=1, hosted_capture=1, sealed_logs=1";
 
 pub fn fetch(
     agent: &ureq::Agent,
@@ -257,8 +264,10 @@ pub fn fetch(
         .map(str::to_string);
     let doc: Machine = body(&mut response)?;
     endpoint(host, &doc.state_url, false)?;
-    if let Some(feedback) = &doc.feedback_endpoint {
-        endpoint(host, feedback, false)?;
+    for optional in [&doc.feedback_endpoint, &doc.logs_endpoint] {
+        optional
+            .iter()
+            .try_for_each(|url| endpoint(host, url, false))?;
     }
     if doc.machine_format != 1
         || !display(&doc.account.id, 128)

@@ -1,24 +1,54 @@
 //! A host for tests, that only keeps the logs, as the server does.
 
 use std::cell::Cell;
-use std::sync::Mutex;
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 use super::chain::Given;
-use super::keeper::{Added, Adding, Keeper, News};
+use super::entry::Kind;
+use super::keeper::{Added, Adding, Keeper, Kept, New, News};
 use super::said::hash;
 use crate::chat::host::{Fail, Result};
 
 /// What the server does, in a few lines.
 #[derive(Default)]
 pub struct Shelf {
-    pub entries: Mutex<Vec<Given>>,
+    logs: Mutex<BTreeMap<String, Stored>>,
     pub asked: AtomicU64,
 }
 
+struct Stored {
+    kind: Kind,
+    entries: Vec<Given>,
+}
+
+fn refused(code: &str) -> Fail {
+    Fail::Refused {
+        status: 409,
+        code: code.into(),
+    }
+}
+
 impl Shelf {
-    pub fn change(&self, change: impl FnOnce(&mut Vec<Given>)) {
-        change(&mut self.entries.lock().unwrap());
+    /// A host that has one log already.
+    pub fn with(log: &str, kind: Kind) -> Self {
+        let shelf = Self::default();
+        shelf.make(log, kind).unwrap();
+        shelf
+    }
+
+    fn all(&self) -> MutexGuard<'_, BTreeMap<String, Stored>> {
+        self.logs.lock().unwrap()
+    }
+
+    pub fn change(&self, log: &str, change: impl FnOnce(&mut Vec<Given>)) {
+        change(&mut self.all().get_mut(log).unwrap().entries);
+    }
+
+    /// The entries of a log, as they are now.
+    pub fn entries(&self, log: &str) -> Vec<Given> {
+        self.all()[log].entries.iter().map(same).collect()
     }
 }
 
@@ -32,9 +62,37 @@ fn same(one: &Given) -> Given {
 }
 
 impl Keeper for Shelf {
-    fn news(&self, _log: &str, after: u64) -> Result<News> {
+    fn logs(&self) -> Result<Vec<Kept>> {
+        let all = self.all();
+        let all = all.iter().map(|(id, one)| Kept {
+            id: id.clone(),
+            kind: one.kind.as_str().into(),
+        });
+        Ok(all.collect())
+    }
+
+    fn make(&self, log: &str, kind: Kind) -> Result<()> {
+        let mut all = self.all();
+        if kind == Kind::Index && all.values().any(|one| one.kind == kind) {
+            return Err(refused("log_taken"));
+        }
+        let entries = vec![];
+        all.entry(log.into()).or_insert(Stored { kind, entries });
+        Ok(())
+    }
+
+    fn remove(&self, log: &str) -> Result<()> {
+        self.all().remove(log);
+        Ok(())
+    }
+
+    fn news(&self, log: &str, after: u64) -> Result<News> {
         self.asked.fetch_add(1, Ordering::Relaxed);
-        let entries = self.entries.lock().unwrap();
+        let all = self.all();
+        let entries = &all
+            .get(log)
+            .ok_or_else(|| refused("log_not_found"))?
+            .entries;
         let new = entries.iter().filter(|one| one.number > after);
         Ok(News {
             last: entries.len() as u64,
@@ -43,51 +101,74 @@ impl Keeper for Shelf {
         })
     }
 
-    fn add(&self, _log: &str, adding: &Adding<'_>) -> Result<Added> {
-        let mut entries = self.entries.lock().unwrap();
-        let [new] = adding.entries else {
+    fn add(&self, log: &str, adding: &Adding<'_>) -> Result<Added> {
+        let mut all = self.all();
+        let stored = all.get_mut(log).ok_or_else(|| refused("log_not_found"))?;
+        let entries = &mut stored.entries;
+        let [New { id, body }] = adding.entries else {
             panic!("one at a time")
         };
-        if let Some(there) = entries.iter().find(|one| one.id == new.id) {
-            return Ok(Added::At(there.number));
-        }
-        let number = entries.len() as u64 + 1;
-        if adding.after.is_some_and(|after| after != number - 1) {
+        let is_there = entries.iter().any(|one| one.id == *id);
+        if is_there || adding.after != entries.len() as u64 {
             return Ok(Added::Moved);
         }
         for (number, body) in adding.instead {
             entries[*number as usize - 1].body = body.clone();
         }
+        let number = adding.after + 1;
         entries.push(Given {
             number,
-            id: new.id.clone(),
-            hash: hash(&new.body),
-            body: new.body.clone(),
+            id: id.clone(),
+            hash: hash(body),
+            body: body.clone(),
         });
         Ok(Added::At(number))
     }
 }
 
-/// A host whose answers get lost, before or after it stored what came.
-pub struct Lossy<'a> {
+/// A host in front of another, where `add` goes wrong or something happens after it.
+pub struct Before<'a, F> {
     pub host: &'a Shelf,
-    pub lose: Cell<u32>,
-    pub stores: bool,
+    pub add: F,
 }
 
-impl Keeper for Lossy<'_> {
+impl<F: Fn(&Shelf, &str, &Adding<'_>) -> Result<Added>> Keeper for Before<'_, F> {
+    fn logs(&self) -> Result<Vec<Kept>> {
+        self.host.logs()
+    }
+
+    fn make(&self, log: &str, kind: Kind) -> Result<()> {
+        self.host.make(log, kind)
+    }
+
+    fn remove(&self, log: &str) -> Result<()> {
+        self.host.remove(log)
+    }
+
     fn news(&self, log: &str, after: u64) -> Result<News> {
         self.host.news(log, after)
     }
 
     fn add(&self, log: &str, adding: &Adding<'_>) -> Result<Added> {
-        if self.lose.get() == 0 {
-            return self.host.add(log, adding);
+        (self.add)(self.host, log, adding)
+    }
+}
+
+/// A host whose next answers get lost, after it stored what came or before.
+pub fn lossy<'a>(
+    host: &'a Shelf,
+    lose: &'a Cell<u32>,
+    stores: bool,
+) -> Before<'a, impl Fn(&Shelf, &str, &Adding<'_>) -> Result<Added> + 'a> {
+    let add = move |host: &Shelf, log: &str, adding: &Adding<'_>| {
+        if lose.get() == 0 {
+            return host.add(log, adding);
         }
-        self.lose.set(self.lose.get() - 1);
-        if self.stores {
-            self.host.add(log, adding)?;
+        lose.set(lose.get() - 1);
+        if stores {
+            host.add(log, adding)?;
         }
         Err(Fail::Unreachable)
-    }
+    };
+    Before { host, add }
 }

@@ -28,7 +28,8 @@ struct Example {
 struct Wrong {
     why: String,
     kind: String,
-    second: Entry,
+    after: usize,
+    next: Entry,
 }
 
 #[derive(Deserialize)]
@@ -93,7 +94,8 @@ fn read<C: Change>(all: &Examples, example: &Example) -> Vec<Said<C>> {
     };
     let all = example.entries.iter().map(read).collect();
     let last = example.entries.last().unwrap();
-    assert_eq!((at.number, at.hash), (last.number, Some(last.hash.clone())));
+    let hash = Some(last.hash.clone());
+    assert_eq!((at.number, at.hash, at.key), (last.number, hash, 2));
     all
 }
 
@@ -151,15 +153,17 @@ fn what_is_wrong_is_not_applied() {
             }
         };
         let mut at = At::default();
-        assert_eq!(stops(&mut at, &example.entries[0]), None, "{}", wrong.why);
+        for entry in &example.entries[..wrong.after] {
+            assert_eq!(stops(&mut at, entry), None, "{}", wrong.why);
+        }
         let before = at.clone();
         let newer = ["an unknown change", "a later version"].contains(&wrong.why.as_str());
         let why = if newer { Stop::Newer } else { Stop::Wrong };
-        let stop = stops(&mut at, &wrong.second);
+        let stop = stops(&mut at, &wrong.next);
         assert_eq!(stop, Some(why), "{} in {}", wrong.why, wrong.kind);
         assert_eq!(at, before);
     }
-    assert!(all.wrong.len() > 30);
+    assert!(all.wrong.len() > 40);
 }
 
 #[test]

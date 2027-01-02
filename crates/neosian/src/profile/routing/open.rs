@@ -12,6 +12,8 @@ use crate::postgres::PostgresStore;
 use crate::profile::files::Endpoint;
 use crate::profile::resolve::Resolved;
 use crate::remote::RemoteStore;
+use crate::sealed_log::store::SealedStore;
+use crate::sealed_log::wire::SignedIn;
 use crate::state::State;
 use crate::state::records::Source;
 use crate::store::FileStore;
@@ -21,6 +23,7 @@ enum Opening {
     File(std::path::PathBuf),
     Remote { url: String, token: String },
     Postgres { dsn: String, schema: String },
+    Sealed(Box<SealedStore>),
 }
 
 impl Resolved {
@@ -55,6 +58,26 @@ impl Resolved {
         Ok(HistoryRecords::new(self.routed(|_| true)?))
     }
 
+    /// Where the sealed logs are, if the account has full encryption.
+    fn logs_endpoint(&self) -> Option<&str> {
+        self.login.as_ref()?.logs_endpoint.as_deref()
+    }
+
+    /// The store of an account with full encryption: its files lie in the home, one folder
+    /// for each account.
+    fn sealed(&self) -> Result<SealedStore, Error> {
+        let missing = || MemoryError::configuration("machine disconnected; run neosian login");
+        let login = self.login.as_ref().ok_or_else(missing)?;
+        let credential = self.machine_credential().ok_or_else(missing)?;
+        let logs = self.logs_endpoint().ok_or_else(missing)?;
+        let host = SignedIn::new(credential, logs)
+            .map_err(|fail| MemoryError::configuration(fail.text()))?;
+        let account = &login.account.id;
+        let computer = login.device.as_ref().map_or("unknown", |one| &one.id);
+        let home = self.home.join("sealed").join(account);
+        Ok(SealedStore::new(home, account, computer, Box::new(host)))
+    }
+
     fn routed(&self, opens: impl Fn(&str) -> bool) -> Result<Arc<Routed>, Error> {
         self.check().map_err(MemoryError::configuration)?;
         let mut openings = BTreeMap::new();
@@ -66,6 +89,11 @@ impl Resolved {
             };
             let opening = match &self.bindings[id].endpoint {
                 Endpoint::File { root } => Opening::File(root.clone()),
+                Endpoint::Http { .. } if self.logs_endpoint().is_some() => {
+                    // It asks for the credential itself, each time it needs one.
+                    credential()?;
+                    Opening::Sealed(Box::new(self.sealed()?))
+                }
                 Endpoint::Http { url, .. } => Opening::Remote {
                     url: url.clone(),
                     token: credential()?,
@@ -80,6 +108,7 @@ impl Resolved {
         let mut sources = BTreeMap::new();
         for (id, opening) in openings {
             let source = match opening {
+                Opening::Sealed(store) => Source::Sealed(store),
                 Opening::File(root) => Source::File(FileStore::open(&root)?),
                 Opening::Remote { url, token } => Source::Remote(Box::new(
                     RemoteStore::profile_connect(&url, &token, self.machine_credential())?,

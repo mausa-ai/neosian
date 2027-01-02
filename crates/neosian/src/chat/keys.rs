@@ -103,6 +103,11 @@ impl Keyring {
         self.first + self.seeds.len() as u64 - 1
     }
 
+    /// The seeds by the generations they belong to.
+    pub fn generations(&self) -> impl Iterator<Item = (u64, &Key)> {
+        (self.first..).zip(&self.seeds)
+    }
+
     pub fn newest_first(&self) -> impl Iterator<Item = &Key> {
         self.seeds.iter().rev()
     }

@@ -1,6 +1,6 @@
 //! Reading a log from the host without believing it (DESIGN §40.60): the numbers go on
-//! without a gap, each body is the one that was sent, and where the order matters each
-//! entry names the one before it.
+//! without a gap, each body is the one that was sent, each entry names the one before it,
+//! and nobody goes back to an older key.
 
 use super::entry::{Kind, Place, key_number, open};
 use super::said::{Change, Said, Unread, hash};
@@ -23,6 +23,8 @@ pub enum Stop {
     Newer,
     /// Something was left out, changed, or put where it does not belong.
     Wrong,
+    /// The host has less than this computer read there before.
+    Back,
 }
 
 impl From<Unread> for Stop {
@@ -34,11 +36,12 @@ impl From<Unread> for Stop {
     }
 }
 
-/// How far a log was read: the newest number, and the hash of that entry.
+/// How far a log was read: the newest number, the hash of that entry, and its key's number.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct At {
     pub number: u64,
     pub hash: Option<String>,
+    pub key: u32,
 }
 
 pub struct Log<'a> {
@@ -54,13 +57,8 @@ impl Log<'_> {
             account: self.account,
             log: self.id,
             id,
-            number: self.is_ordered().then_some(number),
+            number,
         }
-    }
-
-    /// Whether each entry is written after one certain other.
-    pub fn is_ordered(&self) -> bool {
-        self.kind != Kind::History
     }
 
     /// What the entry after `at` says. `at` goes on only if everything about it is right.
@@ -74,19 +72,23 @@ impl Log<'_> {
             return Err(Stop::Wrong);
         }
         let number = key_number(&given.body).map_err(|_| Stop::Wrong)?;
+        // A computer that was removed still has the key from before.
+        if number < at.key {
+            return Err(Stop::Wrong);
+        }
         let key = key_of(number).ok_or(Stop::Key(number))?;
         let place = self.place(&given.id, given.number);
         let text = open(&key, &place, &given.body).map_err(|_| Stop::Wrong)?;
         let said = Said::<C>::read(&text)?;
         // Of an erased one only the hash is left, and the next entry vouches for it.
         let is_sent = said.erased || hash(&given.body) == given.hash;
-        let is_next = !self.is_ordered() || said.before == at.hash;
-        if !is_sent || !is_next {
+        if !is_sent || said.before != at.hash {
             return Err(Stop::Wrong);
         }
         *at = At {
             number: given.number,
             hash: Some(given.hash.clone()),
+            key: number,
         };
         Ok(said)
     }
