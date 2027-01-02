@@ -7,15 +7,18 @@ use super::chain::Given;
 use super::entry::Kind;
 use super::follow::Keys;
 use super::keeper::{Added, Adding, Keeper, Kept, News};
-use super::store::{Person, index_keys};
+use super::store::{Person, SealedStore, index_keys};
 use super::words::say;
 use crate::chat::crypto::{b64, unb64};
 use crate::chat::host::{Fail, Host, Result};
 use crate::chat::machine;
-use crate::login::local::MachineCredential;
+use crate::login::local::{MachineCredential, State};
+use crate::store::error::MemoryError;
 
 /// The most seconds that one request takes: a whole answer has several megabytes.
 const SECONDS: u64 = 60;
+
+type StoreResult<T> = std::result::Result<T, crate::store::error::Error>;
 
 pub struct SignedIn {
     credential: MachineCredential,
@@ -34,11 +37,29 @@ impl SignedIn {
     }
 }
 
+impl SealedStore {
+    /// The store of an account with full encryption: its files lie in the home, one folder
+    /// for each account.
+    pub fn of_login(login: &State, credential: MachineCredential) -> StoreResult<Self> {
+        let logs = login.logs_endpoint.as_deref().unwrap_or_default();
+        let account = &login.account.id;
+        let computer = login.device.as_ref().map_or("unknown", |one| &one.id);
+        let home = credential.home.join("sealed").join(account);
+        let host = SignedIn::new(credential, logs)
+            .map_err(|fail| MemoryError::configuration(fail.text()))?;
+        Ok(Self::new(home, account, computer, Box::new(host)))
+    }
+}
+
 impl Person for SignedIn {
     fn index_keys(&self) -> Result<Keys> {
         let home = &self.credential.home;
         let machine = machine::signed_in(home, SECONDS)?;
         Ok(index_keys(&machine.keyring(home)?))
+    }
+
+    fn go_on(&self) {
+        super::fetch::spawn(&self.credential.home);
     }
 }
 
@@ -116,6 +137,9 @@ impl Keeper for SignedIn {
             body["instead"] = instead
                 .map(|(number, body)| json!({"number": number, "body": b64(body)}))
                 .collect();
+        }
+        if !adding.reminders.is_empty() {
+            body["reminders"] = json!(adding.reminders);
         }
         let path = format!("{log}/entries");
         match self.host()?.post::<AddedAnswer>(&path, &body) {

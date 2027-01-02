@@ -142,8 +142,12 @@ pub(super) fn offered(
     if !offer.approved {
         if memory {
             let host = shown(&state.discovery.name);
+            let why = match state.logs_endpoint {
+                Some(_) => say("import_not_sealed"),
+                None => fill("import_not_chosen", &[("host", &host)]),
+            };
             ui.step(&say("step_import"))
-                .and_then(|()| ui.mark(Mark::Ok, &fill("import_not_chosen", &[("host", &host)])))
+                .and_then(|()| ui.mark(Mark::Ok, &why))
                 .map_err(lost)?;
         }
         return Ok((

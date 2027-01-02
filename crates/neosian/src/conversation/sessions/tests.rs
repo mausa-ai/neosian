@@ -63,7 +63,7 @@ fn a_sessions_document_names_what_it_continues() {
         "claude-code",
         "s",
         started,
-        Some(&format!("  {long}\nmore")),
+        ("", Some(&format!("  {long}\nmore"))),
         3,
         "- recorded: prompt\n- size: 4 bytes\n",
         &["a".to_string()],
@@ -76,10 +76,11 @@ fn a_sessions_document_names_what_it_continues() {
         )
     );
     assert!(
-        sessions_document("codex", "s", started, None, 1, "", &[]).contains("- last prompt: -\n")
+        sessions_document("codex", "s", started, ("", None), 1, "", &[])
+            .contains("- last prompt: -\n")
     );
     assert!(
-        sessions_document("codex", "s", started, Some(" \n"), 1, "", &[])
+        sessions_document("codex", "s", started, ("", Some(" \n")), 1, "", &[])
             .contains("- last prompt: -\n")
     );
 }

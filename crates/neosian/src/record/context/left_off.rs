@@ -25,6 +25,7 @@ use crate::conversation::recall::View;
 use crate::conversation::sessions::SESSIONS_PREFIX;
 use crate::conversation::views::{Older, project_conversation};
 use crate::conversation::{Error, Turn};
+use crate::sealed_log::store::COMING;
 use crate::state::State;
 use crate::state::records::Records;
 use crate::store::Entry;
@@ -164,8 +165,27 @@ pub(super) fn display_actor(actor: &str) -> &str {
 
 /// The "where we left off" block, at most `budget_chars` long: every
 /// chosen session as log lines under an even share of what the frame
-/// lines leave (the fold line says what is hidden).
+/// lines leave (the fold line says what is hidden). Where the history is
+/// still on its way to this machine, it says that and keeps nobody waiting.
 pub fn render_left_off(
+    history: History,
+    scope: &str,
+    own: &str,
+    source: &str,
+    budget_chars: isize,
+) -> Result<String, Error> {
+    match render_sessions(history, scope, own, source, budget_chars) {
+        Err(Error::Memory(error)) if error.code == COMING => Ok([
+            prompt("start_header"),
+            error.message,
+            prompt("start_footer"),
+        ]
+        .join("\n")),
+        rendered => rendered,
+    }
+}
+
+fn render_sessions(
     history: History,
     scope: &str,
     own: &str,

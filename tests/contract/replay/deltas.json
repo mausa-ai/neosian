@@ -3086,5 +3086,147 @@
     ],
     "literal": "{\"items\": [], \"total\": 0}",
     "decision": "#485"
+  },
+  {
+    "case": "redact named deduplicated",
+    "at": [
+      "changed"
+    ],
+    "literal": {
+      "conversations/f064376c-4558-4af0-873e-f4721ba98d07/redactions.jsonl": [
+        [
+          {
+            "neosian_format": 1,
+            "created_at": "<TS>",
+            "actor": "cli:eraser",
+            "turns": [
+              1,
+              3
+            ]
+          }
+        ]
+      ],
+      "conversations/f064376c-4558-4af0-873e-f4721ba98d07/turns.jsonl": [
+        [
+          {
+            "neosian_format": 1,
+            "turn": 1,
+            "created_at": "<TS>",
+            "messages": [],
+            "actor": "codex:f064376c-4558-4af0-873e-f4721ba98d07",
+            "redacted": true
+          },
+          {
+            "neosian_format": 1,
+            "turn": 2,
+            "created_at": "<TS>",
+            "messages": [
+              {
+                "role": "user",
+                "content": "turn 2: leaves leaves train write is target the the tuesday train the",
+                "reasoning": null,
+                "tool_calls": [],
+                "tool_call_id": null
+              },
+              {
+                "role": "assistant",
+                "content": null,
+                "reasoning": null,
+                "tool_calls": [
+                  {
+                    "id": "toolu_0201",
+                    "name": "Read",
+                    "arguments": {
+                      "file_path": "/work/demo/file1.py"
+                    }
+                  }
+                ],
+                "tool_call_id": null
+              },
+              {
+                "role": "tool",
+                "content": "keeps is train in on tuesday is tuesday leaves catalog while keeps deploy the id the eight keeps and in catalog leaves cache leaves the target milliseconds the is the is in ttl deploy on the every and service service every on lives id while build eight on keeps service service in eight build the answers every milliseconds and build every release and is on release tuesday build service every service",
+                "reasoning": null,
+                "tool_calls": [],
+                "tool_call_id": "toolu_0201"
+              },
+              {
+                "role": "assistant",
+                "content": "done with turn 2",
+                "reasoning": null,
+                "tool_calls": [],
+                "tool_call_id": null
+              }
+            ],
+            "actor": "codex:f064376c-4558-4af0-873e-f4721ba98d07"
+          },
+          {
+            "neosian_format": 1,
+            "turn": 3,
+            "created_at": "<TS>",
+            "messages": [],
+            "actor": "codex:f064376c-4558-4af0-873e-f4721ba98d07",
+            "redacted": true
+          }
+        ]
+      ],
+      "user%3Areference/proj%3Ademo/documents/sessions/f064376c-4558-4af0-873e-f4721ba98d07.md": [
+        [
+          {
+            "neosian_format": 1,
+            "version": 4,
+            "created_at": "<TS>",
+            "updated_at": "<TS>",
+            "actor": "cli:eraser"
+          },
+          "# codex session f064376c-4558-4af0-873e-f4721ba98d07\n\n- agent: codex\n- conversation: f064376c-4558-4af0-873e-f4721ba98d07\n- started: <TS>\n- last prompt: -\n- turns: 3"
+        ]
+      ],
+      "user%3Areference/proj%3Ademo/versions/sessions/f064376c-4558-4af0-873e-f4721ba98d07.jsonl": [
+        [
+          {
+            "neosian_format": 1,
+            "path": "sessions/f064376c-4558-4af0-873e-f4721ba98d07",
+            "version": 1,
+            "action": "created",
+            "content": "# codex session f064376c-4558-4af0-873e-f4721ba98d07\n\n- agent: codex\n- conversation: f064376c-4558-4af0-873e-f4721ba98d07\n- started: <TS>\n- last prompt: turn 1: catalog target tuesday every the id milliseconds ttl ttl is\n- turns: 1\n",
+            "actor": "codex:f064376c-4558-4af0-873e-f4721ba98d07#1",
+            "created_at": "<TS>",
+            "redacted": false
+          },
+          {
+            "neosian_format": 1,
+            "path": "sessions/f064376c-4558-4af0-873e-f4721ba98d07",
+            "version": 2,
+            "action": "modified",
+            "content": "# codex session f064376c-4558-4af0-873e-f4721ba98d07\n\n- agent: codex\n- conversation: f064376c-4558-4af0-873e-f4721ba98d07\n- started: <TS>\n- last prompt: turn 2: leaves leaves train write is target the the tuesday train the\n- turns: 2\n",
+            "actor": "codex:f064376c-4558-4af0-873e-f4721ba98d07#2",
+            "created_at": "<TS>",
+            "redacted": false
+          },
+          {
+            "neosian_format": 1,
+            "path": "sessions/f064376c-4558-4af0-873e-f4721ba98d07",
+            "version": 3,
+            "action": "modified",
+            "content": "# codex session f064376c-4558-4af0-873e-f4721ba98d07\n\n- agent: codex\n- conversation: f064376c-4558-4af0-873e-f4721ba98d07\n- started: <TS>\n- last prompt: turn 3: deploy every leaves the log eight the the milliseconds ledger\n- turns: 3\n",
+            "actor": "codex:f064376c-4558-4af0-873e-f4721ba98d07#3",
+            "created_at": "<TS>",
+            "redacted": false
+          },
+          {
+            "neosian_format": 1,
+            "path": "sessions/f064376c-4558-4af0-873e-f4721ba98d07",
+            "version": 4,
+            "action": "modified",
+            "content": "# codex session f064376c-4558-4af0-873e-f4721ba98d07\n\n- agent: codex\n- conversation: f064376c-4558-4af0-873e-f4721ba98d07\n- started: <TS>\n- last prompt: -\n- turns: 3\n",
+            "actor": "cli:eraser",
+            "created_at": "<TS>",
+            "redacted": false
+          }
+        ]
+      ]
+    },
+    "decision": "#494"
   }
 ]

@@ -227,7 +227,7 @@ pub(super) fn sync_dirs(directories: &[&std::path::Path]) -> Result<(), Error> {
     #[cfg(unix)]
     for directory in directories {
         if directory.is_dir() {
-            fs::File::open(directory)?.sync_all()?;
+            crate::store::fileio::flush(&fs::File::open(directory)?, directory)?;
             #[cfg(test)]
             SYNCED.with(|synced| synced.borrow_mut().push(directory.to_path_buf()));
         }

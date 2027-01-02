@@ -156,6 +156,9 @@ enum Command {
     /// Land the closed turns queued under a home.
     #[command(name = "record-land", hide = true)]
     RecordLand(crate::record::landing::verb::Land),
+    /// Fetch what the sealed logs of the signed-in account hold.
+    #[command(name = "sealed-fetch", hide = true)]
+    SealedFetch(crate::sealed_log::fetch::Fetch),
     /// The login import's snapshot, for diagnostics; sends nothing.
     #[command(name = "login-snapshot", hide = true)]
     LoginSnapshot(crate::login::import::LoginSnapshot),
@@ -308,6 +311,7 @@ where
         #[cfg(unix)]
         Command::HarnessFile(args) => crate::harness::file::run(&args, &mut out, &mut err),
         Command::RecordLand(args) => crate::record::landing::verb::run(&args, &mut out, &mut err),
+        Command::SealedFetch(args) => Ok(crate::sealed_log::fetch::run(&args)),
         Command::LoginSnapshot(args) => crate::login::import::run(&args, &mut out, &mut err),
     };
     if person && code.is_ok() {

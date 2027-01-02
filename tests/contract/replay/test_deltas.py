@@ -1,4 +1,5 @@
-"""The delta list stays small, reviewed and exact (owner ruling on #448; #471, #473, #485, #486).
+"""The delta list stays small, reviewed and exact (owner ruling on #448; #471, #473, #485, #486,
+#494).
 
 Each entry names a frozen case and a path that `APPROVED` names, a literal
 that differs from the frozen value there, and its decision. A tool entry
@@ -28,6 +29,8 @@ EXPECTED: dict[str, Any] = json.loads((HERE / "expected.json").read_text())
 # (None for an answer's text). No other case or path may carry an entry.
 _TEXT = ("result", "content", 0, "text")
 _TOOLS = ("result", "tools")
+# Files that a command changes, by their names.
+FILES = "files"
 APPROVED: dict[tuple[str, tuple[Any, ...]], str | None] = {
     ("mcp recalls", ("output", 1, 1, *_TEXT)): None,
     ("serve mcp session", ("output", 10, 1, 0, *_TEXT)): None,
@@ -38,6 +41,8 @@ APPROVED: dict[tuple[str, tuple[Any, ...]], str | None] = {
     ("messages list json", ("output", 1, 0, "data")): None,
     ("messages args 11 json", ("output", 1, 0, "data")): None,
     ("messages args 12 json", ("output", 1, 0, "data")): None,
+    # The files that an erasure changes: the session's document is one of them.
+    ("redact named deduplicated", ("changed",)): FILES,
     # What `messages` tells a person.
     **{(f"messages args {n} text", ("output", 1)): None for n in (0, 1, 11, 12)},
     **{
@@ -99,6 +104,10 @@ def test_each_delta_is_a_reviewed_literal_of_a_frozen_case() -> None:
         tool = APPROVED[key]
         if tool is None:
             assert isinstance(literal, str)
+        elif tool == FILES:
+            more = literal.keys() - frozen.keys()
+            assert all("/sessions/" in file for file in more), key
+            assert {file: literal[file] for file in frozen} == frozen
         else:
             assert frozen["name"] == literal["name"] == tool, key
             changed = {
@@ -139,9 +148,11 @@ def test_only_the_listed_values_change() -> None:
 
 def changes(value: Any) -> list[Any]:
     """Each way one listed value is changed: its text, or a tool's
-    description and each of its schema's fields."""
+    description and each of its schema's fields, or each file."""
     if isinstance(value, str):
         return [value + "\n[an answer no decision names]"]
+    if "description" not in value:
+        return [{**value, file: ["unlisted"]} for file in value]
     described = json.loads(json.dumps(value))
     described["description"] += " An unlisted sentence."
     made = [described]

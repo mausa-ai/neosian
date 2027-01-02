@@ -17,6 +17,7 @@ pub(crate) use scope_body::restore_scope_body;
 mod tests;
 
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -33,6 +34,14 @@ const AT_ONCE: usize = 3;
 /// sent again this often, if the server asks for no longer wait than this.
 const BUSY_TRIES: usize = 3;
 const BUSY_SECONDS: u64 = 2;
+
+/// Whether the server refused this program once because the account has full encryption.
+static REFUSED_AS_SEALED: AtomicBool = AtomicBool::new(false);
+
+/// Whether it did since somebody asked this last.
+pub fn was_refused_as_sealed() -> bool {
+    REFUSED_AS_SEALED.swap(false, Ordering::Relaxed)
+}
 
 enum Authorization {
     Static(String),
@@ -75,6 +84,11 @@ impl RemoteStore {
             .into());
         }
         Ok(store)
+    }
+    /// The person's computers keep memory and history in sealed logs, and this server
+    /// has none of it.
+    pub fn has_full_encryption(&self) -> bool {
+        self.capabilities["encryption"] == "full"
     }
     pub fn connect(url: &str, token: &str) -> Result<Self, Error> {
         Self::with_timeout(url, token, Duration::from_secs(30), None)
@@ -200,6 +214,14 @@ impl RemoteStore {
                 && let Ok(data) = &decoded
                 && data["error"].is_object()
             {
+                // Since the login was read, the person has chosen full encryption.
+                if let ("full_encryption", Authorization::Machine(login)) = (
+                    data["error"]["code"].as_str().unwrap_or_default(),
+                    &self.authorization,
+                ) {
+                    crate::login::local::note_change(&login.home);
+                    REFUSED_AS_SEALED.store(true, Ordering::Relaxed);
+                }
                 return Err(Failed::server(errors::decode(&data["error"])));
             }
             return Err(Failed::other(driver(ureq::Error::StatusCode(

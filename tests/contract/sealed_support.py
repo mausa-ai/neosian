@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 import uuid
 import zlib
 from collections.abc import Iterator
@@ -49,6 +50,11 @@ class SealedHost(ChatHost):
     logs: dict[str, Log] = field(default_factory=dict)
     # An answer to give to everything about logs, such as 503.
     away: int | None = None
+    # How many entries of a history one answer has at most, and how many seconds it takes.
+    few: int = 1_000
+    slow: float = 0
+    # What it was told of reminders for the person.
+    dates: dict[str, Any] = field(default_factory=dict)
 
     def reply(
         self,
@@ -69,6 +75,8 @@ class SealedHost(ChatHost):
             self.calls.append((path, token, tag, data))
             return 403, {"error": REFUSED}
         code, answer = super().reply(path, token, tag, data, capabilities)
+        if path == "/state/v1/capabilities" and code == 200 and self.is_full:
+            answer["encryption"] = "full"
         if path == "/machine" and code == 200 and self.is_full:
             answer["logs_endpoint"] = self.url + "/logs"
         if path == "/machine" and code == 200:
@@ -103,8 +111,12 @@ class SealedHost(ChatHost):
         return self.added(self.logs[parts[0]].entries, **data)
 
     def news(self, id: str, after: int) -> dict[str, Any]:
-        entries = self.logs[id].entries if id in self.logs else []
-        return {"id": id, "last": len(entries), "entries": entries[after:]}
+        log = self.logs.get(id, Log(""))
+        last, entries = len(log.entries), log.entries[after:]
+        if log.kind == "history":
+            time.sleep(self.slow)
+            entries = entries[: self.few]
+        return {"id": id, "last": last, "entries": entries}
 
     def added(
         self,
@@ -112,11 +124,13 @@ class SealedHost(ChatHost):
         after: int,
         entries: list[dict[str, str]],
         instead: list[dict[str, Any]] | None = None,
+        reminders: dict[str, Any] | None = None,
     ) -> tuple[int, Any]:
         if after != len(there):
             return 409, {"code": "log_moved", "details": {"last": len(there)}}
         for one in instead or []:
             there[one["number"] - 1]["body"] = one["body"]
+        self.dates |= reminders or {}
         for one in entries:
             sealed = b64(hashlib.sha256(unb64(one["body"])).digest())
             there.append({**one, "number": len(there) + 1, "hash": sealed})

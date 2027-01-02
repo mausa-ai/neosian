@@ -21,6 +21,7 @@ use crate::store::time::Stamp;
 use crate::text::{head, splitlines, strip};
 
 pub mod listing;
+pub mod prompts;
 
 pub const SESSIONS_PREFIX: &str = "sessions/";
 pub const HANDOFF_PATH: &str = "handoff";
@@ -41,13 +42,14 @@ pub fn sessions_path(session_id: &str) -> String {
 }
 
 /// The scope's per-session document: the listing the next agent finds
-/// in its index (memory documents, never a store method); `landed` is
-/// the `recorded` and `size` lines, or nothing (`listing.rs`).
+/// in its index (memory documents, never a store method); `prompts` are
+/// the line with the first prompt (`prompts.rs`) and the last prompt,
+/// `landed` is the `recorded` and `size` lines, or nothing (`listing.rs`).
 pub fn sessions_document(
     agent: &str,
     session_id: &str,
     started: Stamp,
-    last_prompt: Option<&str>,
+    (first_line, last_prompt): (&str, Option<&str>),
     turns: u64,
     landed: &str,
     continues: &[String],
@@ -58,7 +60,7 @@ pub fn sessions_document(
     let prompt = first.map_or("-", |line| head(line, PROMPT_LINE_CHARS));
     let mut text = format!(
         "# {agent} session {session_id}\n\n- agent: {agent}\n- conversation: {session_id}\n\
-         - started: {}\n- last prompt: {prompt}\n- turns: {turns}\n{landed}",
+         - started: {}\n{first_line}- last prompt: {prompt}\n- turns: {turns}\n{landed}",
         started.z()
     );
     for continued in continues {
@@ -76,6 +78,16 @@ fn pairs(text: &str) -> Vec<(&str, &str)> {
             Some((key, strip(value)))
         })
         .collect()
+}
+
+/// The `turns` line of a document, the last one as the document reads.
+fn turns_of(content: &str) -> Option<u64> {
+    let value = pairs(content)
+        .into_iter()
+        .rev()
+        .find(|(key, _)| *key == "turns")?
+        .1;
+    value.parse::<u64>().ok().filter(|n| n.to_string() == value)
 }
 
 /// Which sessions a sessions document says it continues, in order.

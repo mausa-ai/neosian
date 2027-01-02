@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Iterator
+import subprocess
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +21,8 @@ from tests.contract.test_machine_login import TRUST
 from tests.contract.test_profile_capture import until
 
 pytestmark = pytest.mark.contract
+
+DUE, LATER = "2026-01-02T09:00:00Z", "2045-01-02T09:00:00Z"
 
 
 @pytest.fixture
@@ -88,6 +92,15 @@ def talked(binary: Binary, prompt: str, answer: str) -> None:
     until(lambda: not waiting(binary), "the turn to arrive")
 
 
+def has(binary: Binary, word: bytes) -> bool:
+    """Whether the files of this computer have a word. They may change meanwhile."""
+    for file in Path(binary.environment()["NEOSIAN_HOME"], "sealed").rglob("*"):
+        with suppress(FileNotFoundError, IsADirectoryError):
+            if word in file.read_bytes():
+                return True
+    return False
+
+
 def turns(host: SealedHost) -> list[int]:
     """The numbers of the turns that came to their end."""
     return [said["turn"] for said in host.says("history") if "turn" in said]
@@ -148,9 +161,7 @@ def test_what_is_erased_is_gone_from_the_host_and_from_the_other_computer(
     assert "walrus" not in json.dumps(host.says("memory"))
     later(desk)
     assert "walrus" not in shown(desk, "/project/keys")
-    sealed = Path(desk.environment()["NEOSIAN_HOME"], "sealed")
-    files = [file for file in sealed.rglob("*") if file.is_file()]
-    assert files and not any(b"walrus" in file.read_bytes() for file in files)
+    assert has(desk, b"keys") and not has(desk, b"walrus")
 
 
 @pytest.mark.parametrize("away", [429, 500, 503])
@@ -196,9 +207,113 @@ def test_a_computer_that_was_removed_reads_nothing_new(
     assert host.sealed[public] != old
 
 
-def test_an_older_computer_is_told_why(binary: Binary, host: SealedHost) -> None:
+def test_the_host_hears_when_a_reminder_is_due_and_nothing_else(
+    binary: Binary, host: SealedHost
+) -> None:
+    """It sends the email that one is due, while every computer is off."""
+    signed_in(binary, host)
+
+    def remind(body: str, whom: str, due: str, *args: str) -> str:
+        send = ("messages", "send", "--json", "--body", body, "--for", whom)
+        done = run(binary, *send, "--due-at", due, *args, env=TRUST)
+        assert done.returncode == 0, done.stderr
+        return str(json.loads(done.stdout)["data"]["id"])
+
+    once = remind("Call the giraffe", "user", DUE)
+    daily = ("--repeat", "daily", "--timezone", "Europe/Paris")
+    each_day = remind("Feed the zebra", "user", LATER, *daily)
+    remind("Draw the okapi", "agent", DUE)
+    assert host.dates.keys() == {once, each_day}
+    assert host.dates[once] == {"due_at": DUE}
+    rule = host.dates[each_day].pop("repeat")
+    assert host.dates[each_day] == {"due_at": LATER}
+    assert rule.keys() <= {"every", "timezone", "first", "until", "date", "missed"}
+    at = (f"{once}.1", "--session", "worker", "--outcome", "zebra")
+    done = run(binary, "messages", "complete", *at, env=TRUST)
+    assert done.returncode == 0, done.stderr
+    assert host.dates[once] is None
+    assert not host.holds("giraffe", "zebra", "okapi", "claude")
+
+
+def test_a_new_computer_fetches_by_itself_what_there_is(
+    binary: Binary, desk: Binary, host: SealedHost
+) -> None:
+    signed_in(binary, host)
+    wrote(binary, "/project/plan", "Ship the giraffe page.")
+    talked(binary, "Draw a zebra.", "The zebra is drawn.")
+    signed_in(desk, host)
+    until(lambda: has(desk, b"giraffe") and has(desk, b"zebra"), "all of it")
+
+
+def test_a_long_history_keeps_nobody_waiting(
+    binary: Binary, desk: Binary, host: SealedHost
+) -> None:
+    signed_in(binary, host)
+    wrote(binary, "/project/plan", "Ship the giraffe page.")
+    for number in range(8):
+        talked(binary, f"Draw zebra {number}.", "The zebra is drawn.")
+    host.few, host.slow = (1, 1.0)
+    signed_in(desk, host)
+    refused = run(desk, "search", "zebra", env=TRUST)
+    assert refused.returncode != 0 and "still on their way" in refused.stderr
+    began = hook(desk, "SessionStart", source="startup").stdout
+    assert "still on their way" in began and "plan" in began
+    assert "giraffe" in shown(desk, "/project/plan")
+    host.few, host.slow = (1_000, 0)
+    until(lambda: run(desk, "search", "zebra", env=TRUST).returncode == 0, "all of it")
+    assert "Draw zebra 7." in hook(desk, "SessionStart", source="startup").stdout
+
+
+@contextmanager
+def agent(binary: Binary) -> Iterator[Callable[[dict[str, Any]], tuple[str, bool]]]:
+    """An agent's program, which starts neosian once and keeps it: what the memory tool
+    answers, and whether it failed."""
+    process = subprocess.Popen(
+        [str(binary.executable), "mcp", "--actor", "mcp:claude-code"],
+        cwd=binary.directory,
+        env={**binary.environment(), **TRUST},
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert process.stdin is not None and process.stdout is not None
+    given, said = process.stdin, process.stdout
+
+    def call(method: str, params: dict[str, Any]) -> Any:
+        request = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+        given.write(json.dumps(request) + "\n")
+        given.flush()
+        return json.loads(said.readline())["result"]
+
+    def ask(arguments: dict[str, Any]) -> tuple[str, bool]:
+        result = call("tools/call", {"name": "memory", "arguments": arguments})
+        return result["content"][0]["text"], result["isError"]
+
+    with process:
+        call("initialize", {})
+        yield ask
+        given.close()
+
+
+def test_a_computer_that_was_signed_in_before_goes_along(
+    binary: Binary, desk: Binary, host: SealedHost
+) -> None:
     host.is_full = False
     signed_in(binary, host)
-    host.is_full = True
-    refused = memory(binary, "view", "/project/plan")
-    assert refused.returncode != 0 and "full encryption" in refused.stderr
+    signed_in(desk, host)
+    with agent(desk) as ask:
+        assert ask({"command": "view", "path": "/"})[1] is False
+        host.is_full, host.etag = True, '"2"'
+        # The next program that opens memory asks what this computer has now.
+        wrote(binary, "/project/plan", "Ship it.")
+        assert "Ship it." in shown(binary, "/project/plan")
+        talked(binary, "Draw a zebra.", "The zebra is drawn.")
+        assert turns(host) == [1]
+        # One that has been open all the time goes on without a word about it.
+        assert "only you can read" in run(binary, "status", env=TRUST).stdout
+        text, failed = ask({"command": "view", "path": "/project/plan"})
+        assert not failed and "Ship it." in text, text
+        made = {"command": "create", "path": "/project/desk", "content": "From here."}
+        assert ask(made)[1] is False
+    later(binary)
+    assert "From here." in shown(binary, "/project/desk")

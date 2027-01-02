@@ -100,6 +100,10 @@ pub struct Applied {
 }
 
 impl FileStore {
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// The store at `root`, created private when absent.
     pub fn open(root: &Path) -> io::Result<Self> {
         let root = std::path::absolute(root)?;

@@ -148,6 +148,22 @@ pub fn remove(home: &Path, name: &str) -> Result<()> {
         Err(_) => Err("cannot remove private login configuration".into()),
     }
 }
+/// The file that says that the host has other memory for this account than the login knows.
+const CHANGED: &str = "changed";
+
+/// The next command that may refresh the login does so, however short ago it did.
+pub fn note_change(home: &Path) {
+    let _ = path(home, CHANGED).map(|file| fileio::atomic_write(&file, "", false));
+}
+
+pub fn has_changed(home: &Path) -> bool {
+    path(home, CHANGED).is_ok_and(|file| file.exists())
+}
+
+pub fn forget_change(home: &Path) -> Result<()> {
+    remove(home, CHANGED)
+}
+
 pub fn lock(home: &Path) -> Result<fs::File> {
     crate::store::lock::acquire(&path(home, "operation.lock")?)
         .map_err(|_| "cannot lock login configuration".into())
@@ -401,6 +417,7 @@ pub fn status(home: &Path, s: &State) -> Result<serde_json::Value> {
         serde_json::json!({"host":s.host,"name":s.discovery.name,"account":s.account,"state_url":s.state_url,
         "default_profile":s.default_profile,"managed":s.managed,"refreshed_at":s.refreshed_at,
         "device":s.device, "credential_source":s.credential_source,
+        "encryption":s.logs_endpoint.as_ref().map_or("standard", |_| "full"),
         "connected":s.token(home).is_ok(),"token_name":cred.as_ref().map(|c|&c.name),
         "expires_at":expiry.cloned(),"expires_soon":soon}),
     )

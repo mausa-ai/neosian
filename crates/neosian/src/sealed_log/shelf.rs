@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use super::chain::Given;
@@ -12,8 +12,9 @@ use super::said::hash;
 use crate::chat::host::{Fail, Result};
 
 /// What the server does, in a few lines.
-#[derive(Default)]
 pub struct Shelf {
+    /// How many entries an answer has at most, as a large one ends early.
+    pub few: AtomicUsize,
     logs: Mutex<BTreeMap<String, Stored>>,
     pub asked: AtomicU64,
 }
@@ -27,6 +28,16 @@ fn refused(code: &str) -> Fail {
     Fail::Refused {
         status: 409,
         code: code.into(),
+    }
+}
+
+impl Default for Shelf {
+    fn default() -> Self {
+        Self {
+            few: AtomicUsize::new(3),
+            logs: Mutex::default(),
+            asked: AtomicU64::new(0),
+        }
     }
 }
 
@@ -96,8 +107,10 @@ impl Keeper for Shelf {
         let new = entries.iter().filter(|one| one.number > after);
         Ok(News {
             last: entries.len() as u64,
-            // A few at a time, as a large answer ends early.
-            entries: new.take(3).map(same).collect(),
+            entries: new
+                .take(self.few.load(Ordering::Relaxed))
+                .map(same)
+                .collect(),
         })
     }
 

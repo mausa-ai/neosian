@@ -111,7 +111,10 @@ pub fn busy(root: &Path) {
 
 /// With every command: says that somebody is at work, and starts the day's look.
 pub fn along(verb: &str) {
-    if matches!(verb, "update" | "login" | "logout" | "record-land") {
+    if matches!(
+        verb,
+        "update" | "login" | "logout" | "record-land" | "sealed-fetch"
+    ) {
         return;
     }
     let Ok(root) = home::home() else { return };

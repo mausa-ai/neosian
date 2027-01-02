@@ -3,8 +3,8 @@
 //! Without the host the files answer, as they were when it last did. Most commands live
 //! only a moment, so nothing is kept in memory from one call to the next.
 
-use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use super::chain::Stop;
 use super::entry::{Kind, index_key};
@@ -14,25 +14,35 @@ use super::index::{Book, Index, Project};
 use super::keeper::Keeper;
 use super::memory::{Documents, Memory};
 use super::said::MemoryChange;
-use super::words::say;
+use super::words::{fill, say};
 use crate::chat::host::Fail;
 use crate::chat::keys::Keyring;
 use crate::conversation::Error as TurnError;
 use crate::conversation::turn_records::{Write, Written};
 use crate::store::FileStore;
 use crate::store::error::{Error as StoreError, MemoryError};
-use crate::store::fileio::{atomic_write, private_mkdir, remove_file, remove_tree};
+use crate::store::fileio::private_mkdir;
 use crate::store::grammar::Actor;
+use crate::store::lock::acquire_until;
 
-/// What a command asks for twice in a row is not asked for twice.
-const JUST_NOW: Duration = Duration::from_secs(2);
+mod files;
+
+use files::{is_marked, mark};
+
+/// How long an agent waits for a history that this computer does not have yet.
+const PATIENCE: Duration = Duration::from_secs(3);
 /// Projects and keys change seldom.
 const A_WHILE: Duration = Duration::from_secs(300);
+
+/// The code of the refusal to answer from a part of a history.
+pub const COMING: &str = "history_coming";
 
 /// The host as it is for one person: it keeps their logs, and hands over their own keys.
 pub trait Person: Keeper + Send + Sync {
     /// The keys of the index by the generations of the person's keys.
     fn index_keys(&self) -> crate::chat::host::Result<Keys>;
+    /// Have a process of its own fetch what is missing here.
+    fn go_on(&self);
 }
 
 pub fn index_keys(keyring: &Keyring) -> Keys {
@@ -77,9 +87,20 @@ impl From<Error> for StoreError {
                 "log_request_too_large" => refused("large"),
                 _ => MemoryError::configuration(fail.text()).into(),
             },
+            Error::Coming(here) => {
+                let here = here.map(|here| fill("coming_here", &[("here", &here.to_string())]));
+                let here = here.unwrap_or_default();
+                MemoryError {
+                    code: COMING,
+                    message: fill("coming", &[("here", &here)]),
+                    details: serde_json::json!({}),
+                }
+                .into()
+            }
+            // It is mended once before; this says it twice in a row.
+            Error::Torn | Error::Stopped(Stop::Wrong) => refused("wrong"),
             Error::Stopped(Stop::Newer) => refused("newer"),
             Error::Stopped(Stop::Key(_)) => refused("key"),
-            Error::Stopped(Stop::Wrong) => refused("wrong"),
             Error::Stopped(Stop::Back) => refused("back"),
         }
     }
@@ -103,17 +124,6 @@ pub fn is_away(fail: &Fail) -> bool {
     }
 }
 
-fn mark(file: &Path) -> Result<()> {
-    Ok(atomic_write(file, "", false).map_err(StoreError::Io)?)
-}
-
-/// Whether a file was marked within this time, by any command on this computer.
-fn is_marked(file: &Path, within: Duration) -> bool {
-    let at = std::fs::metadata(file).and_then(|one| one.modified());
-    let since = at.ok().and_then(|at| at.elapsed().ok());
-    since.is_some_and(|since| since < within)
-}
-
 impl SealedStore {
     pub fn new(home: PathBuf, account: &str, computer: &str, host: Box<dyn Person>) -> Self {
         Self {
@@ -135,11 +145,6 @@ impl SealedStore {
 
     fn by(&self, actor: &Actor) -> Actor {
         Actor::stamped(&crate::serve::stamp(&self.client, Some(actor.as_str())))
-    }
-
-    /// A file or folder beside the files of a log.
-    fn beside(&self, log: &str, what: &str) -> PathBuf {
-        self.home.join(format!("{log}.{what}"))
     }
 
     fn follow<'a, F>(&'a self, opened: &'a Opened, kind: Kind, files: F) -> Follow<'a, F> {
@@ -205,31 +210,6 @@ impl SealedStore {
         }
     }
 
-    /// Delete the files of logs that are no more: all in them was erased.
-    fn clear(&self) -> Result<()> {
-        let all = std::fs::read_dir(&self.home).map_err(StoreError::Io)?;
-        let all: Vec<_> = all
-            .collect::<std::io::Result<_>>()
-            .map_err(StoreError::Io)?;
-        // Read after them, it knows whatever another command makes meanwhile.
-        let book = Book::open(&self.home)?;
-        for entry in all {
-            let path = entry.path();
-            let name = path.file_name().unwrap_or_default().to_string_lossy();
-            let (log, what) = name.split_once('.').unwrap_or((&name, ""));
-            let is_left = what == "aside" && !is_marked(&self.beside(log, "anew"), A_WHILE);
-            if uuid::Uuid::try_parse(log).is_err() || book.has(log) && !is_left {
-                continue;
-            }
-            match path.is_dir() {
-                true => remove_tree(&path),
-                false => remove_file(&path),
-            }
-            .map_err(StoreError::Io)?;
-        }
-        Ok(())
-    }
-
     fn opened(&self, scope: &str, kind: Kind) -> Result<Opened> {
         let (project, book) = self.project(scope)?;
         let id = match kind {
@@ -247,70 +227,25 @@ impl SealedStore {
         })
     }
 
-    /// Work with the files of a log, and once more where a fresh look mends it.
-    fn with<T>(
-        &self,
-        scope: &str,
-        kind: Kind,
-        mut work: impl FnMut(&Opened) -> Result<T>,
-    ) -> Result<T> {
-        let opened = self.opened(scope, kind)?;
-        match work(&opened) {
-            Err(Error::Stopped(Stop::Wrong)) => return self.anew(scope, kind, &opened, work),
-            Err(Error::Stopped(Stop::Key(_))) => {}
-            // Another log took its place: everything in it was erased.
-            Err(Error::Host(fail)) if fail.code() == "log_not_found" => {}
-            done => return done,
-        }
-        remove_file(&self.index_mark()).map_err(StoreError::Io)?;
-        work(&self.opened(scope, kind)?)
-    }
-
-    /// The files are not what they should be, or the host is wrong. Everything is there, so
-    /// they are made once more. They come back if that does not go well either.
-    fn anew<T>(
-        &self,
-        scope: &str,
-        kind: Kind,
-        opened: &Opened,
-        mut work: impl FnMut(&Opened) -> Result<T>,
-    ) -> Result<T> {
-        let (folder, aside) = (self.home.join(&opened.id), self.beside(&opened.id, "aside"));
-        let tried = self.beside(&opened.id, "anew");
-        if is_marked(&tried, A_WHILE) {
-            return work(opened);
-        }
-        let moved = |from: &Path, to: &Path| -> Result<()> {
-            let _held = self.history(opened).hold()?;
-            remove_tree(to).map_err(StoreError::Io)?;
-            Ok(std::fs::rename(from, to).map_err(StoreError::Io)?)
-        };
-        mark(&tried)?;
-        moved(&folder, &aside)?;
-        let again = self.opened(scope, kind).and_then(|opened| work(&opened));
-        match &again {
-            Err(_) => moved(&aside, &folder)?,
-            Ok(_) => remove_tree(&aside).map_err(StoreError::Io)?,
-        }
-        again
-    }
-
-    /// Have what other computers did, if the host answers.
-    fn look(
-        &self,
-        opened: &Opened,
-        is_known: bool,
-        refresh: impl FnOnce() -> Result<()>,
-    ) -> Result<()> {
-        let asked = self.beside(&opened.id, "asked");
-        if is_known && is_marked(&asked, JUST_NOW) {
+    /// Have everything here: first what agents remember, which is little, then what was said.
+    pub fn fetch(&self) -> Result<()> {
+        private_mkdir(&self.home).map_err(StoreError::Io)?;
+        let only = acquire_until(&self.home.join("fetch.lock"), Some(Instant::now()));
+        let Some(_only) = only.map_err(StoreError::Io)? else {
             return Ok(());
+        };
+        let book = self.with_index(|index| index.refresh(&self.client))?;
+        for scope in book.projects.keys() {
+            self.documents(scope, |_| Ok(()))?;
         }
-        match refresh() {
-            Err(Error::Host(fail)) if is_known && is_away(&fail) => {}
-            answer => answer?,
+        let said = book
+            .projects
+            .iter()
+            .filter(|(_, one)| one.history.is_some());
+        for (scope, _) in said {
+            self.up_to(scope, None, |_| Ok(()))?;
         }
-        mark(&asked)
+        Ok(())
     }
 
     /// Read documents.
@@ -321,7 +256,9 @@ impl SealedStore {
     ) -> Result<T> {
         self.with(scope, Kind::Memory, |opened| {
             let is_known = opened.files.read_of_log(scope)?.is_some();
-            self.look(opened, is_known, || self.memory(opened, scope).refresh())?;
+            self.look(opened, is_known, || {
+                self.memory(opened, scope).refresh(None)
+            })?;
             Ok(read(&opened.files)?)
         })
     }
@@ -363,16 +300,30 @@ impl SealedStore {
         Ok(book.projects.into_keys().collect())
     }
 
-    /// Read the conversations of one project.
+    /// Read the conversations of one project. Where this computer does not have all of them
+    /// yet and they take long, that is what it says, and they come meanwhile.
     pub fn conversations<T>(
         &self,
         scope: &str,
+        read: impl FnMut(&FileStore) -> std::result::Result<T, TurnError>,
+    ) -> Result<T> {
+        let answer = self.up_to(scope, Some(Instant::now() + PATIENCE), read);
+        if matches!(answer, Err(Error::Coming(_))) {
+            self.host.go_on();
+        }
+        answer
+    }
+
+    fn up_to<T>(
+        &self,
+        scope: &str,
+        end: Option<Instant>,
         mut read: impl FnMut(&FileStore) -> std::result::Result<T, TurnError>,
     ) -> Result<T> {
         self.with(scope, Kind::History, |opened| {
             let history = self.history(opened);
             let is_known = history.files.read.exists();
-            self.look(opened, is_known, || history.refresh())?;
+            self.look(opened, is_known, || history.refresh(end))?;
             Ok(read(&opened.files)?)
         })
     }

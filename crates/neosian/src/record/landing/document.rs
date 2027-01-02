@@ -11,6 +11,7 @@
 use std::io;
 
 use crate::conversation::sessions::listing::{self, Landed};
+use crate::conversation::sessions::prompts::first_line;
 use crate::conversation::sessions::{
     continued_ids, continues, handoff_declared, link_handoff, parent_line, parents,
     sessions_document, sessions_path,
@@ -51,6 +52,9 @@ pub fn write(
         landed,
     );
     let landed = count.map_or_else(String::new, |count| count.lines());
+    let first_line = prior
+        .filter(|_| turn.turn > 1)
+        .map_or_else(String::new, |listed| first_line(&listed.content));
     let carried = listed
         .as_ref()
         .map_or_else(Vec::new, |listed| continues(&listed.content));
@@ -86,7 +90,7 @@ pub fn write(
         session.agent,
         id,
         started,
-        last_prompt,
+        (&first_line, last_prompt),
         turn.turn,
         &landed,
         &lineage,

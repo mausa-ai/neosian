@@ -172,3 +172,19 @@ def test_automatic_upgrade_does_not_enable_tool_capture(binary: Binary) -> None:
         refreshed = run(binary, "login", "--refresh", "--json", env=ENV)
         assert refreshed.returncode == 0 and host.notice in refreshed.stderr
         assert json.loads(refreshed.stdout)["capture"] == "per_profile"
+
+
+def test_an_update_that_records_no_more_does_not_pause_recording(
+    binary: Binary,
+) -> None:
+    with host_server() as host:
+        host.tool_fields = host.turn_records = True
+        assert headless(binary, host).returncode == 0
+        released = 'capabilities = "turn_records=1, hosted_capture=1"\n'
+        edit(binary, f"^{re.escape(LINE)}", released)
+        due(binary)
+        assert record(binary, SECRET, "SessionStart").returncode == 0
+        assert saved(binary)["capabilities"] == VALUE
+        assert saved(binary)["notice"] == host.notice
+        installed = tomllib.loads((binary.home / "profiles/personal.toml").read_text())
+        assert installed["capture"]["mode"] == "shared"

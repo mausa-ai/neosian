@@ -5,19 +5,23 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use super::records::HistoryRecords;
 use super::{Routed, denied};
+use crate::login::local;
 use crate::postgres::PostgresStore;
 use crate::profile::files::Endpoint;
 use crate::profile::resolve::Resolved;
 use crate::remote::RemoteStore;
 use crate::sealed_log::store::SealedStore;
-use crate::sealed_log::wire::SignedIn;
 use crate::state::State;
 use crate::state::records::Source;
 use crate::store::FileStore;
 use crate::store::error::{Error, MemoryError};
+
+/// How long another program may need to read the login anew.
+const ANOTHER: Duration = Duration::from_secs(1);
 
 enum Opening {
     File(std::path::PathBuf),
@@ -63,19 +67,32 @@ impl Resolved {
         self.login.as_ref()?.logs_endpoint.as_deref()
     }
 
-    /// The store of an account with full encryption: its files lie in the home, one folder
-    /// for each account.
+    /// The store of an account with full encryption.
     fn sealed(&self) -> Result<SealedStore, Error> {
         let missing = || MemoryError::configuration("machine disconnected; run neosian login");
         let login = self.login.as_ref().ok_or_else(missing)?;
         let credential = self.machine_credential().ok_or_else(missing)?;
-        let logs = self.logs_endpoint().ok_or_else(missing)?;
-        let host = SignedIn::new(credential, logs)
-            .map_err(|fail| MemoryError::configuration(fail.text()))?;
-        let account = &login.account.id;
-        let computer = login.device.as_ref().map_or("unknown", |one| &one.id);
-        let home = self.home.join("sealed").join(account);
-        Ok(SealedStore::new(home, account, computer, Box::new(host)))
+        SealedStore::of_login(login, credential)
+    }
+
+    /// The sealed logs, when the person chose full encryption after this computer last
+    /// read its login. Nothing when it cannot be read now: the server then says why it
+    /// refuses.
+    fn gone_over(&self) -> Option<SealedStore> {
+        let known = || {
+            let login = local::state(&self.home).ok().flatten();
+            login.filter(|login| login.logs_endpoint.is_some())
+        };
+        // A program that has been running knows an older login than the computer.
+        let login = known().or_else(|| {
+            local::note_change(&self.home);
+            if !crate::login::refresh_if_due(&self.home) {
+                // Another program of this computer may be reading it in this moment.
+                std::thread::sleep(ANOTHER);
+            }
+            known()
+        })?;
+        SealedStore::of_login(&login, self.machine_credential()?).ok()
     }
 
     fn routed(&self, opens: impl Fn(&str) -> bool) -> Result<Arc<Routed>, Error> {
@@ -110,9 +127,15 @@ impl Resolved {
             let source = match opening {
                 Opening::Sealed(store) => Source::Sealed(store),
                 Opening::File(root) => Source::File(FileStore::open(&root)?),
-                Opening::Remote { url, token } => Source::Remote(Box::new(
-                    RemoteStore::profile_connect(&url, &token, self.machine_credential())?,
-                )),
+                Opening::Remote { url, token } => {
+                    let store =
+                        RemoteStore::profile_connect(&url, &token, self.machine_credential())?;
+                    let sealed = store.has_full_encryption().then(|| self.gone_over());
+                    match sealed.flatten() {
+                        Some(sealed) => Source::Sealed(Box::new(sealed)),
+                        None => Source::Remote(Box::new(store)),
+                    }
+                }
                 Opening::Postgres { dsn, schema } => {
                     Source::Postgres(Box::new(PostgresStore::open(&dsn, &schema)?))
                 }

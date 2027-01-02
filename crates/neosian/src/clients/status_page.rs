@@ -141,6 +141,13 @@ fn place<W: Write>(status: &Value, view: &mut View<W>) -> io::Result<usize> {
         if let Some(machine) = text(&login["device"]["name"]).or(text(&login["token_name"])) {
             view.pair("Machine", NAMES, &machine)?;
         }
+        if login["encryption"] == "full" {
+            view.pair(
+                "Encryption",
+                NAMES,
+                "full, only you can read memory and history",
+            )?;
+        }
         found(login_trouble(status), view)?;
     } else if status.get("profile").is_none() {
         let home = status["home"].as_str().unwrap_or("-");

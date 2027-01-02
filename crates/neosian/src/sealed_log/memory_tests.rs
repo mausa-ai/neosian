@@ -105,7 +105,7 @@ fn two_computers_have_the_same_documents_and_versions() {
             .unwrap(),
         2
     );
-    let stopped = two.refresh().unwrap_err();
+    let stopped = two.refresh(None).unwrap_err();
     assert!(
         matches!(stopped, Error::Stopped(Stop::Key(2))),
         "{stopped:?}"
@@ -127,15 +127,15 @@ fn two_computers_have_the_same_documents_and_versions() {
             number
         );
     }
-    two.refresh().unwrap();
+    two.refresh(None).unwrap();
     assert_eq!(laptop.all(), desk.all());
     assert!(laptop.all().contains("note 5"));
     // A computer that starts later gets there too, and nothing is asked twice.
     let phone = Computer::new("log-phone");
-    phone.memory(&host, KEYS).refresh().unwrap();
+    phone.memory(&host, KEYS).refresh(None).unwrap();
     assert_eq!(phone.all(), desk.all());
     let asked = host.asked.load(Ordering::Relaxed);
-    phone.memory(&host, KEYS).refresh().unwrap();
+    phone.memory(&host, KEYS).refresh(None).unwrap();
     assert_eq!(host.asked.load(Ordering::Relaxed), asked + 1);
 }
 
@@ -180,11 +180,11 @@ fn an_erased_text_is_nowhere_afterwards() {
         .unwrap();
     one.change(write("plan", "the plan"), &by("a:1"), None)
         .unwrap();
-    two.refresh().unwrap();
+    two.refresh(None).unwrap();
     one.erase("secret", &by("a:1")).unwrap();
-    two.refresh().unwrap();
+    two.refresh(None).unwrap();
     let phone = Computer::new("log-erase-3");
-    phone.memory(&host, KEYS).refresh().unwrap();
+    phone.memory(&host, KEYS).refresh(None).unwrap();
     for computer in [&laptop, &desk, &phone] {
         let secret = computer.read("secret").unwrap();
         assert!(secret.envelope.redacted);
@@ -224,15 +224,15 @@ fn a_moved_document_is_erased_at_the_one_path_and_stays_at_the_other() {
             one.change(write("secret", text), &by("a:1"), None).unwrap();
             // This one has read only the beginning when the text is erased.
             if text == "a secret" {
-                two.refresh().unwrap();
+                two.refresh(None).unwrap();
             }
         }
         one.change(rename("secret", "plan"), &by("a:1"), None)
             .unwrap();
         one.erase(erased, &by("a:1")).unwrap();
-        two.refresh().unwrap();
+        two.refresh(None).unwrap();
         let phone = Computer::new("log-moved-3");
-        phone.memory(&host, KEYS).refresh().unwrap();
+        phone.memory(&host, KEYS).refresh(None).unwrap();
         for computer in [&laptop, &desk, &phone] {
             let texts = |path| -> Vec<_> {
                 let rows = computer.files.versions(SCOPE, path, 100).unwrap();
@@ -249,9 +249,9 @@ fn a_moved_document_is_erased_at_the_one_path_and_stays_at_the_other() {
         one.change(rename("plan", "notes"), &by("a:1"), None)
             .unwrap();
         let late = Computer::new("log-moved-4");
-        late.memory(&host, KEYS).refresh().unwrap();
+        late.memory(&host, KEYS).refresh(None).unwrap();
         assert!(late.read("notes").unwrap().envelope.redacted);
-        one.refresh().unwrap();
+        one.refresh(None).unwrap();
         assert_eq!(late.all(), laptop.all());
     }
 }
@@ -279,7 +279,7 @@ fn a_lost_answer_neither_loses_nor_doubles_a_change() {
             other => panic!("{other:?}"),
         }
         lose.set(0);
-        memory.refresh().unwrap();
+        memory.refresh(None).unwrap();
         let versions = 1 + u64::from(stores);
         assert_eq!(laptop.read("plan").unwrap().envelope.version, versions);
     }
@@ -311,7 +311,7 @@ fn nothing_after_a_wrong_entry_is_applied() {
         host.change("log-1", spoil);
         let desk = Computer::new("log-wrong-2");
         let two = desk.memory(&host, KEYS);
-        let stopped = two.refresh().unwrap_err();
+        let stopped = two.refresh(None).unwrap_err();
         assert!(
             matches!(stopped, Error::Stopped(Stop::Wrong)),
             "{stopped:?}"
@@ -344,7 +344,7 @@ fn many_at_once_lose_nothing() {
         }
     });
     for computer in &computers {
-        computer.memory(&host, KEYS).refresh().unwrap();
+        computer.memory(&host, KEYS).refresh(None).unwrap();
         assert_eq!(computer.all(), computers[0].all());
         assert_eq!(computer.read("plan").unwrap().envelope.version, 32);
     }
@@ -372,7 +372,7 @@ fn a_host_that_contradicts_itself_is_not_followed() {
     // It has less than before, as after it was brought back from a copy.
     host.change("log-1", |all| all.truncate(2));
     for refused in [
-        memory.refresh(),
+        memory.refresh(None),
         memory
             .change(write("plan", "four"), &by("a:1"), None)
             .map(drop),
@@ -422,9 +422,10 @@ fn nobody_writes_with_an_older_key_than_the_one_before() {
         after: 2,
         entries: &[new],
         instead: &[],
+        reminders: Default::default(),
     };
     assert_eq!(host.add("log-1", &adding).unwrap(), Added::At(3));
-    let stopped = one.refresh();
+    let stopped = one.refresh(None);
     assert!(matches!(stopped, Err(Error::Stopped(Stop::Wrong))));
     assert_eq!(laptop.read("plan").unwrap().content, "after");
 }

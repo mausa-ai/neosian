@@ -40,7 +40,7 @@ fn erased_turns_are_nowhere_and_the_others_stay() {
     }
     one.write("w-2", part("b", 0, &["not that secret"], true))
         .unwrap();
-    two.refresh().unwrap();
+    two.refresh(None).unwrap();
     assert_eq!(
         two.erase("w-1", None, Some(&[2, 9]), Some("cli:ada"))
             .unwrap(),
@@ -50,9 +50,9 @@ fn erased_turns_are_nowhere_and_the_others_stay() {
         two.erase("w-1", None, Some(&[2]), Some("cli:ada")).unwrap(),
         0
     );
-    one.refresh().unwrap();
+    one.refresh(None).unwrap();
     let phone = Computer::new("erase-3");
-    phone.history(&host).refresh().unwrap();
+    phone.history(&host).refresh(None).unwrap();
     for computer in [&laptop, &desk, &phone] {
         assert!(!computer.holds("a secret") && computer.holds("not that secret"));
         assert_eq!(computer.turns("w-1"), [(1, false), (2, true), (3, false)]);
@@ -78,19 +78,19 @@ fn a_computer_in_the_middle_of_an_erased_turn_gets_there_too() {
         one.write("w-1", long).unwrap();
         for seq in 1..4 {
             if read == seq {
-                two.refresh().unwrap();
+                two.refresh(None).unwrap();
             }
             one.write("w-1", part("a", seq, &["a secret"], seq == 3))
                 .unwrap();
         }
         if read == 4 {
-            two.refresh().unwrap();
+            two.refresh(None).unwrap();
         }
         one.write("w-1", part("b", 0, &["stays"], true)).unwrap();
         one.erase("w-1", Some(1), None, Some("cli:ada")).unwrap();
-        two.refresh().unwrap();
+        two.refresh(None).unwrap();
         let phone = Computer::new("middle-3");
-        phone.history(&host).refresh().unwrap();
+        phone.history(&host).refresh(None).unwrap();
         for computer in [&laptop, &desk, &phone] {
             assert!(!computer.holds("a secret"));
             assert_eq!(computer.turns("w-1"), [(1, true), (2, false)]);
@@ -124,7 +124,7 @@ fn erasing_while_others_write_leaves_the_same_files_everywhere() {
     });
     let phone = Computer::new("busy-3");
     for computer in [&laptop, &desk, &phone] {
-        computer.history(&host).refresh().unwrap();
+        computer.history(&host).refresh(None).unwrap();
         assert_eq!(computer.all(), laptop.all());
     }
     laptop
@@ -152,9 +152,9 @@ fn a_whole_conversation_is_erased_with_what_was_open() {
     // It can go on, and that is not erased by looking once more.
     two.write("w-1", part("d", 0, &["a new one"], true))
         .unwrap();
-    one.refresh().unwrap();
+    one.refresh(None).unwrap();
     let phone = Computer::new("whole-3");
-    phone.history(&host).refresh().unwrap();
+    phone.history(&host).refresh(None).unwrap();
     for computer in [&laptop, &desk, &phone] {
         assert!(!computer.holds("secret"));
         assert!(computer.holds("stays") && computer.holds("a new one"));
@@ -196,7 +196,7 @@ fn erasing_can_stop_after_any_request_and_every_computer_has_the_same() {
         let laptop = Computer::new("rounds-1");
         let desk = Computer::new("rounds-2");
         talk(&laptop.history(&host));
-        desk.history(&host).refresh().unwrap();
+        desk.history(&host).refresh(None).unwrap();
         let turns: Option<&[i64]> = (!is_whole).then_some(&[2, 3]);
         let count = if is_whole { 3 } else { 2 };
         let requests = Cell::new(0);
@@ -210,8 +210,8 @@ fn erasing_can_stop_after_any_request_and_every_computer_has_the_same() {
                 let added = host.add(log, adding)?;
                 // Somebody reads right now, and another one goes on with their turn.
                 let phone = Computer::new("rounds-3");
-                phone.history(host).refresh().unwrap();
-                desk.history(host).refresh().unwrap();
+                phone.history(host).refresh(None).unwrap();
+                desk.history(host).refresh(None).unwrap();
                 assert_eq!(phone.all(), desk.all(), "after {} requests", requests.get());
                 if requests.get() == 1 {
                     let more = part("y", 1, &["still open"], false);
@@ -233,7 +233,7 @@ fn erasing_can_stop_after_any_request_and_every_computer_has_the_same() {
         let text = opened(&host);
         assert!(!text.contains("a secret"));
         for computer in [&laptop, &desk, &phone] {
-            computer.history(&host).refresh().unwrap();
+            computer.history(&host).refresh(None).unwrap();
             assert!(!computer.holds("a secret"));
             assert_eq!(computer.holds("stays"), !is_whole);
             assert_eq!(computer.holds("is open"), !is_whole);

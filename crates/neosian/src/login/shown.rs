@@ -83,6 +83,21 @@ pub fn finish(
 ) -> io::Result<u8> {
     memory(doc, ui)?;
     messages(doc, ui)?;
+    if let Some(readable) = super::steps::sealed(doc) {
+        let (mark, aside) = match readable {
+            true => (Mark::Ok, say("rich_encryption_coming")),
+            false => (Mark::Warn, String::new()),
+        };
+        ui.row(
+            mark,
+            &say("step_encryption"),
+            &say("rich_encryption"),
+            &aside,
+        )?;
+        if !readable {
+            ui.hint(TEXT, &say("encryption_waiting"))?;
+        }
+    }
     remote(&doc["remote"], ui)?;
     if let Some(on) = doc["updates"].as_bool() {
         let (text, aside) = if on {

@@ -8,7 +8,7 @@
 
 use std::env;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::Args;
 
@@ -159,6 +159,16 @@ fn chat_alone(args: &Mcp, out: &mut impl Write, err: &mut impl Write) -> io::Res
     Ok(0)
 }
 
+/// The profile's store as its login says now, after the host refused the one that was
+/// opened when this server began.
+fn reopened(profile: Option<&str>, project: &Path) -> Option<HistoryReader> {
+    if !crate::remote::was_refused_as_sealed() {
+        return None;
+    }
+    let selected = crate::profile::resolve::selected(profile, project).ok()??;
+    HistoryReader::open(&Selection::Profile(Box::new(selected))).ok()
+}
+
 pub fn run(args: &Mcp, out: &mut impl Write, err: &mut impl Write) -> io::Result<u8> {
     if let Some(crate::clients::install::McpCommand::Install(install)) = &args.command {
         if args.profile.is_some() {
@@ -295,6 +305,13 @@ pub fn run(args: &Mcp, out: &mut impl Write, err: &mut impl Write) -> io::Result
     };
     let reads = crate::record::landing::unlanded::Reads::of(&selected);
     let mut server = Server::new(memory, history, instructions).with_unlanded(reads);
+    if let Selection::Profile(profile) = &selected
+        && profile.login.is_some()
+    {
+        let (name, project) = (args.profile.clone(), profile.project.clone());
+        let reopen = move || reopened(name.as_deref(), &project);
+        server = server.with_reopen(Some(Box::new(reopen)));
+    }
     if let Some((endpoint, cred, client)) =
         super::tools::feedback::from_selection(&selected, &server.memory.actor, args.pinned)
     {

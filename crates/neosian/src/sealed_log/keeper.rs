@@ -3,6 +3,7 @@
 use serde::Deserialize;
 
 use super::chain::Given;
+use super::dates::Heard;
 use super::entry::Kind;
 use crate::chat::host::Result;
 
@@ -38,6 +39,8 @@ pub struct Adding<'a> {
     pub entries: &'a [New],
     /// Bodies without the text that is erased, for the entries with these numbers.
     pub instead: &'a [(u64, Vec<u8>)],
+    /// The reminders that the entries speak of.
+    pub reminders: Heard,
 }
 
 /// A log that there is.

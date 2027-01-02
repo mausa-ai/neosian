@@ -10,7 +10,7 @@
 //! directly starts the count again, its first turn named on the size line.
 //! An erasure that covers the counted turns removes the pair.
 
-use super::{pairs, sessions_path};
+use super::{pairs, prompts, sessions_path, turns_of};
 use crate::conversation::Error;
 use crate::conversation::turn_records::{Kind, TurnRecord};
 use crate::state::State;
@@ -108,16 +108,6 @@ enum Prior {
     Malformed,
 }
 
-/// The `turns` line of a document, the last one as the document reads.
-fn turns_of(content: &str) -> Option<u64> {
-    let value = pairs(content)
-        .into_iter()
-        .rev()
-        .find(|(key, _)| *key == "turns")?
-        .1;
-    value.parse::<u64>().ok().filter(|n| n.to_string() == value)
-}
-
 /// The pair as `content` lists it through turn `turns`: well formed only
 /// when each line appears once and renders back exactly.
 fn prior(content: &str, turns: u64) -> Prior {
@@ -184,6 +174,18 @@ pub enum Erased<'a> {
     Turns(&'a [i64]),
 }
 
+impl Erased<'_> {
+    /// Whether it removed one of these turns.
+    pub fn covers(&self, first: u64, last: u64) -> bool {
+        match self {
+            Self::Through(through) => *through >= first,
+            Self::Turns(numbers) => numbers
+                .iter()
+                .any(|n| u64::try_from(*n).is_ok_and(|n| (first..=last).contains(&n))),
+        }
+    }
+}
+
 /// `content` without its pair when `erased` covers a turn it counts, or
 /// when the pair cannot be read; None when nothing is to change.
 pub fn cleared(content: &str, erased: &Erased) -> Option<String> {
@@ -198,12 +200,7 @@ pub fn cleared(content: &str, erased: &Erased) -> Option<String> {
         Prior::Listed(count) => Some((count.since, turns)),
         _ => None,
     });
-    let covers = counted.is_none_or(|(since, turns)| match erased {
-        Erased::Through(through) => *through >= since,
-        Erased::Turns(numbers) => numbers
-            .iter()
-            .any(|n| u64::try_from(*n).is_ok_and(|n| (since..=turns).contains(&n))),
-    });
+    let covers = counted.is_none_or(|(since, turns)| erased.covers(since, turns));
     covers.then(|| {
         content
             .split_inclusive('\n')
@@ -215,8 +212,8 @@ pub fn cleared(content: &str, erased: &Erased) -> Option<String> {
     })
 }
 
-/// The conversation's sessions document in every scope without the pair
-/// `erased` covers, written by `actor` against the version read.
+/// The conversation's sessions document in every scope without the pair and
+/// the prompts `erased` covers, written by `actor` against the version read.
 pub fn clear(
     store: &dyn State,
     conversation: &str,
@@ -231,7 +228,9 @@ pub fn clear(
         if document.envelope.redacted {
             continue;
         }
-        if let Some(content) = cleared(&document.content, erased) {
+        let asked = prompts::cleared(&document.content, erased);
+        let counted = cleared(asked.as_ref().unwrap_or(&document.content), erased);
+        if let Some(content) = counted.or(asked) {
             let version = Some(document.envelope.version);
             store.write(&scope, &path, &content, actor, version)?;
         }

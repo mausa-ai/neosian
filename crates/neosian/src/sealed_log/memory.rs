@@ -1,8 +1,10 @@
 //! The documents of one project, in files here and as a log on the host (DESIGN §40.60).
 
+use std::path::PathBuf;
+
 use super::chain::{At, Stop};
 use super::entry::{close, key_number};
-use super::follow::{Error, Files, Follow, Read, Result, Wanted};
+use super::follow::{Error, Files, Follow, Read, Result, Wanted, sign_in};
 use super::keeper::INSTEAD;
 use super::said::{MemoryChange, Said};
 use crate::store::error::{Error as StoreError, MemoryError};
@@ -70,6 +72,10 @@ impl Files for Documents<'_> {
         };
         Ok(self.change(Doing::Again(again), &said.change, &by, None)?)
     }
+
+    fn sign(&self) -> Option<PathBuf> {
+        Some(sign_in(self.files))
+    }
 }
 
 impl Memory<'_> {
@@ -81,8 +87,7 @@ impl Memory<'_> {
         by: &Actor,
         expected: Option<u64>,
     ) -> Result<u64> {
-        let held = self.hold()?;
-        self.catch_up(&held, "")?;
+        let held = self.current(None)?;
         let made = self.add(&held, &mut |_| {
             let at = Stamp::now();
             let rehearsed = Doing::Rehearsed(at);

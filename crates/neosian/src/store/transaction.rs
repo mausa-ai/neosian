@@ -195,7 +195,7 @@ pub(super) fn sync_parents(root: &Path, file: &Path) -> io::Result<()> {
     let mut parent = file.parent();
     while let Some(dir) = parent {
         #[cfg(unix)]
-        fs::File::open(dir)?.sync_all()?;
+        fileio::flush(&fs::File::open(dir)?, dir)?;
         if dir == root {
             break;
         }
@@ -220,7 +220,7 @@ fn apply(root: &Path, write: &WriteOp) -> io::Result<()> {
             file.set_len(*offset)?;
             file.seek(SeekFrom::Start(*offset))?;
             file.write_all(text.as_bytes())?;
-            file.sync_all()?;
+            fileio::flush(&file, &target)?;
         }
         Operation::Remove => match fs::remove_file(&target) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),

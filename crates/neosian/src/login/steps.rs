@@ -91,6 +91,15 @@ pub fn finish(
     }
     workspaces(doc, ui)?;
     messages(doc, ui)?;
+    if let Some(readable) = sealed(doc) {
+        ui.step(&say("step_encryption"))?;
+        ui.mark(Mark::Ok, &say("encryption_full"))?;
+        let (mark, key) = match readable {
+            true => (Mark::Ok, "encryption_coming"),
+            false => (Mark::Warn, "encryption_waiting"),
+        };
+        ui.mark(mark, &say(key))?;
+    }
     remote(&doc["remote"], ui)?;
     updates(&doc["updates"], ui)?;
     let mut code = 0;
@@ -143,6 +152,11 @@ fn messages(doc: &Value, ui: &mut View<impl Write>) -> io::Result<()> {
         Mark::Warn
     };
     ui.mark(mark, &say(&format!("messages_{standing}")))
+}
+
+/// Whether this machine can open what only the person can read. None for a Standard account.
+pub(super) fn sealed(doc: &Value) -> Option<bool> {
+    (doc["encryption"] == "full").then(|| doc["messages"].is_null() || doc["messages"] == "ready")
 }
 
 /// Whether neosian keeps itself up to date here.

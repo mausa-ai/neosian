@@ -8,6 +8,17 @@ phase close names the version.
 
 ## [Unreleased]
 
+- **Full encryption of memory and history.** An account can now keep both so that only its owner can
+  read them. Your computers write, read and search as before; what leaves them is encrypted, and
+  neosian cloud keeps what it cannot open. A new computer fetches everything by itself and
+  your agents work meanwhile. Each computer notices by itself when you turn it on in the web app, also
+  in the middle of a session. `neosian status` shows it. The names of your projects stay readable
+  for now, and when a reminder for you is due, so that an email can tell you.
+- **Sessions keep their first prompt.** The list of sessions names each one by what it began with, also
+  after many turns. Erasing turns takes it out as well.
+- **An update no longer pauses recording** when the new version records nothing more than the one
+  before.
+
 ## [3.20.0] - 2027-01-02
 
 - **Remote control is encrypted from end to end.** What your agents say and show, what you write to

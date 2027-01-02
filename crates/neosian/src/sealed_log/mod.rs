@@ -2,7 +2,9 @@
 //! sealed entries on the host, which every computer of the person applies to its own files.
 
 pub mod chain;
+mod dates;
 pub mod entry;
+pub mod fetch;
 pub mod follow;
 pub mod history;
 pub mod index;

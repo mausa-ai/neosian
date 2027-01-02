@@ -6,6 +6,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::dates::{Heard, heard};
 use crate::chat::crypto::{b64, sha256};
 use crate::store::time::Stamp;
 
@@ -15,6 +16,11 @@ const VERSION: u64 = 1;
 pub trait Change: Serialize + DeserializeOwned {
     /// The words that this neosian understands there.
     const DO: &[&str];
+
+    /// What the host may know of it.
+    fn heard(&self) -> Heard {
+        Heard::new()
+    }
 }
 
 impl Change for IndexChange {
@@ -23,6 +29,10 @@ impl Change for IndexChange {
 
 impl Change for MemoryChange {
     const DO: &[&str] = &["write", "rename", "delete", "erase"];
+
+    fn heard(&self) -> Heard {
+        heard(self)
+    }
 }
 
 impl Change for HistoryChange {

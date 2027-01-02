@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use super::chain::{At, Stop};
 use super::entry::{close, key_number};
-use super::follow::{Error, Files, Follow, Read, Result, Wanted};
+use super::follow::{Error, Files, Follow, Read, Result, Wanted, sign_in};
 use super::keeper::INSTEAD;
 use super::said::{HistoryChange, Part, Said};
 use crate::conversation::Error as TurnError;
@@ -156,6 +156,10 @@ impl Files for Turns<'_> {
         atomic_write(&self.read, &read.text(), true).map_err(StoreError::Io)?;
         Ok(done)
     }
+
+    fn sign(&self) -> Option<PathBuf> {
+        Some(sign_in(self.files))
+    }
 }
 
 impl History<'_> {
@@ -163,8 +167,7 @@ impl History<'_> {
     /// is there already is not added again.
     pub fn write(&self, id: &str, write: Write) -> Result<Written> {
         write.check().map_err(TurnError::Value)?;
-        let held = self.hold()?;
-        self.catch_up(&held, "")?;
+        let held = self.current(None)?;
         let rehearse = |write: &Write, at| {
             let files = self.files.files.doing(Doing::Rehearsed(at));
             files.write_records(id, write.clone(), &LIMITS)
@@ -208,8 +211,7 @@ impl History<'_> {
         by: Option<&str>,
     ) -> Result<usize> {
         let (through, named) = selection(through, turns)?;
-        let held = self.hold()?;
-        self.catch_up(&held, "")?;
+        let held = self.current(None)?;
         let is_one = |one: &TurnMark| match &named {
             Some(named) => named.contains(&one.turn),
             None => through.is_none_or(|through| one.turn <= through),

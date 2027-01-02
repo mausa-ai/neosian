@@ -2,7 +2,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
 use super::chain::Given;
 use super::entry::{Kind, index_key};
@@ -11,6 +11,7 @@ use super::keeper::{Added, Adding, Keeper, Kept, News};
 use super::shelf::Shelf;
 use super::store::{Person, SealedStore};
 use crate::chat::host::{Fail, Result};
+use crate::conversation::Error as TurnError;
 use crate::conversation::turn_records::{TurnRecord, Write};
 use crate::state::State;
 use crate::store::error::Error;
@@ -25,6 +26,12 @@ struct Host {
     shelf: Shelf,
     is_away: AtomicBool,
     generations: AtomicU8,
+    /// After so many answers it is out of reach.
+    stays: AtomicU64,
+    /// How long one answer takes, in milliseconds.
+    slow: AtomicU64,
+    /// How often a process of its own was asked for.
+    started: AtomicU64,
 }
 
 #[derive(Clone)]
@@ -36,6 +43,9 @@ impl Ada {
             shelf: Shelf::default(),
             is_away: AtomicBool::new(false),
             generations: AtomicU8::new(1),
+            stays: AtomicU64::new(u64::MAX),
+            slow: AtomicU64::new(0),
+            started: AtomicU64::new(0),
         }))
     }
 
@@ -77,7 +87,13 @@ impl Keeper for Ada {
         self.there()?.remove(log)
     }
     fn news(&self, log: &str, after: u64) -> Result<News> {
-        self.there()?.news(log, after)
+        let slow = self.0.slow.load(Ordering::Relaxed);
+        std::thread::sleep(std::time::Duration::from_millis(slow));
+        let news = self.there()?.news(log, after);
+        if self.0.stays.fetch_sub(1, Ordering::Relaxed) == 1 {
+            self.goes(true);
+        }
+        news
     }
     fn add(&self, log: &str, adding: &Adding<'_>) -> Result<Added> {
         self.there()?.add(log, adding)
@@ -91,6 +107,9 @@ impl Person for Ada {
         Ok(all
             .map(|one| (u32::from(one), index_key(&[one; 32])))
             .collect())
+    }
+    fn go_on(&self) {
+        self.0.started.fetch_add(1, Ordering::Relaxed);
     }
 }
 
@@ -279,4 +298,142 @@ fn what_was_erased_is_on_no_computer() {
     later(&desk);
     assert_eq!(read(&two, "plan"), None);
     assert!(!holds(&laptop, "stays") && !holds(&desk, "stays"));
+}
+
+#[test]
+fn a_long_history_comes_while_others_work() {
+    let (ada, laptop, desk) = (
+        Ada::new(),
+        Scratch::new("sealed-long-1"),
+        Scratch::new("sealed-long-2"),
+    );
+    let (one, two) = (ada.store(&laptop, "laptop"), ada.store(&desk, "desk"));
+    one.write(SHOP, "plan", "ship it", &by(), None).unwrap();
+    for number in 0..30 {
+        one.write_part(TALK, &turn(&format!("draft-{number}"), "walnuts"))
+            .unwrap();
+    }
+    // Ten answers of three entries: longer than an agent waits.
+    ada.0.slow.store(700, Ordering::Relaxed);
+    let coming = |answer: std::result::Result<u64, TurnError>| match answer {
+        Err(TurnError::Memory(error)) => (error.code, error.message),
+        other => panic!("{other:?}"),
+    };
+    let (code, said) = coming(two.last_turn_number(TALK));
+    assert_eq!(code, super::store::COMING);
+    assert!(said.contains(" percent are here"), "{said}");
+    assert_eq!(ada.0.started.load(Ordering::Relaxed), 1);
+    // Memory does not wait for it.
+    assert_eq!(read(&two, "plan").unwrap(), "ship it");
+    // A part is no answer, also when the host cannot be asked.
+    ada.goes(true);
+    assert_eq!(coming(two.last_turn_number(TALK)).0, super::store::COMING);
+    ada.goes(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| two.fetch().unwrap());
+        // Only one fetches, and a turn that ends meanwhile gets in.
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        two.fetch().unwrap();
+        two.write_part(TALK, &turn("draft-desk", "pears")).unwrap();
+    });
+    ada.goes(true);
+    assert_eq!(two.last_turn_number(TALK).unwrap(), 31);
+}
+
+fn code(answer: std::result::Result<u64, TurnError>) -> String {
+    match answer {
+        Err(TurnError::Memory(error)) => error.code.to_string(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_first_load_that_ended_early_is_no_answer() {
+    let (ada, laptop, desk) = (
+        Ada::new(),
+        Scratch::new("sealed-early-1"),
+        Scratch::new("sealed-early-2"),
+    );
+    let (one, two) = (ada.store(&laptop, "laptop"), ada.store(&desk, "desk"));
+    for number in 0..10 {
+        one.write_part(TALK, &turn(&format!("draft-{number}"), "walnuts"))
+            .unwrap();
+    }
+    // The index has one answer, and the history the other.
+    ada.0.stays.store(3, Ordering::Relaxed);
+    assert!(matches!(two.last_turn_number(TALK), Err(TurnError::Io(_))));
+    later(&desk);
+    assert!(holds(&desk, "walnuts"));
+    assert_eq!(code(two.last_turn_number(TALK)), super::store::COMING);
+    // What is known answers, as old as it is.
+    ada.goes(false);
+    later(&desk);
+    assert_eq!(two.last_turn_number(TALK).unwrap(), 10);
+    for number in 10..20 {
+        one.write_part(TALK, &turn(&format!("draft-{number}"), "pears"))
+            .unwrap();
+    }
+    ada.0.stays.store(1, Ordering::Relaxed);
+    later(&desk);
+    assert!(two.last_turn_number(TALK).unwrap() < 20);
+}
+
+#[test]
+fn old_files_come_back_also_when_the_second_try_was_long() {
+    let (ada, laptop, desk) = (
+        Ada::new(),
+        Scratch::new("sealed-back-1"),
+        Scratch::new("sealed-back-2"),
+    );
+    let (one, two) = (ada.store(&laptop, "laptop"), ada.store(&desk, "desk"));
+    let say = |number: u64| {
+        let part = turn(&format!("draft-{number}"), "walnuts");
+        one.write_part(TALK, &part).unwrap();
+    };
+    (1..=30).for_each(say);
+    two.fetch().unwrap();
+    assert_eq!(two.last_turn_number(TALK).unwrap(), 30);
+    say(31);
+    // The newest entry does not belong there.
+    ada.spoil(Kind::History, |all| all[30].body = all[29].body.clone());
+    ada.0.slow.store(700, Ordering::Relaxed);
+    later(&desk);
+    assert_eq!(code(two.last_turn_number(TALK)), super::store::COMING);
+    ada.0.slow.store(0, Ordering::Relaxed);
+    for _ in 0..2 {
+        later(&desk);
+        assert!(matches!(two.fetch(), Err(super::follow::Error::Stopped(_))));
+    }
+    ada.goes(true);
+    later(&desk);
+    assert_eq!(two.last_turn_number(TALK).unwrap(), 30);
+    // Nothing is left beside them.
+    let names = std::fs::read_dir(desk.path().join("sealed")).unwrap();
+    let mut names = names.map(|one| one.unwrap().file_name().into_string().unwrap());
+    assert!(!names.any(|name| name.ends_with(".aside") || name.ends_with(".gone")));
+}
+
+#[test]
+fn a_computer_that_stopped_while_it_took_in_much_begins_anew() {
+    let (ada, laptop, desk) = (
+        Ada::new(),
+        Scratch::new("sealed-torn-1"),
+        Scratch::new("sealed-torn-2"),
+    );
+    let (one, two) = (ada.store(&laptop, "laptop"), ada.store(&desk, "desk"));
+    for number in 0..40 {
+        let path = format!("note-{number}");
+        one.write(SHOP, &path, "ship it", &by(), None).unwrap();
+    }
+    assert_eq!(read(&two, "note-7").unwrap(), "ship it");
+    let files = desk.path().join("sealed").join(ada.log(Kind::Memory));
+    let sign = files.join(".log/loading");
+    assert!(!sign.exists());
+    // The power failed: a file is missing and nobody knows which.
+    std::fs::write(&sign, "").unwrap();
+    std::fs::remove_dir_all(files.join("workspace%3A81170953-6bd1-4ff4-aad8-d788daa4e18d"))
+        .unwrap();
+    later(&desk);
+    assert_eq!(read(&two, "note-7").unwrap(), "ship it");
+    assert!(!sign.exists());
 }

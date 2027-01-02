@@ -121,10 +121,10 @@ fn turns_from_two_computers_stand_in_one_order() {
     two.write("w-2", part("c", 0, &["another talk"], true))
         .unwrap();
     for history in [&one, &two] {
-        history.refresh().unwrap();
+        history.refresh(None).unwrap();
     }
     let phone = Computer::new("phone");
-    phone.history(&host).refresh().unwrap();
+    phone.history(&host).refresh(None).unwrap();
     assert_eq!(laptop.turns("w-1"), [(1, false), (2, false)]);
     assert!(phone.holds("another talk"));
     assert_eq!(laptop.all(), desk.all());
@@ -142,10 +142,10 @@ fn a_computer_that_stopped_in_between_goes_on_with_the_same_files() {
         marks.push(std::fs::read_to_string(laptop.read()).unwrap());
     }
     one.erase("w-1", None, Some(&[1]), Some("cli:ada")).unwrap();
-    two.refresh().unwrap();
+    two.refresh(None).unwrap();
     // It had applied the last entry, and did not get to say so.
     std::fs::write(laptop.read(), &marks[2]).unwrap();
-    one.refresh().unwrap();
+    one.refresh(None).unwrap();
     assert_eq!(laptop.all(), desk.all());
     // The same before the turn ended.
     let (host, other) = (Shelf::with("log-2", Kind::History), Computer::new("stop-3"));
@@ -157,7 +157,7 @@ fn a_computer_that_stopped_in_between_goes_on_with_the_same_files() {
             .unwrap();
         let files = other.all();
         std::fs::write(other.read(), before).unwrap();
-        history.refresh().unwrap();
+        history.refresh(None).unwrap();
         assert_eq!(other.all(), files);
     }
 }
@@ -215,7 +215,7 @@ fn a_part_that_is_too_large_for_an_entry_is_several() {
     let sealed = laptop.history(&host).write("w-1", whole).unwrap();
     assert_eq!(sealed.turn.unwrap().records, 30);
     assert_eq!(host.entries("log-2").len(), 4);
-    desk.history(&host).refresh().unwrap();
+    desk.history(&host).refresh(None).unwrap();
     assert_eq!(laptop.all(), desk.all());
 }
 
@@ -245,7 +245,7 @@ fn many_at_once_lose_nothing() {
         }
     });
     for computer in &computers {
-        computer.history(&host).refresh().unwrap();
+        computer.history(&host).refresh(None).unwrap();
         assert_eq!(computer.turns("w-1").len(), 18);
         assert_eq!(computer.all(), computers[0].all());
     }
@@ -287,7 +287,7 @@ fn a_part_that_is_left_out_or_given_twice_is_noticed() {
         }
         host.change("log-2", spoil);
         let desk = Computer::new("spoilt-2");
-        let stopped = desk.history(&host).refresh();
+        let stopped = desk.history(&host).refresh(None);
         assert!(matches!(stopped, Err(Error::Stopped(Stop::Wrong))));
     }
 }
@@ -298,13 +298,13 @@ fn files_that_are_not_the_same_are_not_gone_on_with() {
     let (laptop, desk) = (Computer::new("other-1"), Computer::new("other-2"));
     let (one, two) = (laptop.history(&host), desk.history(&host));
     one.write("w-1", part("a", 0, &["one"], true)).unwrap();
-    two.refresh().unwrap();
+    two.refresh(None).unwrap();
     // A turn that no log knows of.
     desk.files
         .write_records("w-1", part("z", 0, &["stray"], true), &LIMITS)
         .unwrap();
     one.write("w-1", part("b", 0, &["two"], true)).unwrap();
-    let stopped = two.refresh();
+    let stopped = two.refresh(None);
     assert!(matches!(stopped, Err(Error::Stopped(Stop::Wrong))));
 }
 

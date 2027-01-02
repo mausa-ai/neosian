@@ -235,6 +235,15 @@ pub struct Repository {
 /// the machine document request only, never on discovery, device, token,
 /// revocation, workspace creation or the state wire.
 pub const CAPABILITIES: &str = "turn_records=1, hosted_capture=1, sealed_logs=1";
+/// What of it makes this client record more than one without it.
+const RECORDING: [&str; 2] = ["turn_records=1", "hosted_capture=1"];
+
+/// Whether a client that stated `before` recorded all that this one does. Then the
+/// person has seen the notice for it, and an update does not pause recording.
+pub fn recorded_as_much(before: Option<&str>) -> bool {
+    let has = |one: &str| before.is_some_and(|said| said.split(", ").any(|part| part == one));
+    RECORDING.into_iter().all(has)
+}
 
 pub fn fetch(
     agent: &ureq::Agent,

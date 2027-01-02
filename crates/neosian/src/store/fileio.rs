@@ -2,11 +2,60 @@
 //! leaves on a user's disk is theirs alone, files 0600 and directories
 //! 0700, set at creation and never retrofitted.
 
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+thread_local! {
+    /// What `together` flushes at its end.
+    static LATER: RefCell<Option<BTreeSet<PathBuf>>> = const { RefCell::new(None) };
+}
+
+/// Have a file on the disk, at once or with all the others that `together` writes.
+pub(in crate::store) fn flush(handle: &File, path: &Path) -> io::Result<()> {
+    let is_later = LATER.with_borrow_mut(|later| match later {
+        Some(later) => {
+            later.insert(path.into());
+            true
+        }
+        None => false,
+    });
+    if is_later { Ok(()) } else { handle.sync_all() }
+}
+
+/// Do `work`, and have on the disk what it wrote once at its end, which takes far less time
+/// than each by itself. If the power fails before, any part of it may be missing, so the
+/// caller leaves a sign that it is at work.
+pub fn together<T>(work: impl FnOnce() -> T) -> io::Result<T> {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            LATER.take();
+        }
+    }
+    let _reset = Reset;
+    LATER.set(Some(BTreeSet::new()));
+    let done = work();
+    let mut last = None;
+    for path in LATER.take().unwrap_or_default() {
+        let handle = match File::options().read(true).write(cfg!(windows)).open(path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            handle => handle?,
+        };
+        // The drive is asked to write its own memory down once for all of them.
+        #[cfg(target_os = "macos")]
+        rustix::fs::fsync(&handle)?;
+        #[cfg(not(target_os = "macos"))]
+        handle.sync_all()?;
+        last = Some(handle);
+    }
+    last.map_or(Ok(()), |last| last.sync_all())?;
+    Ok(done)
+}
 
 /// Resolve the deepest existing component, including dangling symlinks.
 /// Callers hold the store lock; this is not a sandbox against hostile OS writers.
@@ -91,6 +140,14 @@ pub fn atomic_write(file: &Path, text: &str, sync: bool) -> io::Result<()> {
     atomic_write_with(file, sync, |handle| handle.write_all(text.as_bytes()))
 }
 
+/// Leave an empty file as a sign. It is there also when the power fails right afterwards.
+pub fn put_sign(file: &Path) -> io::Result<()> {
+    atomic_write(file, "", true)?;
+    #[cfg(unix)]
+    File::open(file.parent().unwrap_or(Path::new(".")))?.sync_all()?;
+    Ok(())
+}
+
 /// The same for what is no text, or comes in pieces.
 pub fn write_private(
     file: &Path,
@@ -125,7 +182,7 @@ pub(super) fn atomic_write_with<E: From<io::Error>>(
     let written = (|| {
         write(&mut handle)?;
         if sync {
-            handle.sync_all()?;
+            flush(&handle, file)?;
         }
         fs::rename(&temp, file)?;
         Ok(())
@@ -165,7 +222,7 @@ fn append(file: &Path, text: &str, sync: bool, check_ending: bool) -> io::Result
         }
     }
     handle.write_all(text.as_bytes())?;
-    if sync { handle.sync_all() } else { Ok(()) }
+    if sync { flush(&handle, file) } else { Ok(()) }
 }
 
 /// Check the last byte of a retained JSONL prefix, leaving the cursor at its end.

@@ -186,7 +186,7 @@ impl Session<'_> {
         let unseen = self.automatic
             && self.prior.is_none_or(|s| {
                 s.notice != notice
-                    || shared_tools && s.capabilities.as_deref() != Some(host::CAPABILITIES)
+                    || shared_tools && !host::recorded_as_much(s.capabilities.as_deref())
             });
         if notice.trim().is_empty()
             || notice.len() > 8192
@@ -333,7 +333,8 @@ pub(super) fn run(
     if args.refresh && prior.is_none() {
         return Err("no managed login to refresh".into());
     }
-    if automatic && prior.is_some_and(|s| !s.due() || s.signed_out) {
+    let is_due = |s: &State| s.due() || local::has_changed(&home);
+    if automatic && prior.is_some_and(|s| !is_due(s) || s.signed_out) {
         return Ok((Value::Null, None));
     }
     let url = args
@@ -404,6 +405,7 @@ pub(super) fn run(
             .map_err(|_| "cannot display revocation result")?;
     }
     if let Ok(report) = &mut installed {
+        local::forget_change(&home)?;
         let offer = computer::Offer {
             endpoint: session.discovery.computer_endpoint.as_deref(),
             kept: automatic,
@@ -435,6 +437,14 @@ pub(super) fn run(
                 report["updates"] = json!(updates::settle(&session.agent, &home, endpoint, &token));
             }
         }
+        let has_logs = |login: &State| login.logs_endpoint.is_some();
+        if local::state(&home)?.as_ref().is_some_and(has_logs)
+            && (issued.is_some() || !prior.is_some_and(has_logs))
+        {
+            // It ends at once where this machine may not read yet.
+            crate::sealed_log::fetch::spawn(&home);
+            report["encryption"] = json!("full");
+        }
         if enable {
             local::enable_capture(&home, &observed)?;
         }
@@ -463,7 +473,7 @@ pub fn refresh_if_due(home: &Path) -> bool {
         return false;
     };
     !s.signed_out
-        && s.due()
+        && (s.due() || local::has_changed(home))
         && run(
             &Login {
                 refresh: true,

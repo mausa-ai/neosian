@@ -2,7 +2,7 @@
 //! one log whose keys come from the person's own keyring, so a new computer begins here.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -143,6 +143,10 @@ impl Files for File<'_> {
         atomic_write(&self.home.join(FILE), &text, true).map_err(StoreError::Io)?;
         Ok(())
     }
+
+    fn sign(&self) -> Option<PathBuf> {
+        None
+    }
 }
 
 pub struct Index<'a> {
@@ -210,10 +214,7 @@ impl<'a> Index<'a> {
 
     /// What it says now. Where a computer was removed since, the logs get new keys.
     pub fn refresh(&self, by: &str) -> Result<Book> {
-        let follow = self.follow();
-        let held = follow.hold()?;
-        follow.catch_up(&held, "")?;
-        drop(held);
+        self.follow().refresh(None)?;
         for log in self.book()?.old(self.generation()) {
             self.add_key(&log, self.generation(), by)?;
         }

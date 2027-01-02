@@ -49,7 +49,15 @@ pub struct Server {
     feedback: Option<super::tools::feedback::Config>,
     /// Where the person's chats are read, on a machine allowed to.
     chat: Option<super::tools::chat::Config>,
+    /// The store opened anew, once the person has chosen full encryption meanwhile.
+    reopen: Option<Reopen>,
 }
+
+/// The tools that write, and only one document each time.
+const ONE_CHANGE: [&str; 3] = ["memory", "messages", "handoff"];
+
+/// Nothing while nothing has changed.
+pub type Reopen = Box<dyn Fn() -> Option<HistoryReader> + Send + Sync>;
 
 impl Server {
     pub fn new(memory: Memory, history: HistoryReader, instructions: String) -> Self {
@@ -68,6 +76,7 @@ impl Server {
             harness: None,
             feedback: None,
             chat: None,
+            reopen: None,
         }
     }
 
@@ -77,6 +86,21 @@ impl Server {
     pub fn with_unlanded(mut self, reads: Option<Reads>) -> Self {
         self.unlanded = reads;
         self
+    }
+
+    pub fn with_reopen(mut self, reopen: Option<Reopen>) -> Self {
+        self.reopen = reopen;
+        self
+    }
+
+    /// Whether the account has full encryption now and its logs are open.
+    fn went_over(&mut self) -> bool {
+        let Some(history) = self.reopen.as_ref().and_then(|open| open()) else {
+            return false;
+        };
+        self.memory.store = history.state();
+        self.history = history;
+        true
     }
 
     pub fn history(&self) -> &HistoryReader {
@@ -311,8 +335,34 @@ fn internal(text: &str) -> Answer {
     }
 }
 
+fn has_failed(answer: &Answer) -> bool {
+    match answer {
+        Answer::Result(result) => result["isError"] == true,
+        Answer::Error { .. } => true,
+    }
+}
+
 impl Handler for Server {
     fn handle(&mut self, method: &str, params: Option<&Map<String, Value>>) -> Answer {
+        let answer = self.answer(method, params);
+        if has_failed(&answer) && self.went_over() && self.is_one_change(method, params) {
+            return self.answer(method, params);
+        }
+        answer
+    }
+}
+
+impl Server {
+    /// Whether what failed can be asked once more: it changes one thing at most, and the
+    /// server refused that before it did any of it.
+    fn is_one_change(&self, method: &str, params: Option<&Map<String, Value>>) -> bool {
+        let name = params.and_then(|params| params.get("name")?.as_str());
+        let mut tools = self.tools.iter().filter(|tool| Some(tool.name) == name);
+        method != "tools/call"
+            || tools.any(|tool| tool.read_only || ONE_CHANGE.contains(&tool.name))
+    }
+
+    fn answer(&self, method: &str, params: Option<&Map<String, Value>>) -> Answer {
         match method {
             "initialize" => Answer::Result(json!({
                 "capabilities": {"prompts": {"listChanged": false}, "tools": {"listChanged": false}},
@@ -332,5 +382,43 @@ impl Handler for Server {
             "prompts/get" => self.prompt(params),
             other => Answer::method_not_found(other),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::memory::mounts::Mount;
+    use crate::remote::selection::Selection;
+    use crate::store::grammar::Actor;
+    use crate::testing::Scratch;
+
+    #[test]
+    fn only_what_changes_one_thing_is_asked_again() {
+        let home = Scratch::new("mcp-again");
+        let history = HistoryReader::open(&Selection::File(home.path().into())).unwrap();
+        let memory = Memory {
+            store: history.state(),
+            mounts: vec![Mount::new("user:me", "memories", (false, false), "").unwrap()],
+            actor: Actor::parse("mcp:claude-code").unwrap(),
+        };
+        let server = Server::new(memory, history, String::new()).with_feedback("", "", "");
+        let again = |method: &str, name: &str| {
+            let params = json!({"name": name});
+            server.is_one_change(method, params.as_object())
+        };
+        for name in [
+            "memory",
+            "messages",
+            "handoff",
+            "search_history",
+            "load_skill",
+        ] {
+            assert!(again("tools/call", name), "{name}");
+        }
+        for name in ["upkeep_apply", "report_feedback", "no_such_tool"] {
+            assert!(!again("tools/call", name), "{name}");
+        }
+        assert!(again("prompts/list", ""));
     }
 }
