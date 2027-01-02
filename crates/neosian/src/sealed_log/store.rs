@@ -64,6 +64,7 @@ pub struct SealedStore {
 struct Opened {
     id: String,
     keys: Keys,
+    generation: u32,
     files: FileStore,
 }
 
@@ -153,6 +154,7 @@ impl SealedStore {
             account: &self.account,
             log: &opened.id,
             keys: opened.keys.clone(),
+            generation: opened.generation,
             host: self.host.as_ref(),
             held: self.beside(&opened.id, "lock"),
             files,
@@ -222,6 +224,7 @@ impl SealedStore {
         }
         Ok(Opened {
             keys: book.keys(&id),
+            generation: book.generation(&id),
             id,
             files,
         })

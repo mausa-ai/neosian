@@ -60,6 +60,12 @@ impl Book {
         (1..).zip(keys).collect()
     }
 
+    /// The generation of the person's keys from which the newest key of a log comes.
+    pub fn generation(&self, log: &str) -> u32 {
+        let kept = self.keys.get(log).and_then(|all| all.last());
+        kept.map_or(0, |one| one.generation)
+    }
+
     pub fn has(&self, log: &str) -> bool {
         self.keys.contains_key(log)
     }
@@ -202,6 +208,7 @@ impl<'a> Index<'a> {
             account: self.account,
             log: &self.log,
             keys: self.keys.clone(),
+            generation: self.generation(),
             host: self.host,
             held: self.home.join("index.lock"),
             files: File { home: self.home },

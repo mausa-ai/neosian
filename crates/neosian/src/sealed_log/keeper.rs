@@ -36,6 +36,8 @@ pub enum Added {
 pub struct Adding<'a> {
     /// The newest entry that the writer knows.
     pub after: u64,
+    /// That of the person's keys from which the key of these entries comes.
+    pub generation: u32,
     pub entries: &'a [New],
     /// Bodies without the text that is erased, for the entries with these numbers.
     pub instead: &'a [(u64, Vec<u8>)],

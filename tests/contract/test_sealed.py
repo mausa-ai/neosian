@@ -198,9 +198,11 @@ def test_a_computer_that_was_removed_reads_nothing_new(
     public, old = next(iter(host.sealed.items()))
     host.ada.seeds.append(os.urandom(32))
     host.sealed[public] = host.ada.keyring(public, host.proofs[public])
-    later(binary)
+    # Nothing tells this computer, until the host refuses what it says with the old keys.
+    talked(binary, "First.", "Done.")
     wrote(binary, "/project/plan", "After.")
-    assert [one["number"] for one in host.index() if one["do"] == "key"].count(2) >= 1
+    assert turns(host) == [1]
+    assert [one["number"] for one in host.index() if one["do"] == "key"].count(2) >= 2
     later(desk)
     refused = memory(desk, "view", "/project/plan")
     assert refused.returncode != 0 and "newest keys" in refused.stderr

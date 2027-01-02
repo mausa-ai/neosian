@@ -37,6 +37,7 @@ impl Computer {
             account: "ada",
             log: "log-2",
             keys: (1..).zip(KEYS.iter().copied()).collect(),
+            generation: 1,
             host,
             held: self.home.path().join("shop.lock"),
             files: Turns {

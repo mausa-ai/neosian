@@ -148,6 +148,8 @@ pub struct Follow<'a, F> {
     pub account: &'a str,
     pub log: &'a str,
     pub keys: Keys,
+    /// That of the person's keys from which the newest of these comes.
+    pub generation: u32,
     pub host: &'a dyn Keeper,
     /// The file that one process at a time holds to go on with this log.
     pub held: PathBuf,
@@ -318,6 +320,7 @@ impl<F: Files> Follow<'_, F> {
             }
             let adding = Adding {
                 after: at.number,
+                generation: self.generation,
                 entries: std::slice::from_ref(&new),
                 instead: &instead,
                 reminders: said.change.heard(),

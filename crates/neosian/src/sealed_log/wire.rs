@@ -131,7 +131,10 @@ impl Keeper for SignedIn {
         let entries: Vec<_> = entries
             .map(|one| json!({"id": one.id, "body": b64(&one.body)}))
             .collect();
-        let mut body = json!({"after": adding.after, "entries": entries});
+        let Adding {
+            after, generation, ..
+        } = adding;
+        let mut body = json!({"after": after, "generation": generation, "entries": entries});
         if !adding.instead.is_empty() {
             let instead = adding.instead.iter();
             body["instead"] = instead

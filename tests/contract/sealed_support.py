@@ -122,10 +122,13 @@ class SealedHost(ChatHost):
         self,
         there: list[dict[str, Any]],
         after: int,
+        generation: int,
         entries: list[dict[str, str]],
         instead: list[dict[str, Any]] | None = None,
         reminders: dict[str, Any] | None = None,
     ) -> tuple[int, Any]:
+        if generation != len(self.ada.seeds):
+            return 409, {"code": "log_keys_changed"}
         if after != len(there):
             return 409, {"code": "log_moved", "details": {"last": len(there)}}
         for one in instead or []:

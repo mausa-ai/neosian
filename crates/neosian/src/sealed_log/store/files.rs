@@ -113,8 +113,10 @@ impl SealedStore {
                 }
             }
             Err(Error::Stopped(Stop::Key(_))) => {}
-            // Another log took its place: everything in it was erased.
-            Err(Error::Host(fail)) if fail.code() == "log_not_found" => {}
+            // Another log took its place, because everything in it was erased. Or the person
+            // has new keys, because a computer was removed.
+            Err(Error::Host(fail))
+                if ["log_not_found", "log_keys_changed"].contains(&fail.code()) => {}
             done => return done,
         }
         remove_file(&self.index_mark()).map_err(StoreError::Io)?;

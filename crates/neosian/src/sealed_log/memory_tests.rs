@@ -43,6 +43,7 @@ impl Computer {
             account: "ada",
             log: "log-1",
             keys: (1..).zip(keys.iter().copied()).collect(),
+            generation: 1,
             host,
             held: self.held(),
             files: Documents {
@@ -420,6 +421,7 @@ fn nobody_writes_with_an_older_key_than_the_one_before() {
     };
     let adding = Adding {
         after: 2,
+        generation: 1,
         entries: &[new],
         instead: &[],
         reminders: Default::default(),

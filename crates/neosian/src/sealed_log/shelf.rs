@@ -24,7 +24,7 @@ struct Stored {
     entries: Vec<Given>,
 }
 
-fn refused(code: &str) -> Fail {
+pub fn refused(code: &str) -> Fail {
     Fail::Refused {
         status: 409,
         code: code.into(),

@@ -8,7 +8,7 @@ use super::chain::Given;
 use super::entry::{Kind, index_key};
 use super::follow::Keys;
 use super::keeper::{Added, Adding, Keeper, Kept, News};
-use super::shelf::Shelf;
+use super::shelf::{Shelf, refused};
 use super::store::{Person, SealedStore};
 use crate::chat::host::{Fail, Result};
 use crate::conversation::Error as TurnError;
@@ -96,7 +96,11 @@ impl Keeper for Ada {
         news
     }
     fn add(&self, log: &str, adding: &Adding<'_>) -> Result<Added> {
-        self.there()?.add(log, adding)
+        let shelf = self.there()?;
+        if adding.generation != u32::from(self.0.generations.load(Ordering::Relaxed)) {
+            return Err(refused("log_keys_changed"));
+        }
+        shelf.add(log, adding)
     }
 }
 
@@ -262,12 +266,13 @@ fn a_removed_computer_reads_no_further_and_the_others_go_on() {
     one.write(SHOP, "plan", "before", &by(), None).unwrap();
     assert_eq!(read(&two, "plan").unwrap(), "before");
     ada.0.generations.store(2, Ordering::Relaxed);
-    later(&laptop);
+    // It asked for the keys just now. The host says that there are newer ones.
     one.write(SHOP, "plan", "after", &by(), None).unwrap();
     ada.0.generations.store(1, Ordering::Relaxed);
     later(&lost);
     assert!(two.read(SHOP, "plan").is_err());
     assert!(!holds(&lost, "after"));
+    assert!(two.write(SHOP, "mine", "late", &by(), None).is_err());
     // A new computer with all the keys reads it all.
     ada.0.generations.store(2, Ordering::Relaxed);
     let phone = Scratch::new("lost-3");
