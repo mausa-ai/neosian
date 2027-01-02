@@ -28,17 +28,41 @@ pub fn acquire_until(path: &Path, end: Option<Instant>) -> io::Result<Option<Fil
         private_mkdir(parent)?;
     }
     let mut file = private().read(true).write(true).create(true).open(path)?;
-    if file.metadata()?.len() == 0 {
-        file.write_all(b"\0")?;
-    }
     loop {
         match file.try_lock() {
-            Ok(()) => return Ok(Some(file)),
+            Ok(()) => {
+                // Only with the lock: Windows lets nobody else write into the file.
+                if file.metadata()?.len() == 0 {
+                    file.write_all(b"\0")?;
+                }
+                return Ok(Some(file));
+            }
             Err(TryLockError::WouldBlock) if end.is_some_and(|end| Instant::now() >= end) => {
                 return Ok(None);
             }
             Err(TryLockError::WouldBlock) => thread::sleep(RETRY),
             Err(TryLockError::Error(error)) => return Err(error),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{acquire, acquire_until};
+    use std::fs::{self, File};
+    use std::time::Instant;
+
+    /// Two programs made it at the same time, and the other one was faster.
+    #[test]
+    fn a_new_lock_that_somebody_else_holds_is_waited_for() {
+        let scratch = crate::testing::Scratch::new("lock-new");
+        let path = scratch.path().join("new.lock");
+        let other = File::create(&path).unwrap();
+        other.try_lock().unwrap();
+        let now = Some(Instant::now());
+        assert!(acquire_until(&path, now).unwrap().is_none());
+        drop(other);
+        drop(acquire(&path).unwrap());
+        assert_eq!(fs::read(&path).unwrap(), b"\0");
     }
 }

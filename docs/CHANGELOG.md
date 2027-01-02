@@ -15,6 +15,9 @@ phase close names the version.
   receipt belongs to another installation". Now it goes where the link leads, and puts a lost link
   back. If `neosian update` says that on your Mac, run the installer once:
   `curl -fsS https://neosian.com/install | sh`.
+- **Two agents that start at the same moment on Windows.** When both were the first to use a lock
+  of neosian, one of them could fail with "another process has locked a portion of the file". Now
+  it waits for the other one.
 
 ## [3.21.0] - 2027-01-02
 
