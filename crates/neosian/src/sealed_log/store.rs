@@ -80,8 +80,12 @@ impl From<Error> for StoreError {
             Error::Turns(TurnError::Memory(error)) => Self::Memory(error),
             Error::Turns(error) => Self::Value(error.text()),
             Error::Host(fail) if is_away(&fail) => {
-                let kind = std::io::ErrorKind::NotConnected;
-                Self::Io(std::io::Error::new(kind, say("unreachable")))
+                let why = match fail.code() {
+                    // The person's browser has the account for itself, for a few minutes.
+                    "account_moving" => fail.text(),
+                    _ => say("unreachable"),
+                };
+                Self::Io(std::io::Error::new(std::io::ErrorKind::NotConnected, why))
             }
             Error::Host(fail) => match fail.code() {
                 "logs_full" => refused("full"),

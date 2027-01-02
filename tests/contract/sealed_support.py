@@ -52,6 +52,7 @@ class SealedHost(ChatHost):
     logs: dict[str, Log] = field(default_factory=dict)
     # An answer to give to everything about logs, such as 503.
     away: int | None = None
+    why: str = ""
     # How many entries of a history one answer has at most, and how many seconds it takes.
     few: int = 1_000
     slow: float = 0
@@ -75,7 +76,7 @@ class SealedHost(ChatHost):
             if token not in {f"Bearer {value}" for value in self.tokens}:
                 return 401, {"code": "authentication_required"}
             if self.away is not None:
-                return self.away, {}
+                return self.away, {"code": self.why} if self.why else {}
             if not self.is_full:
                 return 403, {"code": "no_full_encryption"}
             return self.log(path.split("/")[2:], data)

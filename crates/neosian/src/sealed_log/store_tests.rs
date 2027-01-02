@@ -6,14 +6,16 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
 use super::chain::Given;
 use super::entry::{Kind, index_key};
-use super::follow::Keys;
+use super::follow::{self, Keys};
 use super::keeper::{Added, Adding, Keeper, Kept, News};
 use super::shelf::{Shelf, refused};
 use super::store::{Person, SealedStore};
 use crate::chat::host::{Fail, Result};
 use crate::conversation::Error as TurnError;
 use crate::conversation::turn_records::{TurnRecord, Write};
+use crate::remote::records::Failure;
 use crate::state::State;
+use crate::state::records::Fault;
 use crate::store::error::Error;
 use crate::store::grammar::Actor;
 use crate::testing::Scratch;
@@ -441,4 +443,19 @@ fn a_computer_that_stopped_while_it_took_in_much_begins_anew() {
     later(&desk);
     assert_eq!(read(&two, "note-7").unwrap(), "ship it");
     assert!(!sign.exists());
+}
+
+/// A refusal blocks a store for hours, and there is none here.
+#[test]
+fn a_turn_that_finds_no_logs_any_more_waits_for_the_next_try() {
+    let status = |status, code: &str| {
+        let code = code.into();
+        match Fault::from(follow::Error::Host(Fail::Refused { status, code })) {
+            Fault::Remote(Failure::Refused(refusal)) => Some(refusal.status),
+            _ => None,
+        }
+    };
+    assert_eq!(status(403, "no_full_encryption"), Some(503));
+    assert_eq!(status(403, "machine_credential_revoked"), Some(403));
+    assert_eq!(status(413, "logs_full"), Some(413));
 }

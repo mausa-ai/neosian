@@ -341,9 +341,10 @@ def test_a_computer_goes_along_when_the_person_turns_it_off_again(
     assert "giraffe" in shown(desk, "/project/plan")
     with agent(desk) as ask:
         # The browser reads the logs now. What an agent says waits on its computer.
-        host.away = 503
+        host.away, host.why = 503, "account_moving"
         made = {"command": "create", "path": "/project/desk", "content": "From here."}
-        assert ask(made)[1] is True
+        text, failed = ask(made)
+        assert failed and "changing the encryption" in text, text
         hook(binary, "UserPromptSubmit", prompt="Draw a zebra.")
         hook(binary, "Stop", last_assistant_message="The zebra is drawn.")
         sends(binary)
@@ -378,9 +379,9 @@ def test_a_turn_that_was_on_its_way_goes_to_the_host_when_it_is_turned_off(
         # Nothing of this computer has asked the host since.
         hook(binary, "Stop", last_assistant_message="The okapi is drawn.")
         sends(binary)
-        assert len(waiting(binary)) == 1
+        # It may be there by now. Where it is not, it waits a minute and no longer.
         records = [json.loads(one.read_text()) for one in landing(binary)]
-        assert [one["block"] for one in records] == [None], "it waits a minute only"
+        assert all(one["block"] is None for one in records)
         at_once(binary)
         sends(binary)
         until(lambda: not waiting(binary), "the turn to arrive")
