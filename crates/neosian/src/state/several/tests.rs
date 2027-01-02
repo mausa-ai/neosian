@@ -21,16 +21,16 @@ fn a_few_are_asked_at_the_same_time_and_answers_keep_their_order() {
 
 #[test]
 fn the_first_failure_is_the_one_that_asking_in_turn_meets() {
+    // So many that the others do not get through them while the thread that failed is
+    // held up by a busy computer before it can say so.
+    let questions: Vec<usize> = (0..1_000).collect();
     for at_once in [1, 3] {
         let asked = AtomicUsize::new(0);
-        let failed = each(at_once, &[0, 1, 2, 3, 4, 5, 6, 7], |number| {
+        let failed = each(at_once, &questions, |number| {
             asked.fetch_add(1, Relaxed);
             // The later failure comes first.
-            std::thread::sleep(std::time::Duration::from_millis(if *number == 1 {
-                30
-            } else {
-                0
-            }));
+            let wait = [0, 30, 0].get(*number).copied().unwrap_or(1);
+            std::thread::sleep(std::time::Duration::from_millis(wait));
             if [1, 2].contains(number) {
                 Err(*number)
             } else {
@@ -39,7 +39,7 @@ fn the_first_failure_is_the_one_that_asking_in_turn_meets() {
         });
         assert_eq!(failed, Err(1));
         assert!(
-            asked.into_inner() < 8,
+            asked.into_inner() < questions.len(),
             "nothing more is asked after a failure"
         );
     }
