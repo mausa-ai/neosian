@@ -10,10 +10,10 @@ phase close names the version.
 
 ## [3.21.1] - 2027-01-02
 
-- **neosian updates itself more than once.** An update took the place of the link that the
-  installer puts in `~/.local/bin`, and the next one then refused with "the cargo-dist receipt
-  belongs to another installation". Now it goes where the link leads, and puts a lost link back. If
-  `neosian update` says that on your computer, run the installer once:
+- **neosian updates itself more than once on a Mac.** There an update took the place of the link
+  that the installer puts in `~/.local/bin`, and the next one then refused with "the cargo-dist
+  receipt belongs to another installation". Now it goes where the link leads, and puts a lost link
+  back. If `neosian update` says that on your Mac, run the installer once:
   `curl -fsS https://neosian.com/install | sh`.
 
 ## [3.21.0] - 2027-01-02
