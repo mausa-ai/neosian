@@ -385,3 +385,44 @@ fn two_updates_do_not_meet_and_one_that_died_is_picked_up() {
     assert_eq!(installs(&scratch, &context, &decision, &good), Ok(true));
     assert!(holds("1.2.4") && !holds("1.2.3"));
 }
+
+/// The installer puts a link on the PATH. Up to 3.21.0 an update took its place, and the
+/// next one refused.
+#[cfg(unix)]
+#[test]
+fn an_update_goes_where_the_link_leads_and_puts_a_lost_one_back() {
+    use std::os::unix::fs::symlink;
+    for lost in [false, true] {
+        let scratch = Scratch::new("update-link");
+        let (mut context, _) = ready(&scratch);
+        let program = scratch.path().join("install dir/neosian");
+        let called = scratch.path().join(".local/bin/neosian");
+        scratch.plant(".local/bin/neosian", "#!/bin/sh\n");
+        if !lost {
+            fs::remove_file(&called).unwrap();
+            symlink(&program, &called).unwrap();
+        }
+        context.executable = called.display().to_string();
+        for version in ["1.2.4", "1.2.5"] {
+            let current = if version == "1.2.4" { "1.2.3" } else { "1.2.4" };
+            let newer = Version::parse(version);
+            let decision = plan(current, newer.as_ref(), &context, true, false);
+            let body = format!("#!/bin/sh\necho 'neosian v{version}'\n");
+            let good = Published::new(version, &body);
+            assert_eq!(installs(&scratch, &context, &decision, &good), Ok(true));
+            assert!(called.is_symlink());
+            assert_eq!(
+                called.canonicalize().unwrap(),
+                program.canonicalize().unwrap()
+            );
+            assert_eq!(fs::read_to_string(&program).unwrap(), body);
+        }
+    }
+    // A program that somebody else put there is not ours to replace.
+    let scratch = Scratch::new("update-stranger");
+    let (mut context, _) = ready(&scratch);
+    scratch.plant("bin/neosian", "");
+    context.executable = scratch.path().join("bin/neosian").display().to_string();
+    let words = receipt::owned(&context, "1.2.3").unwrap_err();
+    assert!(words.contains("another installation"));
+}

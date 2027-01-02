@@ -39,6 +39,8 @@ fn locations(context: &Context) -> Vec<PathBuf> {
 /// An installation that neosian may replace, by what its receipt says.
 #[derive(Debug)]
 pub struct Owned {
+    /// The file to replace. The installer puts a link to it on the PATH.
+    pub program: PathBuf,
     receipt: PathBuf,
     text: Value,
 }
@@ -90,16 +92,18 @@ pub fn owned(context: &Context, version: &str) -> Result<Owned, &'static str> {
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .ok_or("unreadable cargo-dist install receipt")?;
-        describes(&text, context, version).map(|()| text)
+        describes(&text, context, version).map(|program| (program, text))
     };
-    let text = holds(&path).or_else(|why| holds(&beside(&path)).map_err(|_| why))?;
+    let (program, text) = holds(&path).or_else(|why| holds(&beside(&path)).map_err(|_| why))?;
     Ok(Owned {
+        program,
         receipt: path,
         text,
     })
 }
 
-fn describes(receipt: &Value, context: &Context, version: &str) -> Result<(), &'static str> {
+/// Where the program lies that this receipt describes, if it is the one that runs.
+fn describes(receipt: &Value, context: &Context, version: &str) -> Result<PathBuf, &'static str> {
     let source = &receipt["source"];
     if source["release_type"] != "github"
         || source["owner"] != "mausa-ai"
@@ -131,12 +135,22 @@ fn describes(receipt: &Value, context: &Context, version: &str) -> Result<(), &'
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("");
-    if root != prefix
-        || !receipt["binaries"]
-            .as_array()
-            .is_some_and(|names| names.iter().any(|n| n.as_str() == Some(name)))
-    {
-        return Err("the cargo-dist receipt belongs to another installation");
+    let listed = receipt["binaries"]
+        .as_array()
+        .is_some_and(|names| names.iter().any(|n| n.as_str() == Some(name)));
+    let there = prefix.join(name);
+    if listed && root == prefix {
+        Ok(executable)
+    } else if listed && took_the_link(context, &executable) && there.is_file() {
+        Ok(there)
+    } else {
+        Err("the cargo-dist receipt belongs to another installation")
     }
-    Ok(())
+}
+
+/// Up to 3.21.0 an update put the new program in the place of the installer's link, and the
+/// one that the link had named stayed old.
+fn took_the_link(context: &Context, executable: &Path) -> bool {
+    let link = context.home.join(".local/bin/neosian");
+    !link.is_symlink() && absolute(&context.cwd, &link) == executable
 }

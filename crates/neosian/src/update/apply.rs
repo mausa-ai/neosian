@@ -93,7 +93,8 @@ fn replace(
         return Ok(false);
     }
     let receipt = owned.announce(latest)?;
-    aside::swap(&next, Path::new(&context.executable))?;
+    aside::swap(&next, &owned.program)?;
+    aside::link(Path::new(&context.executable), &owned.program)?;
     receipt.settle();
     Ok(true)
 }

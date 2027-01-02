@@ -34,6 +34,21 @@ pub fn swap(next: &Path, program: &Path) -> io::Result<()> {
     })
 }
 
+/// What the person calls leads to the program again, if it is a file of its own.
+pub fn link(called: &Path, program: &Path) -> io::Result<()> {
+    if called.canonicalize()? == program.canonicalize()? {
+        return Ok(());
+    }
+    #[cfg(unix)]
+    {
+        let beside = called.with_file_name("neosian.next");
+        let _ = fs::remove_file(&beside);
+        std::os::unix::fs::symlink(program, &beside)?;
+        fs::rename(&beside, called)?;
+    }
+    Ok(())
+}
+
 fn copy(next: &Path, beside: &Path) -> io::Result<()> {
     fs::copy(next, beside)?;
     fs::File::options().write(true).open(beside)?.sync_all()

@@ -3,7 +3,7 @@
 # cargo-dist owns platform selection, archive verification and update receipts.
 set -eu
 
-NEOSIAN_RELEASE="3.21.0"
+NEOSIAN_RELEASE="3.21.1"
 
 version="${NEOSIAN_VERSION:-$NEOSIAN_RELEASE}"
 
@@ -86,6 +86,12 @@ CHECKSUM
     [ "$actual" = "$expected" ] || fail "installed version $actual does not match $expected"
     mkdir -p "$HOME/.local/bin"
     link="$HOME/.local/bin/neosian"
+    # Up to 3.21.0 an update put the program itself in the place of this link. A script
+    # there, such as a Python tool's, is somebody else's.
+    if [ -f "$link" ] && [ ! -L "$link" ] && [ ! "$link" -ef "$bin_dir/neosian" ] &&
+        [ "$(head -c 2 "$link")" != "#!" ] && "$link" version 2>/dev/null | grep -q '^neosian v'; then
+        rm -f "$link"
+    fi
     if [ ! -e "$link" ] && [ ! -L "$link" ]; then
         ln -s "$bin_dir/neosian" "$link"
     fi

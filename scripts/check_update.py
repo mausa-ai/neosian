@@ -58,6 +58,8 @@ RELEASES = "mausa-ai/neosian/releases"
 WINDOWS_UPDATES = (3, 7, 2)
 # The last version that installs what GitHub gives out, without a signature.
 UNSIGNED = (3, 14, 0)
+# The last version whose update takes the place of the link that it was called by.
+LOSES_THE_LINK = (3, 21, 0)
 KEPT = "kept across the update"
 # A shell stand-in serves the two agents that are asked to register neosian.
 AGENTS = [c for c in HOMES if not WINDOWS or c not in ("claude-code", "codex")]
@@ -221,10 +223,21 @@ class Installation:
     extra: dict[str, str] = field(default_factory=dict)
     # Whether it installs only what is signed.
     signed: bool = False
+    # Whether the update is asked for through the link that the installer puts on the PATH.
+    linked: bool = False
 
     @property
     def program(self) -> Path:
         return self.host.binary.executable
+
+    def called(self) -> Path:
+        if WINDOWS or not self.linked:
+            return self.program
+        link = Path(self.environment()["HOME"]) / ".local/bin/neosian"
+        if not link.is_symlink():
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(self.program)
+        return link
 
     def environment(self) -> dict[str, str]:
         env = self.host.environment(**self.extra)
@@ -370,8 +383,10 @@ def at_a_terminal(place: Installation) -> str:
 def update(place: Installation, version: str) -> None:
     said = f"neosian {version} is installed; restart running clients"
     if place.signed:
-        notes = place.run(str(place.program), "update")
+        called = place.called()
+        notes = place.run(str(called), "update")
         assert said in notes, notes
+        assert called == place.program or called.is_symlink()
         return
     home = place.host.binary.home
     config = home / "config.toml"
@@ -434,6 +449,7 @@ def from_release(
 ) -> str:
     place = install(version, work)
     place.signed = number(version) > UNSIGNED
+    place.linked = number(version) > LOSES_THE_LINK
     if url:
         place.extra["NEOSIAN_INSTALLER_GHE_BASE_URL"] = url
         if place.signed:
@@ -516,7 +532,7 @@ def to_later(start: str, work: Path, build: Release, later: Release, key: Key) -
             update(place, build.version)
         else:
             by_hand(place, build.version)
-    place.signed = True
+    place.signed = place.linked = True
     key.trusted_by(place.program)
     assert place.version() == build.version
     session = place.session()

@@ -118,6 +118,10 @@ def check() -> None:
             opencode.parent.mkdir()
             entry = {"type": "local", "command": [str(binary), "mcp"], "enabled": True}
             opencode.write_text(json.dumps({"mcp": {"neosian-memory": entry}}))
+            # As an update up to 3.21.0 left it: the program in the place of its link.
+            link = home / ".local/bin/neosian"
+            link.unlink()
+            shutil.copy2(binary, link)
             upgraded = subprocess.run(
                 ["sh", str(ROOT / "scripts/install.sh")],
                 env=run_env,
@@ -128,6 +132,7 @@ def check() -> None:
             )
             assert upgraded.returncode == 0, upgraded.stdout + upgraded.stderr
             assert json.loads(opencode.read_text())["mcp"] == {"neosian": entry}
+            assert link.is_symlink() and link.resolve() == binary.resolve()
             print(
                 f"installed {expected}; receipt, PATH, embedded docs and rename verified"
             )
