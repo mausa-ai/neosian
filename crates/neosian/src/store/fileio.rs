@@ -27,6 +27,12 @@ pub(in crate::store) fn flush(handle: &File, path: &Path) -> io::Result<()> {
     if is_later { Ok(()) } else { handle.sync_all() }
 }
 
+/// Whether `together` is at work here. Its caller makes all files anew after a crash, so
+/// nothing has to be there that helps to go on from one.
+pub(in crate::store) fn is_together() -> bool {
+    LATER.with_borrow(Option::is_some)
+}
+
 /// Do `work`, and have on the disk what it wrote once at its end, which takes far less time
 /// than each by itself. If the power fails before, any part of it may be missing, so the
 /// caller leaves a sign that it is at work.

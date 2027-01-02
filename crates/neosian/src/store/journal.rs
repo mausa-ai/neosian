@@ -4,7 +4,8 @@
 //! numbering, so a malformed line raises and is never skipped: skipping
 //! would let a version number be reused.
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -60,6 +61,38 @@ pub fn read_rows(file: &Path, scope: &str, path: &str) -> Result<Vec<Row>, Error
         .map(|(index, line)| parse_row(line, index + 1, scope, path))
         .collect::<Result<_, _>>()?;
     Ok(rows)
+}
+
+/// The newest row alone, from the end of the file, where reading all of them each time
+/// would take long.
+pub fn read_newest(file: &Path, scope: &str, path: &str) -> Result<Vec<Row>, Error> {
+    if !file.is_file() {
+        return Ok(Vec::new());
+    }
+    let mut found = File::open(file)?;
+    let length = found.metadata()?.len();
+    let mut block = 64 << 10;
+    loop {
+        let from = length.saturating_sub(block);
+        let mut end = Vec::new();
+        found.seek(SeekFrom::Start(from))?;
+        found.read_to_end(&mut end)?;
+        let end = end.strip_suffix(b"\n").unwrap_or(&end);
+        let before = end.iter().rposition(|byte| *byte == b'\n');
+        if before.is_none() && from > 0 {
+            block *= 8;
+            continue;
+        }
+        let line = std::str::from_utf8(&end[before.map_or(0, |at| at + 1)..]);
+        return match line
+            .ok()
+            .and_then(|line| parse_row(line, 0, scope, path).ok())
+        {
+            Some(row) => Ok(vec![row]),
+            // It is empty, or it says which of its lines is wrong.
+            None => read_rows(file, scope, path),
+        };
+    }
 }
 
 /// The next monotonic version number of a document path.

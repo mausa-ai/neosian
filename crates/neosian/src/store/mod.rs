@@ -236,8 +236,26 @@ impl FileStore {
     /// spelling it was written under, so a case-folding filesystem handing
     /// back another path's history is caught here (MC-13).
     fn rows(&self, scope: &str, path: &str) -> Result<(PathBuf, Vec<Row>), Error> {
+        self.rows_by(journal::read_rows, scope, path)
+    }
+
+    /// The same for a writer, who needs the newest row. Much at once goes without the rest.
+    fn newest(&self, scope: &str, path: &str) -> Result<(PathBuf, Vec<Row>), Error> {
+        let read = match fileio::is_together() {
+            true => journal::read_newest,
+            false => journal::read_rows,
+        };
+        self.rows_by(read, scope, path)
+    }
+
+    fn rows_by(
+        &self,
+        read: fn(&Path, &str, &str) -> Result<Vec<Row>, Error>,
+        scope: &str,
+        path: &str,
+    ) -> Result<(PathBuf, Vec<Row>), Error> {
         let file = layout::journal_file(&self.root, scope, path)?;
-        let rows = journal::read_rows(&file, scope, path)?;
+        let rows = read(&file, scope, path)?;
         if rows.first().is_some_and(|row| row.path != path) {
             return Err(MemoryError::conflict(scope, Some(path), "case_collision").into());
         }

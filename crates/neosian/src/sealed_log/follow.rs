@@ -281,7 +281,13 @@ impl<F: Files> Follow<'_, F> {
         let more = if news.last - at.number > MANY {
             put_sign(sign).map_err(io)?;
             let done = together(|| Self::visit(news, at, &mut apply)).map_err(io)?;
-            remove_file(sign).map_err(io)?;
+            // Half a write may be there when the disk was full. The sign stays for that.
+            if !matches!(
+                done,
+                Err(Error::Store(StoreError::Io(_)) | Error::Turns(TurnError::Io(_)))
+            ) {
+                remove_file(sign).map_err(io)?;
+            }
             done?
         } else {
             Self::visit(news, at, &mut apply)?

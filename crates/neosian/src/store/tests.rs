@@ -210,3 +210,52 @@ fn every_call_holds_the_root_lock_and_leaves_its_file() {
     reader.join().unwrap();
     assert_eq!(fs::read(&lock_file).unwrap(), b"\0");
 }
+
+/// What a computer takes in at once goes another way than single changes, to the same files.
+#[test]
+fn much_at_once_makes_the_same_files_as_one_after_the_other() {
+    use super::grammar::Actor;
+    let work = |home: &Scratch| {
+        let store = FileStore::open(home.path()).unwrap();
+        let by = Actor::stamped("ada");
+        let doing = |number: u32| {
+            store.doing(Doing::Again(Applied {
+                at: Stamp::parse(&format!("2026-12-01T10:00:{number:02}Z")).unwrap(),
+                read: Some(format!("read up to {number}")),
+                text: Some(format!("text {number}")),
+            }))
+        };
+        // Longer than what is looked at from the end of the file at first.
+        let long = "a\"\n".repeat(70_000);
+        assert_eq!(doing(1).write(SCOPE, "plan", "one", &by, None).unwrap(), 1);
+        assert_eq!(doing(2).write(SCOPE, "plan", &long, &by, None).unwrap(), 2);
+        assert_eq!(
+            doing(3).write(SCOPE, "plan", "three", &by, None).unwrap(),
+            3
+        );
+        assert_eq!(doing(4).rename(SCOPE, "plan", "old/plan", &by).unwrap(), 1);
+        assert_eq!(doing(5).write(SCOPE, "plan", &long, &by, None).unwrap(), 5);
+        assert_eq!(doing(6).delete(SCOPE, "plan", &by).unwrap(), Some(6));
+        assert_eq!(doing(7).redact(SCOPE, Some("old/plan"), &by).unwrap(), 1);
+        assert_eq!(
+            doing(8).write(SCOPE, "old/plan", "new", &by, None).unwrap(),
+            2
+        );
+    };
+    let (single, much) = (Scratch::new("single-writes"), Scratch::new("much-at-once"));
+    work(&single);
+    super::fileio::together(|| work(&much)).unwrap();
+    let kept = [
+        "documents/old/plan.md",
+        "versions/plan.jsonl",
+        "versions/old/plan.jsonl",
+        "redactions.jsonl",
+        ".log/read",
+    ];
+    for file in kept {
+        let read = |home: &Scratch| std::fs::read_to_string(home.path().join(DIR).join(file));
+        assert_eq!(read(&single).unwrap(), read(&much).unwrap(), "{file}");
+    }
+    let gone = much.path().join(DIR).join("documents/plan.md");
+    assert!(!gone.exists());
+}

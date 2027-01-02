@@ -96,7 +96,7 @@ impl FileStore {
                 MemoryError::conflict_versions(scope, Some(path), reason, expected, found);
             return Err(conflict.into());
         }
-        let (sidecar, rows) = self.rows(scope, path)?;
+        let (sidecar, rows) = self.newest(scope, path)?;
         let now = self.now();
         let (version, action, created_at, extra) = match existing {
             Some(document) => {
@@ -151,7 +151,7 @@ impl FileStore {
         let Some(existing) = self.present(scope, path, &file)? else {
             return Ok(None);
         };
-        let (sidecar, rows) = self.rows(scope, path)?;
+        let (sidecar, rows) = self.newest(scope, path)?;
         let version = after(&rows, &existing);
         let mut gone = row(
             path,
@@ -212,8 +212,8 @@ impl FileStore {
             None => (existing.content.clone(), existing.envelope.redacted),
         };
         let now = self.now();
-        let (src_sidecar, src_rows) = self.rows(scope, src)?;
-        let (dst_sidecar, dst_rows) = self.rows(scope, dst)?;
+        let (src_sidecar, src_rows) = self.newest(scope, src)?;
+        let (dst_sidecar, dst_rows) = self.newest(scope, dst)?;
         let version = journal::next_version(&dst_rows);
         let moved = |path, version, action, content, redacted| {
             let mut moved = row(path, version, action, content, actor, now);

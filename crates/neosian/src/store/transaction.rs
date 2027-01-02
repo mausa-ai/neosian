@@ -64,6 +64,14 @@ fn hash_file(path: &Path, maximum: u64) -> io::Result<(u64, String)> {
     ))
 }
 
+fn length(path: &Path) -> io::Result<u64> {
+    match fs::metadata(path) {
+        Ok(found) => Ok(found.len()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(0),
+        Err(e) => Err(e),
+    }
+}
+
 impl WriteOp {
     pub fn put(root: &Path, path: &Path, text: String) -> io::Result<Self> {
         Self::new(root, path, Operation::Put { text })
@@ -72,7 +80,10 @@ impl WriteOp {
         Self::new(root, path, Operation::Remove)
     }
     pub fn append(root: &Path, path: &Path, text: String) -> io::Result<Self> {
-        let (offset, prefix_sha256) = hash_file(path, u64::MAX)?;
+        let (offset, prefix_sha256) = match fileio::is_together() {
+            true => (length(path)?, String::new()),
+            false => hash_file(path, u64::MAX)?,
+        };
         Self::new(
             root,
             path,
@@ -247,6 +258,9 @@ fn commit_with(
     writes: Vec<WriteOp>,
     boundary: impl FnMut(usize) -> io::Result<()>,
 ) -> io::Result<()> {
+    if fileio::is_together() {
+        return writes.iter().try_for_each(|write| apply(root, write));
+    }
     if writes.is_empty() {
         return Ok(());
     }
