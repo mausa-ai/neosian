@@ -55,6 +55,8 @@ class SealedHost(ChatHost):
     slow: float = 0
     # What it was told of reminders for the person.
     dates: dict[str, Any] = field(default_factory=dict)
+    # The projects that it made, as (workspace, fingerprint) by its own names for them.
+    made: dict[str, tuple[str, str | None]] = field(default_factory=dict)
 
     def reply(
         self,
@@ -74,6 +76,9 @@ class SealedHost(ChatHost):
         if self.is_full and path.startswith("/state/") and "capabilities" not in path:
             self.calls.append((path, token, tag, data))
             return 403, {"error": REFUSED}
+        if path == "/workspaces" and token in {f"Bearer {one}" for one in self.tokens}:
+            self.calls.append((path, token, tag, data))
+            return self.project(data["repository_key"])
         code, answer = super().reply(path, token, tag, data, capabilities)
         if path == "/state/v1/capabilities" and code == 200 and self.is_full:
             answer["encryption"] = "full"
@@ -85,7 +90,46 @@ class SealedHost(ChatHost):
                 one["mounts"] = [mine, {**one["mounts"][0], "scope": PROJECT}]
                 one["context"] = {"max_chars": 4096}
                 one["history"] = {**one["history"], "scope": PROJECT, "prefix": PREFIX}
+            self.assign(answer)
         return code, answer
+
+    def project(self, key: str | None) -> tuple[int, dict[str, Any]]:
+        for name, (_, known) in self.made.items():
+            if key is not None and key == known:
+                return 200, {"profile": name}
+        name = f"project-{len(self.made) + 1}" if self.made else "project"
+        self.made[name] = (str(uuid.uuid4()), key)
+        return 201, {"profile": name}
+
+    def assign(self, answer: dict[str, Any]) -> None:
+        """Each of them sees the others, as the real host does it."""
+        like = answer["profiles"]["personal"]
+        mine, project = like["mounts"]
+        for name, (workspace, key) in self.made.items():
+            scope = f"workspace:{workspace}"
+            others = [
+                {**project, "scope": f"workspace:{other}", "path": path, "access": "ro"}
+                for path, (other, _) in self.made.items()
+                if path != name
+            ]
+            for other in others:
+                other["path"] = other["path"].replace("project", "ws-project", 1)
+            answer["profiles"][name] = {
+                **like,
+                "workspace_id": workspace,
+                "name": "Project",
+                "mounts": [mine, {**project, "scope": scope}, *others],
+                "history": {
+                    **like["history"],
+                    "scope": scope,
+                    "prefix": f"w-{workspace.replace('-', '')}-",
+                },
+            }
+            if key is not None:
+                answer["repositories"] = [
+                    *answer["repositories"],
+                    {"key": key, "profile": name},
+                ]
 
     def log(self, parts: list[str], data: dict[str, Any]) -> tuple[int, Any]:
         if not parts and not data:

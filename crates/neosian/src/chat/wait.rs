@@ -292,8 +292,12 @@ impl Wait<'_> {
             Err(Refusal::Status(401 | 403)) => return Ok(End::Stopped(say("needs_login"))),
             Err(_) => return Ok(End::Again),
         };
+        let project = self
+            .project
+            .as_deref()
+            .and_then(|name| machine.host.names.say(name));
         let hello = json!({"type": "hello", "session": self.session, "agent": self.agent,
-            "project": self.project, "card": card, "closed": self.closed});
+            "project": project, "card": card, "closed": self.closed});
         if socket.say(&hello).is_err() {
             return Ok(End::Again);
         }

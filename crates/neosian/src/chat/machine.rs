@@ -15,6 +15,7 @@ use super::host::{Fail, Host, Result};
 pub use super::keys::Remote;
 use super::keys::{Holder, Keyring};
 use crate::login::local::{self, State};
+use crate::sealed_log::names::Told;
 
 const FILE: &str = "chat.toml";
 /// The page that approves a sign-in hands the keys over once the person has
@@ -172,7 +173,8 @@ pub fn signed_in(home: &Path, seconds: u64) -> Result<Machine> {
         .chat_endpoint
         .as_deref()
         .ok_or_else(|| Fail::said("needs_host"))?;
-    let host = Host::new(endpoint, token, seconds)?;
+    let mut host = Host::new(endpoint, token, seconds)?;
+    host.names = Told::to(home, &state);
     Ok(Machine { state, host })
 }
 
@@ -320,6 +322,10 @@ impl Machine {
         let keyring = Keyring::open(&answer.account_id, &holder, &sealed)
             .map_err(|_| Fail::said("needs_connect"))?;
         found.has_opened(home, keyring.generation())?;
+        if !found.opened && self.state.logs_endpoint.is_some() {
+            // Now it can read what the person's projects are called.
+            local::note_change(home);
+        }
         Ok(Standing::Open(keyring))
     }
 

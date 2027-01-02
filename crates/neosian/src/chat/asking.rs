@@ -117,7 +117,8 @@ impl Chats {
     /// answer is needed any more.
     pub fn move_question(&self, chat: &str, seq: u64, how: &str) -> Result<State> {
         let path = format!("chats/{}/questions/{seq}/{how}", chat_id(chat)?);
-        self.host.post(&self.me.asking(&path), &json!({}))
+        self.host
+            .post(&self.me.asking(&self.host.names, &path), &json!({}))
     }
 
     /// Note at each question of a page where it is. A host that cannot say so
@@ -132,7 +133,10 @@ impl Chats {
             return;
         }
         let path = format!("chats/{}/questions", chat.id);
-        let Ok(found) = self.host.get::<Found>(&self.me.asking(&path)) else {
+        let Ok(found) = self
+            .host
+            .get::<Found>(&self.me.asking(&self.host.names, &path))
+        else {
             return;
         };
         let states = &found.questions;
@@ -163,7 +167,9 @@ impl Chats {
             waiting: Vec<One>,
             asked: Vec<One>,
         }
-        let found: Found = self.host.get(&self.me.asking("questions"))?;
+        let found: Found = self
+            .host
+            .get(&self.me.asking(&self.host.names, "questions"))?;
         let open = |one: One| {
             let (chat, contact) = (one.chat_id.0, one.contact_id.map(|id| id.0));
             let (mut message, _) = self.opened(&chat, contact.as_deref(), &one.message);

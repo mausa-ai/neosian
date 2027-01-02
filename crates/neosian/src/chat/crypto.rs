@@ -68,9 +68,14 @@ pub fn sha256(data: &[u8]) -> Key {
 }
 
 pub fn derive(secret: &[u8], label: &str) -> Key {
+    expand(secret, format!("{LABEL}{label}").as_bytes())
+}
+
+/// The same for more than a label.
+pub fn expand(secret: &[u8], info: &[u8]) -> Key {
     let mut out = [0; 32];
     hkdf::Hkdf::<Sha256>::new(None, secret)
-        .expand(format!("{LABEL}{label}").as_bytes(), &mut out)
+        .expand(info, &mut out)
         .expect("32 bytes is a valid length");
     out
 }

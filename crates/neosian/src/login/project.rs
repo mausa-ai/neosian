@@ -2,9 +2,14 @@
 use super::{
     host::{Machine, Result},
     local,
+    naming::Made,
 };
 use crate::profile::files::Project;
+use crate::sealed_log::names::Told;
 use std::{path::Path, process::Command};
+
+/// What the host calls every project of an account with full encryption.
+const UNNAMED: &str = "Project";
 
 fn key(remote: &str) -> Option<String> {
     let remote = remote.trim();
@@ -43,6 +48,7 @@ pub fn select(
     workspace: Option<&str>,
     bound: impl Fn(&Path) -> bool,
     create: bool,
+    told: &Told,
 ) -> Result<Option<Project>> {
     if workspace == Some("none") {
         return Ok(None);
@@ -57,7 +63,7 @@ pub fn select(
     let root = checkout.unwrap_or(&dir);
     let Some(name) = workspace.map(str::to_owned).or_else(|| {
         let open = checkout.is_some() && !bound(&dir);
-        open.then(|| assigned(doc, root)).flatten()
+        open.then(|| assigned(doc, root, told)).flatten()
     }) else {
         return Ok(None);
     };
@@ -71,8 +77,8 @@ pub fn select(
 }
 
 /// The workspace that the host assigned to this repository, where it is one.
-fn assigned(doc: &Machine, root: &Path) -> Option<String> {
-    let key = repository_key(root)?;
+fn assigned(doc: &Machine, root: &Path, told: &Told) -> Option<String> {
+    let key = told.fingerprint(repository_key(root)?)?;
     let mut matches = doc.repositories.iter().filter(|r| r.key == key);
     let first = matches.next()?;
     let one = matches.next().is_none() && doc.profiles.contains_key(&first.profile);
@@ -92,13 +98,25 @@ fn repository_key(root: &Path) -> Option<String> {
     key(std::str::from_utf8(&git.stdout).ok()?)
 }
 
-pub fn create(agent: &ureq::Agent, url: &str, bearer: &str, root: &Path) -> Result<String> {
+/// A host that may not know the name hears another one, and the index has the real one.
+pub fn create(
+    agent: &ureq::Agent,
+    url: &str,
+    bearer: &str,
+    root: &Path,
+    told: &Told,
+) -> Result<Made> {
     let name = root
         .file_name()
         .and_then(|s| s.to_str())
         .filter(|s| super::host::display(s, 128))
         .ok_or("project requires a workspace name")?;
-    let payload = serde_json::json!({"name":name,"repository_key":repository_key(root)});
+    let said = match told {
+        Told::AsItIs => name,
+        _ => UNNAMED,
+    };
+    let key = repository_key(root).and_then(|key| told.fingerprint(key));
+    let payload = serde_json::json!({"name":said,"repository_key":key});
     let mut response = agent
         .post(url)
         .header("Authorization", format!("Bearer {bearer}"))
@@ -111,5 +129,8 @@ pub fn create(agent: &ureq::Agent, url: &str, bearer: &str, root: &Path) -> Resu
     }
     let created: Created = super::host::body(&mut response)?;
     crate::profile::validate::name(&created.profile)?;
-    Ok(created.profile)
+    Ok(Made {
+        alias: created.profile,
+        name: name.into(),
+    })
 }

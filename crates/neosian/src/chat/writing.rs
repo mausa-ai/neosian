@@ -1,7 +1,7 @@
 //! Writing to a chat: sealed for the people its signed title names, by keys
 //! the person confirmed, and sent once even when an answer is lost.
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::calling::{Aim, Heard};
@@ -13,9 +13,10 @@ use super::pictures::Picture;
 use super::question::{Answered, Asked};
 use super::service::{Chat, Chats, StoredChat, title};
 use super::words::{fill, say};
+use crate::sealed_log::names::Told;
 
 /// Which of the person's own agents a message is for.
-#[derive(Default, Serialize)]
+#[derive(Default)]
 pub struct Target {
     pub agent: Option<String>,
     pub project: Option<String>,
@@ -47,6 +48,17 @@ pub enum Said<'a> {
 impl Target {
     pub fn is_empty(&self) -> bool {
         self.agent.is_none() && self.project.is_none() && self.session.is_none()
+    }
+
+    /// The same as the host may hear it. None where it says nothing.
+    fn told(&self, names: &Told) -> Result<Option<Value>> {
+        let named = self.project.as_deref().map(|name| {
+            let said = names.say(name);
+            said.ok_or_else(|| Fail::said("no_project_name"))
+        });
+        let project = named.transpose()?;
+        let told = json!({"agent": self.agent, "project": project, "session": self.session});
+        Ok((!self.is_empty()).then_some(told))
     }
 }
 
@@ -155,7 +167,7 @@ impl Chats {
         }
         let card = about.card.as_ref().map(|card| card.id.clone());
         body["envelope"] = json!(self.envelope(&members, (&chat.id, kind), &text, &about)?);
-        body["to"] = json!((!to.is_empty()).then_some(to));
+        body["to"] = json!(to.told(&self.host.names)?);
         body["wake"] = json!(wake);
         body["session"] = json!(self.me.session);
         body["card"] = json!(card.or_else(|| self.me.card.clone()));
@@ -200,7 +212,7 @@ impl Chats {
             tags: called.tags,
             ..self.about(other, card)
         };
-        let to = (!to.is_empty()).then_some(to);
+        let to = to.told(&self.host.names)?;
         let body = json!({
             "id": id,
             "contact_id": other,
@@ -217,5 +229,33 @@ impl Chats {
             Err(Fail::Unreachable) => self.chat(&id).map_err(|_| Fail::said("unconfirmed")),
             Err(fail) => Err(fail),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{Target, Told};
+    use crate::sealed_log::names::Names;
+
+    #[test]
+    fn a_receiver_names_its_project_as_the_host_may_hear_it() {
+        let to = |project: Option<&str>| Target {
+            agent: Some("vibe".into()),
+            project: project.map(str::to_owned),
+            session: None,
+        };
+        let names = Names::new([7; 32]);
+        let sealed = Told::Sealed(names.clone());
+        let said = |to: &Target, told: &Told| to.told(told).ok().flatten();
+        let project = |told: &Told| said(&to(Some("shop")), told).map(|to| to["project"].clone());
+        assert_eq!(project(&Told::AsItIs), Some(json!("shop")));
+        assert_eq!(project(&sealed), Some(json!(names.seal("shop"))));
+        // Nothing is sent before the name can be sealed.
+        assert!(to(Some("shop")).told(&Told::NotAtAll).is_err());
+        let plain = json!({"agent": "vibe", "project": null, "session": null});
+        assert_eq!(said(&to(None), &Told::NotAtAll), Some(plain));
+        assert_eq!(said(&Target::default(), &sealed), None);
     }
 }

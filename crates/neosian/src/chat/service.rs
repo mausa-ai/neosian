@@ -358,7 +358,9 @@ impl Chats {
             Some(wanted) => format!("&contact_id={}", self.find(wanted)?.id),
             None => String::new(),
         };
-        let path = self.me.asking(&format!("chats?limit={limit}{only}"));
+        let path = self
+            .me
+            .asking(&self.host.names, &format!("chats?limit={limit}{only}"));
         let found: Listed = self.host.get(&path)?;
         let chats = found.chats.into_iter().map(|chat| self.shown(chat));
         Ok((chats.collect(), found.next.is_some()))
@@ -366,7 +368,7 @@ impl Chats {
 
     pub fn chat(&self, id: &str) -> Result<Chat> {
         let id = chat_id(id)?;
-        let path = self.me.asking(&format!("chats/{id}"));
+        let path = self.me.asking(&self.host.names, &format!("chats/{id}"));
         let stored: StoredChat = self.host.get(&path)?;
         if stored.id.0 != id {
             return Err(Fail::said("code_chat_not_found"));
@@ -379,7 +381,13 @@ impl Chats {
         struct Listening {
             sessions: Vec<Session>,
         }
-        let found: Listening = self.host.get("sessions")?;
+        let mut found: Listening = self.host.get("sessions")?;
+        for one in &mut found.sessions {
+            one.project = one
+                .project
+                .take()
+                .and_then(|name| self.host.names.hear(name));
+        }
         let named = |one: &Session| {
             let mut names = [&one.session, &one.agent].into_iter().chain(&one.project);
             names.all(|name| is_name(name))

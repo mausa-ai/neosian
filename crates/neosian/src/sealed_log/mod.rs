@@ -10,6 +10,7 @@ pub mod history;
 pub mod index;
 pub mod keeper;
 pub mod memory;
+pub mod names;
 pub mod said;
 mod state;
 pub mod store;

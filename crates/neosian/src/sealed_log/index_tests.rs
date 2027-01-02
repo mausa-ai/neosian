@@ -55,6 +55,18 @@ fn a_project_has_the_same_logs_on_every_computer() {
 }
 
 #[test]
+fn a_project_without_a_name_gets_the_first_one() {
+    let host = Shelf::default();
+    let (laptop, desk) = (Scratch::new("index-name-1"), Scratch::new("index-name-2"));
+    let (one, two) = (index(&laptop, &host, 1), index(&desk, &host, 1));
+    let before = one.project(SHOP, "", true, BY).unwrap();
+    let named = two.project(SHOP, "shop", true, BY).unwrap();
+    assert_eq!((&*named.name, &named.memory), ("shop", &before.memory));
+    assert_eq!(one.project(SHOP, "other", true, BY).unwrap(), named);
+    assert_eq!(fresh(&host, 1).projects[SHOP], named);
+}
+
+#[test]
 fn computers_that_begin_at_once_agree_on_one() {
     let host = Shelf::default();
     let homes: Vec<_> = (0..4)

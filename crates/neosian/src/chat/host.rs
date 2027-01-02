@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use super::words::{fill, refusal, say};
 use crate::login::host;
+use crate::sealed_log::names::Told;
 
 /// Why something was not done. Its text is for an agent or a person.
 #[derive(Debug, PartialEq, Eq)]
@@ -51,6 +52,8 @@ pub struct Host {
     agent: ureq::Agent,
     pub endpoint: String,
     pub token: String,
+    /// How it hears of this computer's projects.
+    pub names: Told,
 }
 
 #[derive(Deserialize)]
@@ -65,6 +68,7 @@ impl Host {
             agent: host::agent(seconds).map_err(Fail::Said)?,
             endpoint: endpoint.trim_end_matches('/').into(),
             token,
+            names: Told::default(),
         })
     }
 
@@ -74,6 +78,7 @@ impl Host {
             agent: self.agent.clone(),
             endpoint: self.endpoint.clone(),
             token,
+            names: self.names.clone(),
         }
     }
 

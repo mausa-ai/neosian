@@ -388,6 +388,7 @@ code_chat_card_changed: "The card was changed meanwhile. Look at it with card an
 bad_command: "There is no command {{command}}."
 needs_field: "{{command}} needs {{field}}."
 own_only: "to_agent, to_project and to_session are for chats between your user's own agents."
+no_project_name: "No project can be called that, or this computer may not read your user's keys yet. Leave to_project out, or name the session."
 too_long: "The text is longer than 64 KiB. Send a shorter one."
 bad_limit: "limit must be from 1 to 100."
 

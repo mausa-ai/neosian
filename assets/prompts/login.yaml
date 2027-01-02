@@ -44,6 +44,7 @@ remote_failed: "{{label}} could not be prepared for remote control. Try neosian 
 encryption_full: "Only you can read your memory and history."
 encryption_coming: "What you have kept is on its way to this machine. You can go on working meanwhile."
 encryption_waiting: "This machine cannot read them yet. Allow it on the page that opened, or later with neosian chat connect."
+encryption_directory: "This directory has no project yet, since this machine cannot read what your projects are called. Allow it first, then run neosian login --refresh --workspace NAME here."
 updates_on: "neosian keeps itself up to date. Turn it off with neosian update --mode off."
 updates_off: "neosian tells you when there is a new version. To have it installed: neosian update --mode auto."
 agents_none_found: "No agent found on this machine."

@@ -157,7 +157,7 @@ fn looked(home: &Path, me: &Me, most: u8) -> Result<Vec<Row>> {
     let machine = machine::signed_in(home, QUICK)?;
     let found: Listed = machine
         .host
-        .get(&me.asking(&format!("chats?limit={most}")))?;
+        .get(&me.asking(&machine.host.names, &format!("chats?limit={most}")))?;
     Ok(found.chats)
 }
 
@@ -168,7 +168,9 @@ pub(super) fn asked(home: &Path, me: &Me) -> Result<usize> {
         waiting: Vec<serde::de::IgnoredAny>,
     }
     let machine = machine::signed_in(home, QUICK)?;
-    let found: Found = machine.host.get(&me.asking("questions"))?;
+    let found: Found = machine
+        .host
+        .get(&me.asking(&machine.host.names, "questions"))?;
     Ok(found.waiting.len())
 }
 

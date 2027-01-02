@@ -234,7 +234,7 @@ pub struct Repository {
 /// What this client states it can do (DESIGN §40.54 item 18). It is sent on
 /// the machine document request only, never on discovery, device, token,
 /// revocation, workspace creation or the state wire.
-pub const CAPABILITIES: &str = "turn_records=1, hosted_capture=1, sealed_logs=1";
+pub const CAPABILITIES: &str = "turn_records=1, hosted_capture=1, sealed_logs=2";
 /// What of it makes this client record more than one without it.
 const RECORDING: [&str; 2] = ["turn_records=1", "hosted_capture=1"];
 

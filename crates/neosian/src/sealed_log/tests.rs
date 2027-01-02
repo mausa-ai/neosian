@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::chain::{At, Given, Log, Stop};
 use super::entry::{Kind, close, index_key, key_number, open};
+use super::names::Names;
 use super::said::{Change, HistoryChange, IndexChange, MemoryChange, Said, hash};
 use crate::chat::crypto::{Key, key, unb64};
 
@@ -12,8 +13,17 @@ use crate::chat::crypto::{Key, key, unb64};
 struct Examples {
     account: String,
     seeds: Vec<String>,
+    names: NameExamples,
     logs: Vec<Example>,
     wrong: Vec<Wrong>,
+}
+
+/// Each name or fingerprint with what it becomes.
+#[derive(Deserialize)]
+struct NameExamples {
+    key: String,
+    sealed: std::collections::BTreeMap<String, String>,
+    repositories: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Deserialize)]
@@ -65,6 +75,19 @@ impl Example {
 
     fn key(&self, number: u32) -> Option<Key> {
         self.keys.get(&number).map(|one| key(one).unwrap())
+    }
+}
+
+#[test]
+fn names_are_sealed_as_every_implementation_does_it() {
+    let said = examples().names;
+    let names = Names::new(key(&said.key).unwrap());
+    for (name, sealed) in &said.sealed {
+        assert_eq!(names.seal(name).as_ref(), Some(sealed));
+        assert_eq!(names.open(sealed).as_ref(), Some(name));
+    }
+    for (plain, mixed) in &said.repositories {
+        assert_eq!(names.fingerprint(plain), *mixed);
     }
 }
 

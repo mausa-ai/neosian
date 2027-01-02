@@ -1,5 +1,7 @@
 //! The logs at the host, as a signed-in computer asks for them.
 
+use std::path::{Path, PathBuf};
+
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -37,6 +39,11 @@ impl SignedIn {
     }
 }
 
+/// Where the files of an account with full encryption lie.
+pub fn folder(home: &Path, account: &str) -> PathBuf {
+    home.join("sealed").join(account)
+}
+
 impl SealedStore {
     /// The store of an account with full encryption: its files lie in the home, one folder
     /// for each account.
@@ -44,7 +51,7 @@ impl SealedStore {
         let logs = login.logs_endpoint.as_deref().unwrap_or_default();
         let account = &login.account.id;
         let computer = login.device.as_ref().map_or("unknown", |one| &one.id);
-        let home = credential.home.join("sealed").join(account);
+        let home = folder(&credential.home, account);
         let host = SignedIn::new(credential, logs)
             .map_err(|fail| MemoryError::configuration(fail.text()))?;
         Ok(Self::new(home, account, computer, Box::new(host)))

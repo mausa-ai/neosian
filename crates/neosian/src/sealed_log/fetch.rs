@@ -8,11 +8,12 @@ use std::process::{Command, Stdio};
 
 use clap::Args;
 
+use super::index::Book;
 use super::store::SealedStore;
 use crate::login::local::{self, MachineCredential, State};
 use crate::profile::files;
 use crate::record::landing::spawn::detach;
-use crate::store::error::{Error, MemoryError};
+use crate::store::error::Error;
 
 /// Fetch what this machine does not have yet of the memory and history with full encryption.
 #[derive(Args)]
@@ -35,14 +36,30 @@ fn credential(home: &Path, login: &State) -> Result<MachineCredential, String> {
     })
 }
 
-fn fetch(home: &Path) -> Result<(), Error> {
-    let wrong = |why: String| Error::from(MemoryError::configuration(why));
-    let login = local::state(home).map_err(wrong)?;
+fn text(error: impl Into<Error>) -> String {
+    crate::conversation::Error::from(error.into()).text()
+}
+
+fn store(home: &Path, login: &State) -> Result<SealedStore, String> {
+    SealedStore::of_login(login, credential(home, login)?).map_err(text)
+}
+
+/// Which projects there are now, and what they are called.
+pub fn index(home: &Path, login: &State) -> Result<Book, String> {
+    store(home, login)?.index().map_err(text)
+}
+
+/// Give a project that the host just made its logs and its name.
+pub fn introduce(home: &Path, login: &State, scope: &str, name: &str) -> Result<(), String> {
+    store(home, login)?.introduce(scope, name).map_err(text)
+}
+
+fn fetch(home: &Path) -> Result<(), String> {
+    let login = local::state(home)?;
     let Some(login) = login.filter(|one| !one.signed_out && one.logs_endpoint.is_some()) else {
         return Ok(());
     };
-    let credential = credential(home, &login).map_err(wrong)?;
-    Ok(SealedStore::of_login(&login, credential)?.fetch()?)
+    store(home, &login)?.fetch().map_err(text)
 }
 
 /// Nobody reads what it says: the command that needs the history says what is missing.

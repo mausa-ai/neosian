@@ -106,7 +106,9 @@ impl Chats {
         if !page.page || answers.peek().is_none() {
             return Ok(Vec::new());
         }
-        let path = self.me.asking(&format!("chats/{}/questions", page.id));
+        let path = self
+            .me
+            .asking(&self.host.names, &format!("chats/{}/questions", page.id));
         let found: Found = self.host.get(&path)?;
         let mut told = Vec::new();
         for message in answers {

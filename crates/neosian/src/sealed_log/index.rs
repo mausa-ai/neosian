@@ -10,6 +10,7 @@ use super::chain::Stop;
 use super::entry::Kind;
 use super::follow::{Files, Follow, Keys, Read, Result, Wanted};
 use super::keeper::Keeper;
+use super::names::Names;
 use super::said::{IndexChange, Said};
 use crate::chat::crypto::{Key, b64, key, random};
 use crate::store::error::Error as StoreError;
@@ -41,6 +42,8 @@ pub struct Book {
     /// By the scope of their documents.
     pub projects: BTreeMap<String, Project>,
     keys: BTreeMap<String, Vec<Kept>>,
+    #[serde(default)]
+    names: Option<String>,
 }
 
 impl Book {
@@ -64,6 +67,12 @@ impl Book {
     pub fn generation(&self, log: &str) -> u32 {
         let kept = self.keys.get(log).and_then(|all| all.last());
         kept.map_or(0, |one| one.generation)
+    }
+
+    /// The names of projects as the host may hear them. None before anybody said the key.
+    pub fn names(&self) -> Option<Names> {
+        let named = self.names.as_deref()?;
+        key(named).ok().map(Names::new)
     }
 
     pub fn has(&self, log: &str) -> bool {
@@ -111,6 +120,12 @@ impl Book {
             IndexChange::End { project } => {
                 let old = self.projects.remove(project);
                 self.forget(old);
+            }
+            IndexChange::Names { key } => {
+                if crate::chat::crypto::key(key).is_err() {
+                    return Err(Stop::Wrong);
+                }
+                self.names.get_or_insert_with(|| key.clone());
             }
         }
         Ok(())
@@ -225,6 +240,13 @@ impl<'a> Index<'a> {
         for log in self.book()?.old(self.generation()) {
             self.add_key(&log, self.generation(), by)?;
         }
+        if self.book()?.names.is_none() {
+            let made: Key = random();
+            self.say(by, &mut |book| {
+                let key = b64(&made);
+                book.names.is_none().then_some(IndexChange::Names { key })
+            })?;
+        }
         self.book()
     }
 
@@ -276,7 +298,19 @@ impl<'a> Index<'a> {
 
     /// The logs of a project, made if it has none.
     pub fn project(&self, scope: &str, name: &str, has_history: bool, by: &str) -> Result<Project> {
-        if let Some(found) = self.refresh(by)?.projects.remove(scope) {
+        if let Some(mut found) = self.refresh(by)?.projects.remove(scope) {
+            if found.name.is_empty() && !name.is_empty() {
+                found.name = name.into();
+                self.say(by, &mut |book| {
+                    let now = book.projects.get(scope)?;
+                    now.name.is_empty().then(|| IndexChange::Project {
+                        project: scope.into(),
+                        name: name.into(),
+                        memory: now.memory.clone(),
+                        history: now.history.clone(),
+                    })
+                })?;
+            }
             return Ok(found);
         }
         let history = has_history.then(|| self.make(Kind::History, by));

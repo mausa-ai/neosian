@@ -183,6 +183,16 @@ impl SealedStore {
         )?)
     }
 
+    pub fn index(&self) -> Result<Book> {
+        self.with_index(|index| index.refresh(&self.client))
+    }
+
+    /// Its name is in the index, and nowhere at the host.
+    pub fn introduce(&self, scope: &str, name: &str) -> Result<()> {
+        self.with_index(|index| index.project(scope, name, true, &self.client))?;
+        Ok(())
+    }
+
     fn index_mark(&self) -> PathBuf {
         self.home.join("index.asked")
     }

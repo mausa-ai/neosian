@@ -87,7 +87,7 @@ impl Chats {
         if let Some(before) = window.before {
             path.push_str(&format!("&before={before}"));
         }
-        let page: Page = self.host.get(&self.me.asking(&path))?;
+        let page: Page = self.host.get(&self.me.asking(&self.host.names, &path))?;
         let contact = chat.contact.as_deref();
         let open = |one| self.opened(&chat.id, contact, one).0;
         Ok((page.messages.iter().map(open).collect(), page.more))
@@ -163,7 +163,7 @@ impl Chats {
 
     pub fn mark_read(&self, chat: &str, seq: u64) -> Result<()> {
         let mut read = json!({"seq": seq});
-        for (key, name) in self.me.known() {
+        for (key, name) in self.me.told(&self.host.names) {
             read[key] = json!(name);
         }
         self.host

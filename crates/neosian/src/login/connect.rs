@@ -6,16 +6,14 @@ use super::{
     host::{self, Device, Discovery, Machine, Result},
     import::{self, Offer},
     local::{self, Source, State},
+    naming,
     output::{Mark, Style, View, lost, say},
     project, steps, updates,
 };
 use crate::{
     chat::machine::{self, NewKey},
     control::prepare,
-    profile::{
-        files::{self, Project},
-        model::CaptureMode,
-    },
+    profile::{files, model::CaptureMode},
     store::time::Stamp,
 };
 use serde_json::{Value, json};
@@ -23,6 +21,8 @@ use std::{
     io::{self, Write},
     path::Path,
 };
+
+mod checkout;
 
 struct Session<'a> {
     observed: &'a Option<local::CaptureOff>,
@@ -99,47 +99,6 @@ impl Session<'_> {
         Ok(fetched)
     }
 
-    /// Whether this directory has a workspace of its own here already; that one stays.
-    fn bound(&self, dir: &Path) -> bool {
-        let registered = files::registry(self.home)
-            .is_ok_and(|registry| registry.projects.iter().any(|p| dir.starts_with(&p.root)));
-        let imported = |s: &State| s.imported.select(&s.managed, dir).is_some();
-        registered || self.prior.is_some_and(imported)
-    }
-
-    fn checkout(
-        &self,
-        doc: &mut Machine,
-        etag: &mut Option<String>,
-        bearer: &str,
-    ) -> Result<Option<Project>> {
-        if self.args.refresh && self.args.workspace.is_none() || doc.profiles.is_empty() {
-            return Ok(None);
-        }
-        let create = self.discovery.workspaces_endpoint.as_deref();
-        let choice = project::select(
-            doc,
-            self.args.project.as_deref().unwrap_or(Path::new(".")),
-            self.args.workspace.as_deref(),
-            |dir| self.bound(dir),
-            create.is_some(),
-        )?;
-        let Some(mut p) = choice else { return Ok(None) };
-        if p.profile == "new" {
-            let endpoint = create.ok_or("this host does not offer workspace creation")?;
-            p.profile = project::create(&self.agent, endpoint, bearer, &p.root)?;
-            let (updated, tag) = self
-                .assignments(bearer, None)?
-                .ok_or("expected updated machine assignments")?;
-            if doc.account.id != updated.account.id || !updated.profiles.contains_key(&p.profile) {
-                return Err("new workspace is not assigned to the authenticated account".into());
-            }
-            *doc = updated;
-            *etag = tag;
-        }
-        Ok(Some(p))
-    }
-
     fn install(
         &self,
         token: &str,
@@ -168,6 +127,7 @@ impl Session<'_> {
                 json!({"event":"refreshed","updated":false,"account":s.account,"device":s.device,"managed":s.managed}),
             );
         };
+        naming::name(self.home, self.prior, &mut doc);
         steps::connected(ui, args.refresh, &self.discovery.name, &doc.account.email)
             .map_err(lost)?;
         let project = self.checkout(&mut doc, &mut etag, token)?;
@@ -437,16 +397,26 @@ pub(super) fn run(
                 report["updates"] = json!(updates::settle(&session.agent, &home, endpoint, &token));
             }
         }
+        if enable {
+            local::enable_capture(&home, &observed)?;
+        }
         let has_logs = |login: &State| login.logs_endpoint.is_some();
         if local::state(&home)?.as_ref().is_some_and(has_logs)
             && (issued.is_some() || !prior.is_some_and(has_logs))
         {
+            let looked = match report["messages"] == "ready" {
+                true => session.look_again(&token, source, report),
+                false if args.workspace.as_deref().is_some_and(|name| name != "none") => {
+                    Err(say("encryption_directory"))
+                }
+                false => Ok(()),
+            };
+            if let Err(why) = looked {
+                ui.mark(Mark::Warn, &why).map_err(lost)?;
+            }
             // It ends at once where this machine may not read yet.
             crate::sealed_log::fetch::spawn(&home);
             report["encryption"] = json!("full");
-        }
-        if enable {
-            local::enable_capture(&home, &observed)?;
         }
         if local::capture_off(&home)? {
             report["capture"] = json!("off");

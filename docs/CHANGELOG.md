@@ -8,6 +8,14 @@ phase close names the version.
 
 ## [Unreleased]
 
+## [3.22.0] - 2027-01-02
+
+- **With full encryption, nobody but you knows what your projects are called.** The server has
+  "Project" for each of them and a fingerprint of the repository that only your computers can make.
+  The names are in your encrypted index, and a new computer calls your projects by them as soon
+  as you have allowed it to read. Projects that a computer already has keep their names there.
+  The web app will offer full encryption once this version is out; each computer needs it then.
+
 ## [3.21.1] - 2027-01-02
 
 - **neosian updates itself more than once on a Mac.** There an update took the place of the link

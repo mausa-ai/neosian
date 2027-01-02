@@ -26,7 +26,7 @@ from tests.contract.test_transport import CERTS
 SECRET = "contract-issued-device-secret"
 CODE = "private-device-code"
 NOTICE = "This host saves prompts and assistant replies for shared capture."
-CAPABILITIES = "turn_records=1, hosted_capture=1, sealed_logs=1"
+CAPABILITIES = "turn_records=1, hosted_capture=1, sealed_logs=2"
 TRUST = {"SSL_CERT_FILE": str(CERTS / "ca.pem")}
 
 

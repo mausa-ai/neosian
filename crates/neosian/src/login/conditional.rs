@@ -17,6 +17,8 @@ pub fn etag<'a>(
     prior
         .filter(|s| {
             args.refresh
+                // What its projects are called changes without the host.
+                && s.logs_endpoint.is_none()
                 && s.capture == capture
                 && args.capture.is_none()
                 && args.workspace.is_none()

@@ -5,6 +5,17 @@
   "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE",
   "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI"
  ],
+ "names": {
+  "key": "FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU",
+  "sealed": {
+   "shop": "s1.rpHegNYLWkgn4aPXsH1tq4QBpIhDxLlSo5K9cFc_YLID4WePg2cC0V4NK5E6d5E1dCLKS4Q09ut273NZ9bWTwREv3VOEPwe0OA3K2zWakyy3ldUMJqG-YDHQ0nc",
+   "a": "s1._C_POXUdKsx0vHMRhhPDhwXfVQNc0pflOYE-EE1loPOFzdcQhH8qKtiOTqkgsawzN5Ep56hl2EkH4s1p6tlxQtNRSZcH9C36w-RwMTkgMZ1kQEoabia_o1ZXyiA",
+   "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb": "s1.qVvMe7EkiHbAmmqilnDr72eS3qIU0c9Q1jfTp1z9eeZf4_lfOhCVblI0P2IfQmxsKKgJ-s3Ys7PrmPzxB_4n81j0jHQmlKnse4i7IU42jKF3o0uTP-URgczyE2E"
+  },
+  "repositories": {
+   "sha256:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1": "sha256:cf4e688c53ed20529ac9150cc9ff6ed79ee0c1fef1bddb1e68b673e418220fed"
+  }
+ },
  "logs": [
   {
    "kind": "index",
@@ -69,6 +80,20 @@
      "hash": "FVi8OvIn1WtIo5q8W6TT3SM8ODfhsdJ_UPWeJr7v5_8",
      "body": "AAAAAtaQ8V-ybzKpOKFaLki7Cfx5_d_OY7M4ArU4qWcbaU5ckWn8PzsfFaYuKTgdIsRdVnGHVQyUmDE6_a-xq4S076JL9-mMnXGcWfAHATc5n_xzLH-w46iX0w7Ap0S27KkNSHrynF2DXRrueMw_6FSNzqKxide8EIfgSGIZ97Onqw9DaKWYIN_RpaheJ1XAKSLjDdL0onDC5UNgvNFGbLnEyTvcPOxOfdigneH7WLlRbrUX0BOmxr_6-p3O_X1EdiRZZTEtlE__WZy2LFZWTPsixM5zKnRQsZaLReankKuNlPgBRBsK2gbSmYPV4kwcgn3Rhd67S6_qetEd8qEu7CpeW3_g0meYtZ8GTYoP69ovXpi63grVcienuDP6wBwV",
      "text": "{\"do\":\"end\",\"project\":\"me\",\"v\":1,\"at\":\"2027-01-02T10:00:08.250000Z\",\"by\":\"client:laptop/claude-code:7f3a\",\"before\":\"uikZ44NRihELRX0AaNNn-2QkDIXouVB50uF08DyezXQ\"}"
+    },
+    {
+     "number": 9,
+     "id": "018f0000-0000-4000-8000-f10000000009",
+     "hash": "DKwQv3RQzRf18f0QmWycyVmqIqCz5ojE_PDUxS3tNv0",
+     "body": "AAAAAkWRbSvMWT9kPQuSEWXQJ6H7AHPpC_fK1uTPhXNKX0ywUs8cSqUE2Yb3zGMZNOqRes0TaEqmel901UoHaE3MJSa324P2i7VlE8eJbbS5AEMEbLxdKZ6UbbeHSAmONsO6eAZ14WvNVSmN6BDwJzDpUM84iZleqRc1FMj177hNajRpRI85bgkhkbOl6TP0GZDnZe-W8xv3lTH7SdtGFZu79bpdHnczJijoAyooxgEY61-ovUwP5Nxtiq3qONqYpKRokt-OMok-gQNr6ed4XRckECLwhlEveliN9z4plLKHcrxYtyApHJGDfqJyvORJPtHNeN-K-0RhOPO4cSwu6SqYw1o7TjY5DTvr5Urjan3GbFG493gCF6PXDwjYoheX",
+     "text": "{\"do\":\"names\",\"key\":\"FRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRU\",\"v\":1,\"at\":\"2027-01-02T10:00:09.250000Z\",\"by\":\"client:laptop/claude-code:7f3a\",\"before\":\"FVi8OvIn1WtIo5q8W6TT3SM8ODfhsdJ_UPWeJr7v5_8\"}"
+    },
+    {
+     "number": 10,
+     "id": "018f0000-0000-4000-8000-f10000000010",
+     "hash": "H3_7h94LYObtpSPzLEFOYhAWQP0js5ctN2Si_5Bayuc",
+     "body": "AAAAAqQ3DbivdIrrR3Pe8PrfZGQdnANTkQ6HtsMwGZJn5ZLkmvEOeSZ2iSNJrsMrItgV1zU0OwI8yv2fOX3fNdyj30SPuP1nfnXUlXiEM_GPeBuhrjbVyaax6Gw_LLFK4OFrWf5XjdGmHz4TV9p84-FyPaJHOHdInZWNs1-EX_5yoTzSapElyY3oLALIn8LpnO8Co_ZhEwt7wuxYPSi2V2J8x_cLTPn2OJMcZR5hZ2By1Q-Wd2ttmcesLdw_kUECG5Nichz33-DJTWHsKF0QJZFruDGJ8wn0LxEwEiZu2Gw0ami8TpkUv0aC1TRCBY9k5zSc_Ffd9tWrDzpk4VHiiChPirNd6jTQ70XFxYHnReetyseWTPjhTBF5rRw0uvMx",
+     "text": "{\"do\":\"names\",\"key\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE\",\"v\":1,\"at\":\"2027-01-02T10:00:10.250000Z\",\"by\":\"client:laptop/claude-code:7f3a\",\"before\":\"DKwQv3RQzRf18f0QmWycyVmqIqCz5ojE_PDUxS3tNv0\"}"
     }
    ]
   },

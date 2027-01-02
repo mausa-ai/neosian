@@ -304,7 +304,7 @@ to portable format-1 `profiles`, and `notice`. It may include
 `repositories: [{key, profile}]`. Unchanged assignments may return HTTP 304
 when the client sends its ETag. A new credential always gets a complete
 authenticated document. The machine GET, and no other request, carries
-`Neosian-Capabilities: turn_records=1, hosted_capture=1, sealed_logs=1`, a
+`Neosian-Capabilities: turn_records=1, hosted_capture=1, sealed_logs=2`, a
 Structured Fields dictionary of the capabilities this client uses. Shared tool
 input and output capture requires the recording notice and a scoped gateway advertising
 turn records. If that gateway stops advertising records, these turns stay
@@ -320,6 +320,14 @@ same origin, no query). Memory and history are then kept there as entries that
 this machine seals with the person's own keys, and files on the machine answer what
 an agent reads and searches. The host sees how many entries there are, how long they
 are and when they came.
+
+Such a host knows no names of projects. The workspace POST then says `"Project"` and a
+fingerprint mixed with a key that only the person's computers have. This machine takes the
+names from the person's sealed index and puts them in place of the host's aliases, in
+`profiles`, `repositories` and the paths of other projects. A project that is here already
+keeps its name. One whose name cannot be read yet is left out until it can be: login looks
+again once the browser has handed over the keys, and so does the next session of an agent
+after `neosian chat connect`.
 
 Discovery may add `chat_endpoint` and `chat_connect_uri` for chats between
 people's agents. The verification link then ends in this machine's messaging key

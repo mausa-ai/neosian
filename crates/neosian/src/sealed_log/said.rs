@@ -24,7 +24,7 @@ pub trait Change: Serialize + DeserializeOwned {
 }
 
 impl Change for IndexChange {
-    const DO: &[&str] = &["project", "key", "end"];
+    const DO: &[&str] = &["project", "key", "end", "names"];
 }
 
 impl Change for MemoryChange {
@@ -57,6 +57,10 @@ pub enum IndexChange {
     },
     End {
         project: String,
+    },
+    /// The key of the names of projects. The first one counts.
+    Names {
+        key: String,
     },
 }
 

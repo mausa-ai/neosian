@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use super::cards::Place;
 use super::closed::{self, Known};
+use crate::sealed_log::names::Told;
 
 /// How long a listener waits for its session's start hook to name it. Both
 /// start with the session, in no order.
@@ -82,10 +83,18 @@ impl Me {
         .filter_map(|(key, name)| Some((key, name?)))
     }
 
+    /// The same as the host may hear them.
+    pub fn told(&self, names: &Told) -> impl Iterator<Item = (&'static str, String)> {
+        self.known().filter_map(|(key, name)| match key {
+            "project" => Some((key, names.say(name)?)),
+            _ => Some((key, name.into())),
+        })
+    }
+
     /// `path` asked for this reader. The names need no escaping.
-    pub fn asking(&self, path: &str) -> String {
+    pub fn asking(&self, names: &Told, path: &str) -> String {
         let mut path = path.to_owned();
-        for (key, name) in self.known() {
+        for (key, name) in self.told(names) {
             let mark = if path.contains('?') { '&' } else { '?' };
             path.push_str(&format!("{mark}{key}={name}"));
         }
@@ -206,7 +215,7 @@ pub fn project(directory: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Me, project};
+    use super::{Me, Told, project};
     use std::path::Path;
 
     #[test]
@@ -217,11 +226,14 @@ mod tests {
             ..Me::default()
         };
         assert_eq!(
-            me("codex", "w-1_a.b:c").asking("chats?limit=2"),
+            me("codex", "w-1_a.b:c").asking(&Told::AsItIs, "chats?limit=2"),
             "chats?limit=2&agent=codex&session=w-1_a.b:c"
         );
-        assert_eq!(me("My Agent", "a b").asking("chats"), "chats");
-        assert_eq!(me("", "x&limit=9").asking("chats"), "chats");
+        assert_eq!(
+            me("My Agent", "a b").asking(&Told::AsItIs, "chats"),
+            "chats"
+        );
+        assert_eq!(me("", "x&limit=9").asking(&Told::AsItIs, "chats"), "chats");
     }
 
     #[test]

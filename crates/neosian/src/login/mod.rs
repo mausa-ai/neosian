@@ -12,6 +12,7 @@ mod firmware;
 pub(crate) mod host;
 pub(crate) mod import;
 pub(crate) mod local;
+mod naming;
 pub mod output;
 mod project;
 mod redo;

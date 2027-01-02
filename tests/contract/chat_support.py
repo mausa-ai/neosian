@@ -505,10 +505,11 @@ def login(
     host: Host,
     allow: Callable[[str], object] | None = None,
     env: dict[str, str] = TRUST,
+    project: tuple[str, ...] = ("--workspace", "none"),
 ) -> list[dict[str, Any]]:
     """Sign in. `allow` gets the link while the command still runs, as the
     person's browser does."""
-    arguments = ("--host", host.url + "/host", "--workspace", "none", "--json")
+    arguments = ("--host", host.url + "/host", *project, "--json")
     process = subprocess.Popen(
         [str(binary.executable), "login", *arguments],
         cwd=binary.directory,
